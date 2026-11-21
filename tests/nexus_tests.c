@@ -114,6 +114,50 @@ static int nexus_test_hashes(void) {
   return 0;
 }
 
+static int nexus_test_json(void) {
+  static const char  text[] = "{\"a\":[1,-2,true,null],\"s\":\"x\\ny\\u00e9\\ud83d\\ude00\",\"n\":{\"k\":7}} ";
+  NexusDataArena     arena;
+  const NexusJson   *root;
+  NexusStringBuilder builder;
+  const NexusJson   *array;
+
+  nexus_data_arena_initialize(&arena);
+  root = nexus_json_parse(&arena, text, sizeof(text) - 1U);
+
+  if (root == NULL || root->kind != NJK_OBJECT || root->count != 3U) {
+    return nexus_test_fail(9001);
+  }
+
+  array = nexus_json_member_get(root, "a");
+
+  if (array == NULL || array->kind != NJK_ARRAY || array->count != 4U || array->items[1]->integer != -2 || !array->items[2]->boolean_value ||
+      array->items[3]->kind != NJK_NULL) {
+    return nexus_test_fail(9002);
+  }
+
+  if (!nexus_strings_string_equals(nexus_json_member_text_get(root, "s"), "x\ny\xc3\xa9\xf0\x9f\x98\x80") ||
+      nexus_json_member_integer_get(nexus_json_member_get(root, "n"), "k", 0) != 7 || nexus_json_member_integer_get(root, "missing", 42) != 42) {
+    return nexus_test_fail(9003);
+  }
+
+  if (nexus_json_parse(&arena, "{\"a\":}", 6U) != NULL || nexus_json_parse(&arena, "[1] x", 5U) != NULL ||
+      nexus_json_parse(&arena, "[1,]", 4U) != NULL) {
+    return nexus_test_fail(9004);
+  }
+
+  builder = nexus_strings_string_builder_create_growable(16U);
+
+  if (nexus_json_quote_append(&builder, "a\"b\\c\n\x01\xc3\xa9") != NEXUS_PROGRAM_ERROR_SUCCESS() ||
+      !nexus_strings_string_equals(nexus_strings_string_builder_string_get(&builder), "\"a\\\"b\\\\c\\n\\u0001\xc3\xa9\"")) {
+    return nexus_test_fail(9005);
+  }
+
+  nexus_strings_string_builder_destroy(&builder);
+  nexus_data_arena_release(&arena);
+
+  return 0;
+}
+
 static boolean nexus_test_random_error_has_code(const NexusError *error, NexusErrorCode code) {
   while (error != NULL) {
     if (error->code == code)
@@ -3325,6 +3369,10 @@ int main(void) {
     return result;
   }
   result = nexus_test_hashes();
+  if (result != 0) {
+    return result;
+  }
+  result = nexus_test_json();
   if (result != 0) {
     return result;
   }

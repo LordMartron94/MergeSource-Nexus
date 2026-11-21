@@ -6462,6 +6462,58 @@ Summary: like nexus_strings_string_builder_append, but format+... printf-style.
 extern NEXUS_NODISCARD NexusError *nexus_strings_string_builder_append_formatted(NexusStringBuilder *builder, const char *format, ...);
 
 /*
+Summary: JSON (RFC 8259) read into an arena, and written as quoted strings.
+Description:
+  nexus_json_parse builds the whole value tree in the arena the caller owns, so there is nothing to free but the arena.
+  Strings are decoded to UTF-8 (\u escapes, surrogate pairs included); a number keeps its integer part and is otherwise not
+  interpreted; nesting deeper than 64 levels is refused. An object keeps its members in order and a duplicate key is kept
+  (member lookup finds the first).
+Fields (NexusJson):
+  kind           one of NexusJsonKind
+  boolean_value  the value of a boolean
+  integer        the integer part of a number
+  text           a string's text, decoded
+  items          the elements of an array, the values of an object (count of them)
+  keys           the keys of an object, parallel to items
+Thread-safety: none; a value tree is read-only after parsing.
+*/
+typedef enum NexusJsonKind {
+  NJK_NULL,
+  NJK_BOOLEAN,
+  NJK_NUMBER,
+  NJK_STRING,
+  NJK_ARRAY,
+  NJK_OBJECT
+} NexusJsonKind;
+
+typedef struct NexusJson NexusJson;
+
+struct NexusJson {
+  NexusJsonKind      kind;
+  boolean            boolean_value;
+  int64              integer;
+  const char        *text;
+  NexusJson *const  *items;
+  const char *const *keys;
+  uint32             count;
+};
+
+/* Summary: parses a JSON text (size bytes) into the arena; NULL when it is not valid JSON or anything but blanks follows the value. */
+extern const NexusJson *nexus_json_parse(NexusDataArena *arena, const char *text, uint_large size);
+
+/* Summary: the value of an object's member, or NULL when it is not an object or has no such member. */
+extern const NexusJson *nexus_json_member_get(const NexusJson *object, const char *key);
+
+/* Summary: the text of a string member, or NULL when it is absent or not a string. */
+extern const char *nexus_json_member_text_get(const NexusJson *object, const char *key);
+
+/* Summary: the integer of a number member, or fallback when it is absent or not a number. */
+extern int64 nexus_json_member_integer_get(const NexusJson *object, const char *key, int64 fallback);
+
+/* Summary: appends text to a string builder as a JSON string literal (quoted, with the escapes JSON needs); UTF-8 passes through. */
+extern NEXUS_NODISCARD NexusError *nexus_json_quote_append(NexusStringBuilder *builder, const char *text);
+
+/*
 Summary: writes byte_count as a human-readable IEC binary size (B, KiB, MiB, GiB, TiB -- 1024-based).
 */
 extern NEXUS_NODISCARD NexusStringFormatResult nexus_strings_bytes_format(char *string, uint_large max_string_length, uint64 byte_count);
