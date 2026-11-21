@@ -6014,6 +6014,31 @@ NEXUS_MAYBE_UNUSED static void *nexus_data_chunked_list_append(NexusDataChunkedL
 }
 
 /*
+Summary: a bump allocator whose allocations all live until the arena is released together.
+Description: allocations are zeroed, eight-byte aligned and never move. Suited to the syntax trees and expansions of one
+  compilation, where every object has the same lifetime and freeing one by one would only cost time.
+Ownership: the arena owns its blocks; release frees every allocation at once. Initialize before use.
+Thread-safety: callers synchronize access to each arena.
+*/
+typedef struct NexusDataArena {
+  NexusDataList *blocks;
+  byte          *cursor;
+  uint_large     remaining;
+} NexusDataArena;
+
+/* Summary: prepares an empty arena. Errors: NULL arena asserts. */
+extern void nexus_data_arena_initialize(NexusDataArena *arena);
+
+/* Summary: frees every block; every pointer the arena returned expires. The arena may be initialized again. */
+extern void nexus_data_arena_release(NexusDataArena *arena);
+
+/* Summary: returns size zeroed bytes, eight-byte aligned, valid until release. */
+extern void *nexus_data_arena_allocate(NexusDataArena *arena, uint_large size);
+
+/* Summary: copies size bytes of text into the arena and terminates the copy with a NUL byte. */
+extern char *nexus_data_arena_text_copy(NexusDataArena *arena, const char *text, uint_large size);
+
+/*
 Summary: an owning open-addressing hash map from fixed-width integer-word keys to integer-word values, emptied in O(1).
 Description:
   A key is key_words uint_large words (1 to 4) and a value value_words words (1 to 4), compared and hashed
@@ -6221,6 +6246,23 @@ Description: an empty substring matches at the end of string.
 Ownership: returned pointer borrows storage from string; do not free.
 */
 extern const char *nexus_strings_string_find_last(const char *string, const char *substring);
+
+/*
+Summary: the edit distance between two strings: insertions, deletions, substitutions and swaps of neighbouring bytes cost one.
+Returns: the distance, or 0xFFFFFFFF when either string is longer than 255 bytes.
+*/
+extern uint32 nexus_strings_string_edit_distance(const char *left, const char *right);
+
+/*
+Summary: the candidate nearest to name, as a "did you mean" suggestion, or NULL when none is close enough.
+Description: close enough is a distance of at most a third of name's length (at least 1, at most 3); a candidate that name is
+  a prefix of (three or more bytes) counts as one edit away.
+Ownership: the result is one of the candidates; do not free.
+*/
+extern const char *nexus_strings_string_closest(const char *name, const char *const *candidates, uint_large count);
+
+/* Summary: writes the UTF-8 encoding of a Unicode scalar value into out (at least four bytes) and returns its length from one to four. */
+extern uint32 nexus_strings_utf8_encode(uint32 value, byte *out);
 
 /* stb_sprintf.h is third-party and written with // comments, which -std=c89 -pedantic warns about on every inclusion. */
 #ifdef __clang__

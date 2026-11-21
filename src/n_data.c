@@ -3189,3 +3189,71 @@ uint_large *nexus_data_word_map_insert(NexusDataWordMap *map, const uint_large *
 
   return slot + 1U + map->key_words;
 }
+
+/* ---------------------------------------------------------------------------- */
+/* ARENA                                                                         */
+/* ---------------------------------------------------------------------------- */
+
+#define NEXUS_DATA_ARENA_BLOCK_SIZE ((uint_large)64 * 1024)
+
+void nexus_data_arena_initialize(NexusDataArena *arena) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "arena must not be NULL");
+
+  arena->blocks    = nexus_data_list_create(NEXUS_EFFECTIVE_POINTER_SIZE_BYTES, 8);
+  arena->cursor    = NULL;
+  arena->remaining = 0;
+}
+
+void nexus_data_arena_release(NexusDataArena *arena) {
+  uint_large i;
+
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL && arena->blocks != NULL, "arena must be initialized");
+
+  for (i = 0; i < nexus_data_list_length_get(arena->blocks); i++) {
+    nexus_memory_deallocate(nexus_data_list_pointer_at(arena->blocks, i));
+  }
+
+  nexus_data_list_destroy(arena->blocks);
+  arena->blocks    = NULL;
+  arena->cursor    = NULL;
+  arena->remaining = 0;
+}
+
+void *nexus_data_arena_allocate(NexusDataArena *arena, uint_large size) {
+  byte      *block;
+  void      *result;
+  uint_large block_size;
+
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL && arena->blocks != NULL, "arena must be initialized");
+
+  size = (size + 7) & ~(uint_large)7;
+
+  if (size > arena->remaining) {
+    block_size = size > NEXUS_DATA_ARENA_BLOCK_SIZE ? size : NEXUS_DATA_ARENA_BLOCK_SIZE;
+    block      = (byte *)nexus_memory_allocate(block_size);
+    (void)nexus_data_list_append_pointer(arena->blocks, block);
+    arena->cursor    = block;
+    arena->remaining = block_size;
+  }
+
+  result = arena->cursor;
+  arena->cursor += size;
+  arena->remaining -= size;
+  nexus_memory_bytes_clear(result, size);
+
+  return result;
+}
+
+char *nexus_data_arena_text_copy(NexusDataArena *arena, const char *text, uint_large size) {
+  char *copy;
+
+  copy = (char *)nexus_data_arena_allocate(arena, size + 1);
+
+  if (size > 0) {
+    nexus_memory_bytes_copy(text, copy, size);
+  }
+
+  copy[size] = '\0';
+
+  return copy;
+}

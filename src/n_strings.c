@@ -202,3 +202,136 @@ NexusStringFormatResult nexus_strings_percent_format_f_real(char *string, uint_l
 
   return nexus_strings_string_format_with_truncation(string, max_string_length, "%.*f%%", (int)decimal_places, (real64)percent_value);
 }
+
+/* ---------------------------------------------------------------------------- */
+/* EDIT DISTANCE AND SUGGESTIONS                                                 */
+/* ---------------------------------------------------------------------------- */
+
+#define NEXUS_STRINGS_DISTANCE_LENGTH_MAX 255
+
+uint32 nexus_strings_string_edit_distance(const char *left, const char *right) {
+  uint32    *matrix;
+  uint_large width;
+  uint_large left_length;
+  uint_large right_length;
+  uint_large i;
+  uint_large j;
+  uint32     cost;
+  uint32     best;
+
+  NEXUS_PROGRAM_PRECONDITION(left != NULL && right != NULL, "strings must not be NULL");
+
+  left_length  = nexus_strings_string_length_get(left);
+  right_length = nexus_strings_string_length_get(right);
+
+  if (left_length > NEXUS_STRINGS_DISTANCE_LENGTH_MAX || right_length > NEXUS_STRINGS_DISTANCE_LENGTH_MAX) {
+    return 0xFFFFFFFFU;
+  }
+
+  width  = right_length + 1;
+  matrix = (uint32 *)nexus_memory_allocate((left_length + 1) * width * NEXUS_SIZEOF(uint32));
+
+  for (i = 0; i <= left_length; i++) {
+    matrix[i * width] = (uint32)i;
+  }
+
+  for (j = 0; j <= right_length; j++) {
+    matrix[j] = (uint32)j;
+  }
+
+  for (i = 1; i <= left_length; i++) {
+    for (j = 1; j <= right_length; j++) {
+      cost = left[i - 1] == right[j - 1] ? 0 : 1;
+      best = matrix[(i - 1) * width + (j - 1)] + cost;
+
+      if (matrix[(i - 1) * width + (j)] + 1 < best) {
+        best = matrix[(i - 1) * width + (j)] + 1;
+      }
+
+      if (matrix[(i)*width + (j - 1)] + 1 < best) {
+        best = matrix[(i)*width + (j - 1)] + 1;
+      }
+
+      if (i > 1 && j > 1 && left[i - 1] == right[j - 2] && left[i - 2] == right[j - 1] && matrix[(i - 2) * width + (j - 2)] + 1 < best) {
+        best = matrix[(i - 2) * width + (j - 2)] + 1;
+      }
+
+      matrix[(i)*width + (j)] = best;
+    }
+  }
+
+  best = matrix[left_length * width + right_length];
+  nexus_memory_deallocate(matrix);
+
+  return best;
+}
+
+const char *nexus_strings_string_closest(const char *name, const char *const *candidates, uint_large count) {
+  const char *best;
+  uint32      best_distance;
+  uint32      distance;
+  uint32      limit;
+  uint_large  length;
+  uint_large  i;
+
+  NEXUS_PROGRAM_PRECONDITION(name != NULL && (candidates != NULL || count == 0), "arguments must not be NULL");
+
+  length = nexus_strings_string_length_get(name);
+  limit  = (uint32)(length / 3);
+
+  if (limit < 1) {
+    limit = 1;
+  } else if (limit > 3) {
+    limit = 3;
+  }
+
+  best          = NULL;
+  best_distance = limit + 1;
+
+  for (i = 0; i < count; i++) {
+    if (length >= 3 && nexus_strings_string_length_get(candidates[i]) > length && nexus_strings_string_starts_with(candidates[i], name)) {
+      distance = 1;
+    } else {
+      distance = nexus_strings_string_edit_distance(name, candidates[i]);
+    }
+
+    if (distance <= limit && distance < best_distance) {
+      best          = candidates[i];
+      best_distance = distance;
+    }
+  }
+
+  return best;
+}
+
+uint32 nexus_strings_utf8_encode(uint32 value, byte *out) {
+  NEXUS_PROGRAM_PRECONDITION(out != NULL, "out must not be NULL");
+
+  if (value < 0x80) {
+    out[0] = (byte)value;
+
+    return 1;
+  }
+
+  if (value < 0x800) {
+    out[0] = (byte)(0xC0 | (value >> 6));
+    out[1] = (byte)(0x80 | (value & 0x3F));
+
+    return 2;
+  }
+
+  if (value < 0x10000) {
+    out[0] = (byte)(0xE0 | (value >> 12));
+    out[1] = (byte)(0x80 | ((value >> 6) & 0x3F));
+    out[2] = (byte)(0x80 | (value & 0x3F));
+
+    return 3;
+  }
+
+  out[0] = (byte)(0xF0 | (value >> 18));
+  out[1] = (byte)(0x80 | ((value >> 12) & 0x3F));
+  out[2] = (byte)(0x80 | ((value >> 6) & 0x3F));
+  out[3] = (byte)(0x80 | (value & 0x3F));
+
+  return 4;
+}
