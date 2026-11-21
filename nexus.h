@@ -5896,13 +5896,13 @@ Ownership: owns its chunks, not resources inside elements.
 Thread-safety: callers synchronize access to each list and its elements.
 */
 typedef struct NexusDataChunkedList {
-  byte      **chunks;
-  uint_large  chunk_count;
-  uint_large  chunk_capacity;
-  uint_large  length;
-  uint_large  element_size;
-  uint_large  mask;
-  uint32      shift;
+  byte     **chunks;
+  uint_large chunk_count;
+  uint_large chunk_capacity;
+  uint_large length;
+  uint_large element_size;
+  uint_large mask;
+  uint32     shift;
 } NexusDataChunkedList;
 
 /*
@@ -5949,6 +5949,19 @@ NEXUS_MAYBE_UNUSED static uint_large nexus_data_chunked_list_length_get(const Ne
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_chunked_list_length_get: list is NULL");
 
   return list->length;
+}
+
+/*
+Summary: removes every element at or after new_length and keeps the chunks.
+Description: the list returns to an earlier length, so work appended after a recorded length can be undone in O(1).
+Ownership: pointers to the removed elements expire.
+Errors: NULL list or a new_length above the current length asserts.
+*/
+NEXUS_MAYBE_UNUSED static void nexus_data_chunked_list_truncate(NexusDataChunkedList *list, uint_large new_length) {
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_chunked_list_truncate: list is NULL");
+  NEXUS_PROGRAM_PRECONDITION(new_length <= list->length, "data_chunked_list_truncate: new_length exceeds the length");
+
+  list->length = new_length;
 }
 
 /*
