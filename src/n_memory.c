@@ -292,8 +292,10 @@ static NEXUS_MAYBE_UNUSED void _nexus_memory_guards_validate(MemoryBlockHeader *
   NEXUS_PROGRAM_ASSERT_ALWAYS(i == NEXUS_MEMORY_POST_PADDING_SIZE, "Memory overrun of allocation made on line %u in file %s - detected at %s:%u",
                               header->line, header->file, file, line);
 
+  /* Move within the allocation once; mixing a negative offset with unsigned i wraps. */
+  buf -= NEXUS_MEMORY_PRE_PADDING_SIZE;
   for (i = 0; i < NEXUS_MEMORY_PRE_PADDING_SIZE; i++) {
-    if (buf[(-NEXUS_MEMORY_PRE_PADDING_SIZE) + i] != NEXUS_MEMORY_MAGIC_NUMBER) {
+    if (buf[i] != NEXUS_MEMORY_MAGIC_NUMBER) {
       break;
     }
   }
@@ -858,7 +860,7 @@ void _nexus_memory_bytes_copy(const void *src_ptr, void *dest_ptr, uint_large si
 }
 
 void _nexus_memory_bytes_move(const void *src_ptr, void *dest_ptr, uint_large size, const NEXUS_MAYBE_UNUSED char *file,
-                            NEXUS_MAYBE_UNUSED uint32 line) {
+                              NEXUS_MAYBE_UNUSED uint32 line) {
   NEXUS_PROGRAM_PRECONDITION(src_ptr != NULL, "Don't move from NULL (%s:%u)", file, line);
   NEXUS_PROGRAM_PRECONDITION(dest_ptr != NULL, "Don't move to NULL (%s:%u)", file, line);
 

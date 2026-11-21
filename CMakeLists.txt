@@ -38,10 +38,15 @@ if(BUILD_TESTING AND nexus_test_sources)
     list(REMOVE_ITEM nexus_test_sources
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_network_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_mapping_tests.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_memory_guard_tests.c"
     )
     add_executable(nexus_tests ${nexus_test_sources})
     target_link_libraries(nexus_tests PRIVATE MergeSource::Options Nexus::Nexus)
     add_test(NAME nexus_tests COMMAND nexus_tests)
+
+    add_executable(nexus_memory_guard_tests tests/n_memory_guard_tests.c)
+    target_link_libraries(nexus_memory_guard_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    add_test(NAME nexus_memory_guard_tests COMMAND nexus_memory_guard_tests)
 
     add_executable(nexus_network_tests tests/n_network_tests.c)
     target_link_libraries(nexus_network_tests PRIVATE MergeSource::Options Nexus::Nexus)
