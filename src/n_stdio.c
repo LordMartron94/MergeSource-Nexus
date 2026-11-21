@@ -138,6 +138,21 @@ NexusError *nexus_stdio_stdin_read_line(char *buffer, uint_large buffer_max_leng
   return &nexus_program_errors_success;
 }
 
+NexusError *nexus_stdio_stdin_read(byte *buffer, uint_large byte_length, uint_large *out_bytes_read) {
+  NEXUS_PROGRAM_PRECONDITION(buffer != NULL || byte_length == 0, "stdin_read: buffer must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_bytes_read != NULL, "stdin_read: out_bytes_read must not be NULL");
+
+  (void)nexus_stdio_stdout_flush();
+
+  *out_bytes_read = byte_length == 0 ? 0 : (uint_large)fread(buffer, 1, (size_t)byte_length, stdin);
+
+  if (*out_bytes_read < byte_length && ferror(stdin) != 0) {
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to read from stdin");
+  }
+
+  return &nexus_program_errors_success;
+}
+
 boolean nexus_stdio_stdin_is_terminal(void) {
 #if NEXUS_PLATFORM_WINDOWS
   return _isatty(_fileno(stdin)) != 0 ? TRUE : FALSE;

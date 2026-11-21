@@ -7536,6 +7536,13 @@ extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_read_line(char *buffer, uin
 Summary: TRUE when stdin is connected to an interactive terminal device rather than a pipe/file/redirect.
 */
 extern boolean nexus_stdio_stdin_is_terminal(void);
+/*
+Summary: reads exactly byte_length bytes from stdin (binary), blocking until they arrived or stdin ended.
+Description: for framed protocols whose messages are not line-terminated. A short result means stdin reached its end.
+Params: out_bytes_read  the number of bytes stored; less than byte_length only at the end of stdin
+Errors: NEXUS_PROGRAM_ERROR_FROM_ERRNO if the underlying stream reports a read error.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_read(byte *buffer, uint_large byte_length, uint_large *out_bytes_read);
 
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */
