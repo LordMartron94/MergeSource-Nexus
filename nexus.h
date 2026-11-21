@@ -4083,6 +4083,12 @@ Errors: NULL list is a programmer error (asserts).
 */
 extern uint_large nexus_data_list_length_get(const NexusDataList *list);
 /*
+Summary: returns the size in bytes of one element, as given to nexus_data_list_create.
+Returns: the element size; callers that write elements through an uninitialized slot use it to check their type fits.
+Errors: NULL list is a programmer error (asserts).
+*/
+extern uint_large nexus_data_list_element_size_get(const NexusDataList *list);
+/*
 Summary: returns list's allocated element capacity.
 Returns: number of element slots available before growth.
 Errors: NULL list is a programmer error (asserts).
@@ -5871,6 +5877,193 @@ Thread-safety: caller synchronizes access to the container and payloads.
 Complexity: O(table slots) time across complete enumeration; no allocation.
 */
 extern boolean nexus_data_slabbed_hashmap_enumerator_next(NexusDataSlabbedHashMapEnumerator *enumerator, const void **out_key, void **out_value);
+
+/* ---------------------------------------------------------------------------- */
+/* CHUNKED LIST AND WORD MAP                                                     */
+/* ---------------------------------------------------------------------------- */
+
+/*
+Summary: an append-only list of fixed-size elements in address-stable chunks, with inline indexing.
+Description:
+  Elements live in chunks of 2^chunk_shift. An index becomes an address with a shift, a mask and one
+  multiplication, inline in the caller, so a hot loop pays no call per access. Appending never moves an
+  element; elements are never removed individually, only all at once by clear. Compared with
+  NexusDataSlabbedList it gives up insertion, removal and reordering for that speed and a smaller
+  footprint (no ordering metadata). The struct is visible only so the accessors can be inline:
+  treat every field as private and use the functions.
+  Payloads support ordinary C type alignment, not over-aligned objects. New slots are unspecified bytes.
+Ownership: owns its chunks, not resources inside elements.
+Thread-safety: callers synchronize access to each list and its elements.
+*/
+typedef struct NexusDataChunkedList {
+  byte      **chunks;
+  uint_large  chunk_count;
+  uint_large  chunk_capacity;
+  uint_large  length;
+  uint_large  element_size;
+  uint_large  mask;
+  uint32      shift;
+} NexusDataChunkedList;
+
+/*
+Summary: prepares an empty chunked list in caller-provided storage.
+Params:
+  element_size  bytes per element; at least 1
+  chunk_shift  log2 of elements per chunk, 1 to 23; a chunk is allocated on first need
+Ownership: list is written in place; release it with nexus_data_chunked_list_release.
+Errors: NULL list, a zero element_size, or a chunk_shift outside 1 to 23 asserts.
+*/
+extern void nexus_data_chunked_list_initialize(NexusDataChunkedList *list, uint_large element_size, uint32 chunk_shift);
+
+/*
+Summary: frees every chunk and leaves the list empty and reusable only after a new initialize.
+Ownership: every element pointer expires.
+Errors: NULL list asserts.
+*/
+extern void nexus_data_chunked_list_release(NexusDataChunkedList *list);
+
+/*
+Summary: adds one chunk of storage; the slow path of the inline append.
+Errors: NULL list asserts.
+Complexity: O(1) amortized; allocates one chunk, and occasionally doubles the chunk table.
+*/
+extern void nexus_data_chunked_list_chunk_add(NexusDataChunkedList *list);
+
+/*
+Summary: returns the element at index.
+Returns: a stable pointer valid until clear or release.
+Errors: NULL list or an index at or beyond the length asserts.
+*/
+NEXUS_MAYBE_UNUSED static void *nexus_data_chunked_list_at(const NexusDataChunkedList *list, uint_large index) {
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_chunked_list_at: list is NULL");
+  NEXUS_PROGRAM_PRECONDITION(index < list->length, "data_chunked_list_at: index out of range");
+
+  return list->chunks[index >> list->shift] + ((index & list->mask) * list->element_size);
+}
+
+/*
+Summary: returns the number of elements.
+Errors: NULL list asserts.
+*/
+NEXUS_MAYBE_UNUSED static uint_large nexus_data_chunked_list_length_get(const NexusDataChunkedList *list) {
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_chunked_list_length_get: list is NULL");
+
+  return list->length;
+}
+
+/*
+Summary: removes every element and keeps the chunks for reuse.
+Ownership: every element pointer expires.
+Errors: NULL list asserts.
+*/
+NEXUS_MAYBE_UNUSED static void nexus_data_chunked_list_clear(NexusDataChunkedList *list) {
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_chunked_list_clear: list is NULL");
+
+  list->length = 0;
+}
+
+/*
+Summary: appends one slot whose bytes are unspecified.
+Returns: the stable slot for the caller to fill.
+Errors: NULL list asserts.
+Complexity: O(1); a call into the library only when a new chunk is needed.
+*/
+NEXUS_MAYBE_UNUSED static void *nexus_data_chunked_list_append_uninitialized(NexusDataChunkedList *list) {
+  void *slot;
+
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_chunked_list_append_uninitialized: list is NULL");
+
+  if ((list->length >> list->shift) >= list->chunk_count) {
+    nexus_data_chunked_list_chunk_add(list);
+  }
+
+  slot = list->chunks[list->length >> list->shift] + ((list->length & list->mask) * list->element_size);
+  list->length++;
+
+  return slot;
+}
+
+/*
+Summary: appends a copy of element_size bytes.
+Params: element  borrowed; copied before return; may refer to a live element of this list
+Returns: the stable slot holding the copy.
+Errors: NULL list or element asserts.
+*/
+NEXUS_MAYBE_UNUSED static void *nexus_data_chunked_list_append(NexusDataChunkedList *list, const void *element) {
+  void *slot;
+
+  NEXUS_PROGRAM_PRECONDITION(element != NULL, "data_chunked_list_append: element is NULL");
+
+  slot = nexus_data_chunked_list_append_uninitialized(list);
+  nexus_memory_bytes_move(element, slot, list->element_size);
+
+  return slot;
+}
+
+/*
+Summary: an owning open-addressing hash map from fixed-width integer-word keys to integer-word values, emptied in O(1).
+Description:
+  A key is key_words uint_large words (1 to 4) and a value value_words words (1 to 4), compared and hashed
+  directly with no callbacks, so lookups are a few instructions plus the probe. Linear probing in a
+  power-of-two table kept at most half full. clear advances an epoch instead of touching slots, so a map
+  that is emptied often (a memo for one unit of work) costs nothing to reset and stays cache-resident.
+  Entries are never removed individually. Keys are compared exactly.
+Ownership: owns its table and copies keys and values by value.
+Thread-safety: callers synchronize access to each map.
+*/
+typedef struct NexusDataWordMap NexusDataWordMap;
+
+/*
+Summary: creates an empty word map.
+Params:
+  key_words  words per key, 1 to 4
+  value_words  words per value, 1 to 4
+  initial_capacity  entries to hold before the first growth; rounded up to a power of two, at least 8
+Returns: the owned map.
+Ownership: caller destroys it with nexus_data_word_map_destroy.
+Errors: a key_words or value_words outside 1 to 4 asserts. Allocation follows Nexus policy.
+*/
+extern NexusDataWordMap *nexus_data_word_map_create(uint32 key_words, uint32 value_words, uint_large initial_capacity);
+
+/*
+Summary: destroys the map and its table.
+Ownership: consumes map; NULL is a no-op; every value pointer expires.
+*/
+extern void nexus_data_word_map_destroy(NexusDataWordMap *map);
+
+/*
+Summary: removes every entry in O(1) and keeps the table.
+Ownership: every value pointer expires.
+Errors: NULL map asserts.
+Complexity: O(1) time, no allocation.
+*/
+extern void nexus_data_word_map_clear(NexusDataWordMap *map);
+
+/*
+Summary: returns the number of entries.
+Errors: NULL map asserts.
+*/
+extern uint_large nexus_data_word_map_length_get(const NexusDataWordMap *map);
+
+/*
+Summary: finds the value stored for key.
+Params: key  key_words words; borrowed
+Returns: the value's words, writable in place, or NULL when the key is absent.
+Ownership: the pointer expires at the next insert, clear or destroy.
+Errors: NULL map or key asserts.
+Complexity: O(1) expected.
+*/
+extern uint_large *nexus_data_word_map_get(const NexusDataWordMap *map, const uint_large *key);
+
+/*
+Summary: adds an entry for a key that is not yet present.
+Params: key  key_words words; copied
+Returns: the new value's words, unspecified until the caller writes them.
+Ownership: the pointer expires at the next insert, clear or destroy.
+Errors: NULL map or key, or a key already present, asserts.
+Complexity: O(1) amortized; a growth rehashes the live entries.
+*/
+extern uint_large *nexus_data_word_map_insert(NexusDataWordMap *map, const uint_large *key);
 
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */

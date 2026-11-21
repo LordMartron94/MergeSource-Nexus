@@ -3119,9 +3119,9 @@ static int nexus_test_memory_bytes_equal(void) {
 }
 
 static int nexus_test_memory_bytes_move(void) {
-  byte bytes[] = {0, 1, 2, 3, 4, 5};
+  byte       bytes[]       = {0, 1, 2, 3, 4, 5};
   const byte moved_right[] = {0, 0, 1, 2, 3, 4};
-  const byte moved_left[] = {0, 1, 2, 3, 4, 4};
+  const byte moved_left[]  = {0, 1, 2, 3, 4, 4};
 
   nexus_memory_bytes_move(bytes, bytes + 1, 5);
 
@@ -3138,6 +3138,165 @@ static int nexus_test_memory_bytes_move(void) {
   return 0;
 }
 
+static int nexus_test_data_chunked_list(void) {
+  NexusDataChunkedList list;
+  uint64              *saved[300];
+  uint64              *slot;
+  uint64               value;
+  uint_large           index;
+
+  nexus_data_chunked_list_initialize(&list, NEXUS_SIZEOF(uint64), 3U);
+  {
+    NexusDataList *sized;
+
+    sized = nexus_data_list_create(NEXUS_SIZEOF(uint64), 0);
+
+    if (nexus_data_list_element_size_get(sized) != NEXUS_SIZEOF(uint64)) {
+      return nexus_test_fail(2000);
+    }
+
+    nexus_data_list_destroy(sized);
+  }
+
+  if (nexus_data_chunked_list_length_get(&list) != 0) {
+    return nexus_test_fail(2001);
+  }
+
+  /* 300 elements span 38 chunks of 8, so the chunk table doubles twice; addresses must not move. */
+  for (index = 0; index < 300; index++) {
+    value        = (uint64)index * 7U + 1U;
+    saved[index] = (uint64 *)nexus_data_chunked_list_append(&list, &value);
+  }
+
+  if (nexus_data_chunked_list_length_get(&list) != 300) {
+    return nexus_test_fail(2002);
+  }
+
+  for (index = 0; index < 300; index++) {
+    slot = (uint64 *)nexus_data_chunked_list_at(&list, index);
+
+    if (slot != saved[index] || *slot != (uint64)index * 7U + 1U) {
+      return nexus_test_fail(2003);
+    }
+  }
+
+  slot  = (uint64 *)nexus_data_chunked_list_append_uninitialized(&list);
+  *slot = 99U;
+
+  if (*(uint64 *)nexus_data_chunked_list_at(&list, 300) != 99U) {
+    return nexus_test_fail(2004);
+  }
+
+  /* Clear keeps the chunks: refilling reuses the same storage. */
+  nexus_data_chunked_list_clear(&list);
+
+  if (nexus_data_chunked_list_length_get(&list) != 0) {
+    return nexus_test_fail(2005);
+  }
+
+  value = 5U;
+  slot  = (uint64 *)nexus_data_chunked_list_append(&list, &value);
+
+  if (slot != saved[0] || *slot != 5U) {
+    return nexus_test_fail(2006);
+  }
+
+  nexus_data_chunked_list_release(&list);
+
+  return 0;
+}
+
+static int nexus_test_data_word_map(void) {
+  NexusDataWordMap *map;
+  uint_large        key[4];
+  uint_large        reference[4096];
+  uint_large       *value;
+  uint_large        state;
+  uint_large        index;
+  uint_large        round;
+
+  /* Four-word keys, two-word values: insert past several growths, then verify against a reference array. */
+  map = nexus_data_word_map_create(4U, 2U, 4);
+
+  for (round = 0; round < 2; round++) {
+    state = 12345U + round;
+
+    for (index = 0; index < 4096; index++) {
+      key[0] = index;
+      key[1] = index * 3U;
+      key[2] = round;
+      key[3] = 0;
+
+      if (nexus_data_word_map_get(map, key) != NULL) {
+        return nexus_test_fail(2101);
+      }
+
+      state            = (state * 6364136223846793005UL) + 1442695040888963407UL;
+      reference[index] = state;
+      value            = nexus_data_word_map_insert(map, key);
+      value[0]         = state;
+      value[1]         = ~state;
+    }
+
+    if (nexus_data_word_map_length_get(map) != 4096) {
+      return nexus_test_fail(2102);
+    }
+
+    for (index = 0; index < 4096; index++) {
+      key[0] = index;
+      key[1] = index * 3U;
+      key[2] = round;
+      key[3] = 0;
+      value  = nexus_data_word_map_get(map, key);
+
+      if (value == NULL || value[0] != reference[index] || value[1] != ~reference[index]) {
+        return nexus_test_fail(2103);
+      }
+
+      /* A key differing in any one word is absent. */
+      key[3] = 1;
+
+      if (nexus_data_word_map_get(map, key) != NULL) {
+        return nexus_test_fail(2104);
+      }
+    }
+
+    /* Clear is O(1) and forgets everything, but the next round reuses the same table. */
+    nexus_data_word_map_clear(map);
+
+    if (nexus_data_word_map_length_get(map) != 0) {
+      return nexus_test_fail(2105);
+    }
+
+    key[0] = 0;
+    key[1] = 0;
+    key[2] = round;
+    key[3] = 0;
+
+    if (nexus_data_word_map_get(map, key) != NULL) {
+      return nexus_test_fail(2106);
+    }
+  }
+
+  nexus_data_word_map_destroy(map);
+
+  /* One-word keys, one-word values. */
+  map    = nexus_data_word_map_create(1U, 1U, 0);
+  key[0] = 42U;
+  value  = nexus_data_word_map_insert(map, key);
+  *value = 7U;
+  value  = nexus_data_word_map_get(map, key);
+
+  if (value == NULL || *value != 7U) {
+    return nexus_test_fail(2107);
+  }
+
+  nexus_data_word_map_destroy(map);
+  nexus_data_word_map_destroy(NULL);
+
+  return 0;
+}
+
 int main(void) {
   int result;
 
@@ -3147,6 +3306,16 @@ int main(void) {
   }
 
   result = nexus_test_memory_bytes_equal();
+  if (result != 0) {
+    return result;
+  }
+
+  result = nexus_test_data_chunked_list();
+  if (result != 0) {
+    return result;
+  }
+
+  result = nexus_test_data_word_map();
   if (result != 0) {
     return result;
   }

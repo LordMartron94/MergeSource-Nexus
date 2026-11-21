@@ -666,6 +666,11 @@ uint_large nexus_data_list_length_get(const NexusDataList *list) {
   return list->buffer.length;
 }
 
+uint_large nexus_data_list_element_size_get(const NexusDataList *list) {
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_list_element_size_get: list is NULL");
+  return list->buffer.element_size;
+}
+
 uint_large nexus_data_list_capacity_get(const NexusDataList *list) {
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_list_capacity_get: list is NULL");
   return list->buffer.capacity;
@@ -2952,4 +2957,235 @@ boolean nexus_data_slabbed_hashmap_enumerator_next(NexusDataSlabbedHashMapEnumer
     *out_key = key;
   }
   return found;
+}
+
+/* ---------------------------------------------------------------------------- */
+/* CHUNKED LIST AND WORD MAP                                                     */
+/* ---------------------------------------------------------------------------- */
+
+#define N_DATA_CHUNKED_LIST_SHIFT_MAX 23U
+#define N_DATA_WORD_MAP_WORDS_MAX     4U
+
+void nexus_data_chunked_list_initialize(NexusDataChunkedList *list, uint_large element_size, uint32 chunk_shift) {
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_chunked_list_initialize: list is NULL");
+  NEXUS_PROGRAM_PRECONDITION(element_size > 0, "data_chunked_list_initialize: element_size is zero");
+  NEXUS_PROGRAM_PRECONDITION(chunk_shift >= 1U && chunk_shift <= N_DATA_CHUNKED_LIST_SHIFT_MAX,
+                             "data_chunked_list_initialize: chunk_shift out of range");
+
+  list->chunks         = NULL;
+  list->chunk_count    = 0;
+  list->chunk_capacity = 0;
+  list->length         = 0;
+  list->element_size   = element_size;
+  list->mask           = ((uint_large)1 << chunk_shift) - 1;
+  list->shift          = chunk_shift;
+}
+
+void nexus_data_chunked_list_release(NexusDataChunkedList *list) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_chunked_list_release: list is NULL");
+
+  for (index = 0; index < list->chunk_count; index++) {
+    nexus_memory_deallocate(list->chunks[index]);
+  }
+
+  if (list->chunks != NULL) {
+    nexus_memory_deallocate((void *)list->chunks);
+  }
+
+  list->chunks         = NULL;
+  list->chunk_count    = 0;
+  list->chunk_capacity = 0;
+  list->length         = 0;
+}
+
+void nexus_data_chunked_list_chunk_add(NexusDataChunkedList *list) {
+  byte     **grown;
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_chunked_list_chunk_add: list is NULL");
+
+  if (list->chunk_count == list->chunk_capacity) {
+    list->chunk_capacity = list->chunk_capacity == 0 ? 16 : list->chunk_capacity * 2;
+    grown                = (byte **)nexus_memory_allocate(list->chunk_capacity * NEXUS_SIZEOF(*grown));
+
+    for (index = 0; index < list->chunk_count; index++) {
+      grown[index] = list->chunks[index];
+    }
+
+    if (list->chunks != NULL) {
+      nexus_memory_deallocate((void *)list->chunks);
+    }
+
+    list->chunks = grown;
+  }
+
+  list->chunks[list->chunk_count] = (byte *)nexus_memory_allocate(((uint_large)1 << list->shift) * list->element_size);
+  list->chunk_count++;
+}
+
+struct NexusDataWordMap {
+  uint_large *slots; /* capacity slots of slot_words words: the epoch stamp, the key, then the value. */
+  uint_large  capacity;
+  uint_large  count;
+  uint_large  epoch; /* A slot is live while its stamp equals this. */
+  uint32      key_words;
+  uint32      value_words;
+  uint32      slot_words;
+};
+
+static uint_large n_data_word_map_hash(const uint_large *key, uint32 key_words) {
+  static const uint64 multipliers[N_DATA_WORD_MAP_WORDS_MAX] = {
+      (((uint64)0x9E3779B9UL << 32) | (uint64)0x7F4A7C15UL), (((uint64)0xBF58476DUL << 32) | (uint64)0x1CE4E5B9UL),
+      (((uint64)0x94D049BBUL << 32) | (uint64)0x133111EBUL), (((uint64)0xD6E8FEB8UL << 32) | (uint64)0x6659E871UL)};
+  uint64 hash;
+  uint32 word;
+
+  hash = 0;
+
+  for (word = 0; word < key_words; word++) {
+    hash += (uint64)key[word] * multipliers[word];
+    hash ^= hash >> (word % 2U == 0U ? 29U : 32U);
+  }
+
+  return (uint_large)hash;
+}
+
+NexusDataWordMap *nexus_data_word_map_create(uint32 key_words, uint32 value_words, uint_large initial_capacity) {
+  NexusDataWordMap *map;
+  uint_large        capacity;
+
+  NEXUS_PROGRAM_PRECONDITION(key_words >= 1U && key_words <= N_DATA_WORD_MAP_WORDS_MAX, "data_word_map_create: key_words out of range");
+  NEXUS_PROGRAM_PRECONDITION(value_words >= 1U && value_words <= N_DATA_WORD_MAP_WORDS_MAX, "data_word_map_create: value_words out of range");
+
+  /* Half the slots are kept free so probing always meets an unused slot. */
+  capacity = 16;
+
+  while (capacity < initial_capacity * 2) {
+    capacity *= 2;
+  }
+
+  map              = (NexusDataWordMap *)nexus_memory_allocate(NEXUS_SIZEOF(*map));
+  map->key_words   = key_words;
+  map->value_words = value_words;
+  map->slot_words  = 1U + key_words + value_words;
+  map->capacity    = capacity;
+  map->count       = 0;
+  map->epoch       = 1;
+  map->slots       = (uint_large *)nexus_memory_allocate(capacity * map->slot_words * NEXUS_SIZEOF(uint_large));
+  nexus_memory_bytes_clear(map->slots, capacity * map->slot_words * NEXUS_SIZEOF(uint_large));
+
+  return map;
+}
+
+void nexus_data_word_map_destroy(NexusDataWordMap *map) {
+  if (map == NULL) {
+    return;
+  }
+
+  nexus_memory_deallocate(map->slots);
+  nexus_memory_deallocate(map);
+}
+
+void nexus_data_word_map_clear(NexusDataWordMap *map) {
+  NEXUS_PROGRAM_PRECONDITION(map != NULL, "data_word_map_clear: map is NULL");
+
+  map->epoch++;
+  map->count = 0;
+}
+
+uint_large nexus_data_word_map_length_get(const NexusDataWordMap *map) {
+  NEXUS_PROGRAM_PRECONDITION(map != NULL, "data_word_map_length_get: map is NULL");
+
+  return map->count;
+}
+
+uint_large *nexus_data_word_map_get(const NexusDataWordMap *map, const uint_large *key) {
+  uint_large *slot;
+  uint_large  mask;
+  uint_large  index;
+  uint32      word;
+
+  NEXUS_PROGRAM_PRECONDITION(map != NULL && key != NULL, "data_word_map_get: map or key is NULL");
+
+  mask  = map->capacity - 1;
+  index = n_data_word_map_hash(key, map->key_words) & mask;
+
+  for (;;) {
+    slot = map->slots + (index * map->slot_words);
+
+    if (slot[0] != map->epoch) {
+      return NULL;
+    }
+
+    for (word = 0; word < map->key_words && slot[1U + word] == key[word]; word++) {
+    }
+
+    if (word == map->key_words) {
+      return slot + 1U + map->key_words;
+    }
+
+    index = (index + 1) & mask;
+  }
+}
+
+uint_large *nexus_data_word_map_insert(NexusDataWordMap *map, const uint_large *key) {
+  uint_large *grown;
+  uint_large *slot;
+  uint_large  capacity;
+  uint_large  mask;
+  uint_large  index;
+  uint_large  previous;
+  uint32      word;
+
+  NEXUS_PROGRAM_PRECONDITION(map != NULL && key != NULL, "data_word_map_insert: map or key is NULL");
+  NEXUS_PROGRAM_PRECONDITION(nexus_data_word_map_get(map, key) == NULL, "data_word_map_insert: key is already present");
+
+  if ((map->count + 1) * 2 > map->capacity) {
+    capacity = map->capacity * 2;
+    grown    = (uint_large *)nexus_memory_allocate(capacity * map->slot_words * NEXUS_SIZEOF(uint_large));
+    nexus_memory_bytes_clear(grown, capacity * map->slot_words * NEXUS_SIZEOF(uint_large));
+    mask = capacity - 1;
+
+    for (previous = 0; previous < map->capacity; previous++) {
+      slot = map->slots + (previous * map->slot_words);
+
+      if (slot[0] != map->epoch) {
+        continue;
+      }
+
+      index = n_data_word_map_hash(slot + 1, map->key_words) & mask;
+
+      while (grown[index * map->slot_words] == map->epoch) {
+        index = (index + 1) & mask;
+      }
+
+      for (word = 0; word < map->slot_words; word++) {
+        grown[(index * map->slot_words) + word] = slot[word];
+      }
+    }
+
+    nexus_memory_deallocate(map->slots);
+    map->slots    = grown;
+    map->capacity = capacity;
+  }
+
+  mask  = map->capacity - 1;
+  index = n_data_word_map_hash(key, map->key_words) & mask;
+
+  while (map->slots[index * map->slot_words] == map->epoch) {
+    index = (index + 1) & mask;
+  }
+
+  slot    = map->slots + (index * map->slot_words);
+  slot[0] = map->epoch;
+
+  for (word = 0; word < map->key_words; word++) {
+    slot[1U + word] = key[word];
+  }
+
+  map->count++;
+
+  return slot + 1U + map->key_words;
 }
