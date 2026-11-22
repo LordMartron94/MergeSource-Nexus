@@ -1539,6 +1539,20 @@ Thread-safety: not thread-safe -- the stored function pointer is plain static st
 extern void nexus_memory_trace_function_set(NexusMemoryTraceFn *function);
 
 /*
+Summary: tells the allocator to keep up to `bytes` of freed memory in the process and to serve blocks of up to `bytes` (at most 32 MiB) from its heap
+  rather than mapping every large block anew and unmapping it on free.
+Description: a program that builds and drops large structures over and over (a syntax tree per edit, say) otherwise pays a page fault for every page of
+  every structure, which on a virtual machine costs more than the work that fills them. Memory the program has freed stays mapped up to `bytes`
+  and is reused. A value of 0 restores the allocator's defaults. Applies to the glibc allocator in a build without NEXUS_MEMORY_DEBUG_MODE; elsewhere
+  it does nothing.
+Params:
+  bytes  the amount of freed memory the process may hold; values above 2 GiB are treated as 2 GiB
+Errors: none.
+Thread-safety: call it once at start-up, before threads allocate; the allocator itself is thread-safe.
+*/
+extern void nexus_memory_retention_set(uint_large bytes);
+
+/*
 In NEXUS_MEMORY_DEBUG_MODE every allocation carries an inline header (size, allocation
 site, an optional comment, a persistent flag, and a checksum over all of it) sandwiched
 between two guard regions, and is tracked on a global intrusive list until it is freed into

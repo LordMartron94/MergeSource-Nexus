@@ -70,6 +70,31 @@ void nexus_memory_trace_function_set(NexusMemoryTraceFn *function) {
   memory_trace_fn = function;
 }
 
+#if defined(__GLIBC__) && !NEXUS_MEMORY_DEBUG_MODE
+#  include <malloc.h>
+#endif
+
+void nexus_memory_retention_set(uint_large bytes) {
+#if defined(__GLIBC__) && !NEXUS_MEMORY_DEBUG_MODE
+  uint_large trim;
+  uint_large mapped;
+
+  trim   = bytes > (uint_large)0x7FFFFFFF ? (uint_large)0x7FFFFFFF : bytes;
+  mapped = bytes > (uint_large)(32u * 1024u * 1024u) ? (uint_large)(32u * 1024u * 1024u) : bytes;
+
+  if (bytes == 0) {
+    /* glibc has no call that restores its dynamic thresholds; the defaults are what it starts with. */
+    trim   = (uint_large)(128u * 1024u);
+    mapped = (uint_large)(128u * 1024u);
+  }
+
+  (void)mallopt(M_TRIM_THRESHOLD, (int)trim);
+  (void)mallopt(M_MMAP_THRESHOLD, (int)mapped);
+#else
+  (void)bytes;
+#endif
+}
+
 /*
 Guards every NEXUS_MEMORY_DEBUG_MODE structure above (the live-allocation list, the callsite
 table, the running stats counters) -- the plain, non-debug-mode allocate/reallocate/deallocate
