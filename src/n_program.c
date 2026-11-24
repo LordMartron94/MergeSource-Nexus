@@ -1,11 +1,13 @@
+/* The C runtime headers (on Windows <strings.h> and <stdlib.h> include <string.h>) declare memcpy/memset, which nexus.h poisons,
+   so they come first. */
+#include <setjmp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <strings.h>
+
 #include "../nexus.h"
 
 #include <stb_sprintf.h>
-
-#include <setjmp.h>
-#include <stdlib.h>
-#include <strings.h>
-#include <stdio.h>
 
 /* <string.h> declares memcpy/memset, which nexus.h poisons outside n_memory.c (its one
    permitted implementation file) -- forward-declared alone here instead of pulling in the
@@ -456,7 +458,7 @@ NexusError *_nexus_program_errors_forward(NexusError *forwarded, const char *fil
   return outer_error;
 }
 
-#if NEXUS_PLATFORM_LINUX
+#if NEXUS_PLATFORM_LINUX || NEXUS_PLATFORM_POSIX_API
 NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const char *format, const char *file, uint32 line, ...) {
   NexusErrorCode code;
   char           user_message[NEXUS_PROGRAM_ERROR_MESSAGE_MAX_SIZE];
