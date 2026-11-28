@@ -7238,6 +7238,40 @@ extern NEXUS_NODISCARD NexusError *nexus_filesystem_special_directory_get(NexusS
 /* ============================================================================ */
 
 /*
+Summary: the STDIO facility for standard-stream editing failures.
+*/
+#define NEXUS_ERROR_STDIO_FACILITY NEXUS_PROGRAM_ERROR_FACILITY_IDENTIFIER_CREATE('S', 'T', 'I', 'O')
+
+#define NEXUS_STDIO_ERROR_LIST(X, library, facility)                                                                                                 \
+  X(NEXUS_STDIO_ERROR_EDIT_UNAVAILABLE, 0u, 1u, library, facility)                                                                                   \
+  X(NEXUS_STDIO_ERROR_EDIT_IN_USE, 0u, 2u, library, facility)                                                                                        \
+  X(NEXUS_STDIO_ERROR_EDIT_STATE, 0u, 3u, library, facility)
+
+NEXUS_ERROR_FACILITY_DEFINE(NexusStdioError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_STDIO_FACILITY, NEXUS_STDIO_ERROR_LIST)
+
+/*
+Summary: starts byte-at-a-time terminal input without echo or control-key signals.
+Description:
+  POSIX terminals only. Preserves the terminal's original settings and an
+  owned descriptor until edit_end succeeds. Registers best-effort restoration
+  at normal process exit. The caller handles editing and control-key bytes.
+Ownership: caller must pair a successful begin with edit_end on every exit path.
+Errors:
+  Returns EDIT_UNAVAILABLE for non-terminals/unsupported platforms, EDIT_IN_USE
+  for an existing session, EDIT_STATE if exit cleanup cannot be registered,
+  or an errno-derived error on terminal/descriptor operations.
+Thread-safety: process-wide session; serialize all stdin and session operations.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_edit_begin(void);
+/*
+Summary: restores terminal input settings and releases the editing descriptor.
+Description: no-op if inactive; a restoration failure leaves the session active for retry.
+Errors: returns an errno-derived error if restoration or descriptor close fails.
+Thread-safety: same serialization requirement as edit_begin.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_edit_end(void);
+
+/*
 Summary: writes byte_length bytes from bytes to stdout.
 Params: out_bytes_written  out; bytes actually written before any error
 Errors: NEXUS_PROGRAM_ERROR_FROM_ERRNO if the underlying stream reports a write error.

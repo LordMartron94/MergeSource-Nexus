@@ -2,12 +2,131 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 
 #if NEXUS_PLATFORM_WINDOWS
 #  include <io.h>
 #elif NEXUS_PLATFORM_POSIX
+#  include <errno.h>
+#  include <termios.h>
 #  include <unistd.h>
 #endif
+
+static boolean n_stdio_edit_active = FALSE;
+
+#if NEXUS_PLATFORM_POSIX
+static struct termios n_stdio_saved_terminal;
+static int            n_stdio_saved_terminal_fd       = -1;
+static boolean        n_stdio_exit_cleanup_registered = FALSE;
+
+static void n_stdio_edit_exit_cleanup(void) {
+  if (n_stdio_edit_active) {
+    (void)tcsetattr(n_stdio_saved_terminal_fd, TCSANOW, &n_stdio_saved_terminal);
+    (void)close(n_stdio_saved_terminal_fd);
+
+    n_stdio_saved_terminal_fd = -1;
+    n_stdio_edit_active       = FALSE;
+  }
+}
+#endif
+
+NexusError *nexus_stdio_stdin_edit_begin(void) {
+#if NEXUS_PLATFORM_POSIX
+  struct termios editing;
+  struct termios original;
+  int            descriptor;
+  int            status;
+  NexusError    *error;
+#endif
+
+  if (n_stdio_edit_active) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STDIO_ERROR_EDIT_IN_USE, "%s", "Standard input is already being edited");
+  }
+
+#if NEXUS_PLATFORM_POSIX
+  if (!nexus_stdio_stdin_is_terminal()) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STDIO_ERROR_EDIT_UNAVAILABLE, "%s", "Standard input is not a terminal");
+  }
+
+  descriptor = dup(fileno(stdin));
+
+  if (descriptor < 0) {
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("Unable to retain the input terminal");
+  }
+
+  if (tcgetattr(descriptor, &original) != 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Unable to inspect the input terminal");
+    (void)close(descriptor);
+
+    return error;
+  }
+
+  if (!n_stdio_exit_cleanup_registered) {
+    if (atexit(n_stdio_edit_exit_cleanup) != 0) {
+      (void)close(descriptor);
+
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STDIO_ERROR_EDIT_STATE, "%s", "Unable to register terminal restoration");
+    }
+
+    n_stdio_exit_cleanup_registered = TRUE;
+  }
+
+  editing = original;
+  editing.c_lflag &= ~((tcflag_t)ICANON | (tcflag_t)ECHO | (tcflag_t)ECHONL | (tcflag_t)ISIG | (tcflag_t)IEXTEN);
+  editing.c_iflag &= ~((tcflag_t)IXON | (tcflag_t)IXOFF);
+  editing.c_cc[VMIN]  = 1;
+  editing.c_cc[VTIME] = 0;
+
+  do {
+    status = tcsetattr(descriptor, TCSANOW, &editing);
+  } while (status != 0 && errno == EINTR);
+
+  if (status != 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Unable to enable terminal editing");
+    (void)close(descriptor);
+
+    return error;
+  }
+
+  n_stdio_saved_terminal    = original;
+  n_stdio_saved_terminal_fd = descriptor;
+  n_stdio_edit_active       = TRUE;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+#else
+  return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STDIO_ERROR_EDIT_UNAVAILABLE, "%s", "Terminal editing is unavailable on this platform");
+#endif
+}
+
+NexusError *nexus_stdio_stdin_edit_end(void) {
+#if NEXUS_PLATFORM_POSIX
+  int status;
+#endif
+
+  if (!n_stdio_edit_active) {
+    return NEXUS_PROGRAM_ERROR_SUCCESS();
+  }
+
+#if NEXUS_PLATFORM_POSIX
+  do {
+    status = tcsetattr(n_stdio_saved_terminal_fd, TCSANOW, &n_stdio_saved_terminal);
+  } while (status != 0 && errno == EINTR);
+
+  if (status != 0) {
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("Unable to restore the input terminal");
+  }
+
+  status                    = close(n_stdio_saved_terminal_fd);
+  n_stdio_saved_terminal_fd = -1;
+  n_stdio_edit_active       = FALSE;
+
+  if (status != 0) {
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("Unable to release the input terminal");
+  }
+#endif
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
 
 static boolean n_stdio_stream_is_terminal(FILE *stream) {
 #if NEXUS_PLATFORM_WINDOWS
