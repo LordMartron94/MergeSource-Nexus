@@ -7258,6 +7258,10 @@ Summary: flushes stdout's buffered writes to the OS.
 */
 extern NEXUS_NODISCARD NexusError *nexus_stdio_stdout_flush(void);
 /*
+Summary: TRUE when stdout is connected to an interactive terminal device.
+*/
+extern boolean nexus_stdio_stdout_is_terminal(void);
+/*
 Summary: writes byte_length bytes from bytes to stderr.
 Params: out_bytes_written  out; bytes actually written before any error
 Errors: NEXUS_PROGRAM_ERROR_FROM_ERRNO if the underlying stream reports a write error.
@@ -7277,6 +7281,10 @@ extern NEXUS_NODISCARD NexusError *nexus_stdio_stderr_write_formatted(const char
 Summary: flushes stderr's buffered writes to the OS.
 */
 extern NEXUS_NODISCARD NexusError *nexus_stdio_stderr_flush(void);
+/*
+Summary: TRUE when stderr is connected to an interactive terminal device.
+*/
+extern boolean nexus_stdio_stderr_is_terminal(void);
 /*
 Summary: reads one byte from stdin, distinguishing every byte value from EOF.
 Params:

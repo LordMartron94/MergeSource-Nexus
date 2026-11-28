@@ -9,6 +9,18 @@
 #  include <unistd.h>
 #endif
 
+static boolean n_stdio_stream_is_terminal(FILE *stream) {
+#if NEXUS_PLATFORM_WINDOWS
+  return _isatty(_fileno(stream)) != 0 ? TRUE : FALSE;
+#elif NEXUS_PLATFORM_POSIX
+  return isatty(fileno(stream)) != 0 ? TRUE : FALSE;
+#else
+  (void)stream;
+
+  return FALSE;
+#endif
+}
+
 static NexusError *n_stdio_stream_write(FILE *stream, const byte *bytes, uint_large byte_length, uint_large *out_bytes_written) {
   size_t written_count;
 
@@ -80,6 +92,10 @@ NexusError *nexus_stdio_stdout_flush(void) {
   return n_stdio_stream_flush(stdout);
 }
 
+boolean nexus_stdio_stdout_is_terminal(void) {
+  return n_stdio_stream_is_terminal(stdout);
+}
+
 NexusError *nexus_stdio_stderr_write(const byte *bytes, uint_large byte_length, uint_large *out_bytes_written) {
   return n_stdio_stream_write(stderr, bytes, byte_length, out_bytes_written);
 }
@@ -101,6 +117,10 @@ NexusError *nexus_stdio_stderr_write_formatted(const char *format, ...) {
 
 NexusError *nexus_stdio_stderr_flush(void) {
   return n_stdio_stream_flush(stderr);
+}
+
+boolean nexus_stdio_stderr_is_terminal(void) {
+  return n_stdio_stream_is_terminal(stderr);
 }
 
 NexusError *nexus_stdio_stdin_read_byte(byte *out_byte, boolean *out_reached_eof) {
@@ -165,11 +185,5 @@ NexusError *nexus_stdio_stdin_read_line(char *buffer, uint_large buffer_max_leng
 }
 
 boolean nexus_stdio_stdin_is_terminal(void) {
-#if NEXUS_PLATFORM_WINDOWS
-  return _isatty(_fileno(stdin)) != 0 ? TRUE : FALSE;
-#elif NEXUS_PLATFORM_POSIX
-  return isatty(STDIN_FILENO) != 0 ? TRUE : FALSE;
-#else
-  return FALSE;
-#endif
+  return n_stdio_stream_is_terminal(stdin);
 }
