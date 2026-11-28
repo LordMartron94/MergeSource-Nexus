@@ -1,5 +1,8 @@
 #include "../nexus.h"
 
+#include <stdarg.h>
+#include <stdio.h>
+
 #if NEXUS_PLATFORM_WINDOWS
 #  include <io.h>
 #elif NEXUS_PLATFORM_POSIX
@@ -98,6 +101,29 @@ NexusError *nexus_stdio_stderr_write_formatted(const char *format, ...) {
 
 NexusError *nexus_stdio_stderr_flush(void) {
   return n_stdio_stream_flush(stderr);
+}
+
+NexusError *nexus_stdio_stdin_read_byte(byte *out_byte, boolean *out_reached_eof) {
+  int character;
+
+  NEXUS_PROGRAM_PRECONDITION(out_byte != NULL && out_reached_eof != NULL, "stdin_read_byte: output pointers must not be NULL");
+
+  *out_reached_eof = FALSE;
+  character        = fgetc(stdin);
+
+  if (character == EOF) {
+    if (ferror(stdin) != 0) {
+      return NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to read a byte from stdin");
+    }
+
+    *out_reached_eof = TRUE;
+
+    return NEXUS_PROGRAM_ERROR_SUCCESS();
+  }
+
+  *out_byte = (byte)character;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
 NexusError *nexus_stdio_stdin_read_line(char *buffer, uint_large buffer_max_length, boolean *out_reached_eof) {

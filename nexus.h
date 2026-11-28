@@ -7278,6 +7278,18 @@ Summary: flushes stderr's buffered writes to the OS.
 */
 extern NEXUS_NODISCARD NexusError *nexus_stdio_stderr_flush(void);
 /*
+Summary: reads one byte from stdin, distinguishing every byte value from EOF.
+Params:
+  out_byte         out; unchanged at EOF or on failure
+  out_reached_eof  out; TRUE only when stdin is exhausted, FALSE on failure
+Ownership: output storage is borrowed for this call, never retained.
+Errors:
+  NULL output pointers are programmer errors (asserts).
+  Returns NEXUS_PROGRAM_ERROR_FROM_ERRNO on a stream read failure.
+Thread-safety: callers must serialize access to stdin and Nexus error facilities.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_read_byte(byte *out_byte, boolean *out_reached_eof);
+/*
 Summary: reads one line from stdin into buffer (delimiter stripped, not included) -- truncates silently if the line doesn't fit, same as fgets.
 Params: out_reached_eof  set TRUE only when stdin is actually exhausted, never on a mere short read that isn't EOF
 Description: flushes stdout first, so a prompt printed just before this call appears before the read blocks.
