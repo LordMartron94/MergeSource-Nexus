@@ -40,6 +40,8 @@ file(GLOB nexus_test_sources CONFIGURE_DEPENDS
 )
 if(BUILD_TESTING AND nexus_test_sources)
     list(REMOVE_ITEM nexus_test_sources
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_random_range_tests.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_shuffle_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_network_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_mapping_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_memory_guard_tests.c"
@@ -48,6 +50,14 @@ if(BUILD_TESTING AND nexus_test_sources)
     add_executable(nexus_tests ${nexus_test_sources})
     target_link_libraries(nexus_tests PRIVATE MergeSource::Options Nexus::Nexus)
     add_test(NAME nexus_tests COMMAND nexus_tests)
+
+    add_executable(nexus_random_range_tests tests/n_random_range_tests.c)
+    target_link_libraries(nexus_random_range_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    add_test(NAME nexus_random_range_tests COMMAND nexus_random_range_tests)
+
+    add_executable(nexus_shuffle_tests tests/n_shuffle_tests.c)
+    target_link_libraries(nexus_shuffle_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    add_test(NAME nexus_shuffle_tests COMMAND nexus_shuffle_tests)
 
     add_executable(nexus_memory_guard_tests tests/n_memory_guard_tests.c)
     target_link_libraries(nexus_memory_guard_tests PRIVATE MergeSource::Options Nexus::Nexus)

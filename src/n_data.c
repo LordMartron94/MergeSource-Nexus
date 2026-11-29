@@ -189,6 +189,57 @@ static byte *n_data_buffer_linearize(NDataBuffer *buffer, uint_large *head) {
   return buffer->data;
 }
 
+/*
+Summary: shuffles live circular slots without overflowing head + index.
+*/
+static NexusError *n_data_buffer_shuffle(NDataBuffer *buffer, uint_large head, NexusRandomGenerator *generator) {
+  uint_large  remaining;
+  uint_large  left;
+  uint_large  right;
+  uint_large  tail_capacity;
+  uint64      selected;
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(generator != NULL, "data shuffle: generator is NULL");
+
+  tail_capacity = buffer->capacity - head;
+  for (remaining = buffer->length; remaining > 1U; remaining--) {
+    error = nexus_random_generator_uint64_bounded_get(generator, (uint64)remaining, &selected);
+    if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+      return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+    }
+
+    left  = remaining - 1U;
+    right = (uint_large)selected;
+    left  = left >= tail_capacity ? left - tail_capacity : head + left;
+    right = right >= tail_capacity ? right - tail_capacity : head + right;
+    n_data_elements_swap(n_data_buffer_at(buffer, left), n_data_buffer_at(buffer, right), buffer->element_size);
+  }
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+NexusError *nexus_data_shuffle(void *data, uint_large element_size, uint_large count, NexusRandomGenerator *generator) {
+  NDataBuffer buffer;
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(data != NULL || count == 0, "data_shuffle: data is NULL for nonzero count");
+  NEXUS_PROGRAM_PRECONDITION(element_size > 0, "data_shuffle: element_size is zero");
+  NEXUS_PROGRAM_PRECONDITION(count == 0 || element_size <= UINT_LARGE_MAX_VAL / count, "data_shuffle: byte size overflow");
+
+  buffer.data         = (byte *)data;
+  buffer.element_size = element_size;
+  buffer.stride       = element_size;
+  buffer.length       = count;
+  buffer.capacity     = count;
+  error               = n_data_buffer_shuffle(&buffer, 0, generator);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  return error;
+}
+
 /* ---------------------------------------------------------------------------- */
 /* ARRAY                                                                        */
 /* ---------------------------------------------------------------------------- */
@@ -281,6 +332,19 @@ void nexus_data_array_reverse(NexusDataArray *array) {
     n_data_elements_swap(array->data + (left * array->element_size), array->data + (right * array->element_size), array->element_size);
     left++;
   }
+}
+
+NexusError *nexus_data_array_shuffle(NexusDataArray *array, NexusRandomGenerator *generator) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(array != NULL, "data_array_shuffle: array is NULL");
+
+  error = nexus_data_shuffle(array->data, array->element_size, array->capacity, generator);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  return error;
 }
 
 typedef struct NDataSortFrame {
@@ -803,6 +867,19 @@ void nexus_data_list_reverse(NexusDataList *list) {
   n_data_buffer_reverse_range(&list->buffer, 0, list->buffer.length);
 }
 
+NexusError *nexus_data_list_shuffle(NexusDataList *list, NexusRandomGenerator *generator) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_list_shuffle: list is NULL");
+
+  error = n_data_buffer_shuffle(&list->buffer, 0, generator);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  return error;
+}
+
 void nexus_data_list_clear(NexusDataList *list) {
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_list_clear: list is NULL");
   list->buffer.length = 0;
@@ -1001,6 +1078,19 @@ void nexus_data_stack_reverse(NexusDataStack *stack) {
   n_data_buffer_reverse_range(&stack->buffer, 0, stack->buffer.length);
 }
 
+NexusError *nexus_data_stack_shuffle(NexusDataStack *stack, NexusRandomGenerator *generator) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(stack != NULL, "data_stack_shuffle: stack is NULL");
+
+  error = n_data_buffer_shuffle(&stack->buffer, 0, generator);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  return error;
+}
+
 void nexus_data_stack_clear(NexusDataStack *stack) {
   NEXUS_PROGRAM_PRECONDITION(stack != NULL, "data_stack_clear: stack is NULL");
   stack->buffer.length = 0;
@@ -1152,6 +1242,19 @@ void nexus_data_queue_reverse(NexusDataQueue *queue) {
   }
 }
 
+NexusError *nexus_data_queue_shuffle(NexusDataQueue *queue, NexusRandomGenerator *generator) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(queue != NULL, "data_queue_shuffle: queue is NULL");
+
+  error = n_data_buffer_shuffle(&queue->buffer, queue->head, generator);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  return error;
+}
+
 void nexus_data_queue_clear(NexusDataQueue *queue) {
   NEXUS_PROGRAM_PRECONDITION(queue != NULL, "data_queue_clear: queue is NULL");
   queue->buffer.length = 0;
@@ -1292,6 +1395,19 @@ void nexus_data_ringbuffer_reverse(NexusDataRingBuffer *ringbuffer) {
     }
     right = right == 0 ? ringbuffer->buffer.capacity - 1U : right - 1U;
   }
+}
+
+NexusError *nexus_data_ringbuffer_shuffle(NexusDataRingBuffer *ringbuffer, NexusRandomGenerator *generator) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(ringbuffer != NULL, "data_ringbuffer_shuffle: ringbuffer is NULL");
+
+  error = n_data_buffer_shuffle(&ringbuffer->buffer, ringbuffer->head, generator);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  return error;
 }
 
 void nexus_data_ringbuffer_clear(NexusDataRingBuffer *ringbuffer) {
@@ -1595,6 +1711,47 @@ void nexus_data_linked_list_reverse(NexusDataLinkedList *list) {
   list->last  = node;
 }
 
+NexusError *nexus_data_linked_list_shuffle(NexusDataLinkedList *list, NexusDataLinkedListNode **scratch, uint_large scratch_capacity,
+                                           NexusRandomGenerator *generator) {
+  NexusDataLinkedListNode *node;
+  uint_large               index;
+  NexusError              *error;
+
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_linked_list_shuffle: list is NULL");
+  NEXUS_PROGRAM_PRECONDITION(generator != NULL, "data_linked_list_shuffle: generator is NULL");
+
+  if (list->length < 2U) {
+    return NEXUS_PROGRAM_ERROR_SUCCESS();
+  }
+
+  NEXUS_PROGRAM_PRECONDITION(scratch != NULL, "data_linked_list_shuffle: scratch is NULL");
+  NEXUS_PROGRAM_PRECONDITION(scratch_capacity >= list->length, "data_linked_list_shuffle: scratch capacity is insufficient");
+  NEXUS_PROGRAM_PRECONDITION(list->length <= UINT_LARGE_MAX_VAL / NEXUS_SIZEOF(*scratch), "data_linked_list_shuffle: byte size overflow");
+
+  node = list->first;
+  for (index = 0; index < list->length; index++) {
+    scratch[index] = node;
+    node           = node->next;
+  }
+
+  error = nexus_data_shuffle((void *)scratch, NEXUS_SIZEOF(*scratch), list->length, generator);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  /* Commit the new links only after all random draws succeed. */
+  for (index = 0; index < list->length; index++) {
+    node           = scratch[index];
+    node->previous = index == 0 ? NULL : scratch[index - 1U];
+    node->next     = index + 1U == list->length ? NULL : scratch[index + 1U];
+  }
+
+  list->first = scratch[0];
+  list->last  = scratch[list->length - 1U];
+
+  return error;
+}
+
 void nexus_data_linked_list_clear(NexusDataLinkedList *list) {
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_linked_list_clear: list is NULL");
 
@@ -1862,6 +2019,19 @@ void nexus_data_slabbed_list_reverse(NexusDataSlabbedList *list) {
   n_data_buffer_reverse_range(&list->order, 0, list->order.length);
 }
 
+NexusError *nexus_data_slabbed_list_shuffle(NexusDataSlabbedList *list, NexusRandomGenerator *generator) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_slabbed_list_shuffle: list is NULL");
+
+  error = n_data_buffer_shuffle(&list->order, 0, generator);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  return error;
+}
+
 void nexus_data_slabbed_list_clear(NexusDataSlabbedList *list) {
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_slabbed_list_clear: list is NULL");
   while (list->order.length > 0) {
@@ -1979,6 +2149,19 @@ void *nexus_data_slabbed_stack_peek_pointer(NexusDataSlabbedStack *stack) {
 void nexus_data_slabbed_stack_reverse(NexusDataSlabbedStack *stack) {
   NEXUS_PROGRAM_PRECONDITION(stack != NULL, "data_slabbed_stack_reverse: stack is NULL");
   n_data_buffer_reverse_range(&stack->list.order, 0, stack->list.order.length);
+}
+
+NexusError *nexus_data_slabbed_stack_shuffle(NexusDataSlabbedStack *stack, NexusRandomGenerator *generator) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(stack != NULL, "data_slabbed_stack_shuffle: stack is NULL");
+
+  error = n_data_buffer_shuffle(&stack->list.order, 0, generator);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  return error;
 }
 
 void nexus_data_slabbed_stack_clear(NexusDataSlabbedStack *stack) {
@@ -2126,6 +2309,19 @@ void nexus_data_slabbed_queue_reverse(NexusDataSlabbedQueue *queue) {
     }
     right = right == 0 ? queue->order.capacity - 1U : right - 1U;
   }
+}
+
+NexusError *nexus_data_slabbed_queue_shuffle(NexusDataSlabbedQueue *queue, NexusRandomGenerator *generator) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(queue != NULL, "data_slabbed_queue_shuffle: queue is NULL");
+
+  error = n_data_buffer_shuffle(&queue->order, queue->head, generator);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  return error;
 }
 
 void nexus_data_slabbed_queue_clear(NexusDataSlabbedQueue *queue) {

@@ -609,6 +609,80 @@ NexusError *nexus_random_source_real64_get(NexusRandomSource source, real64 *out
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
+NexusError *nexus_random_source_real32_range_get(NexusRandomSource source, real32 minimum, real32 maximum, real32 *out_value) {
+  real32      unit;
+  real32      value;
+  NexusError *error;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_real32_range_get");
+  NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random real range output is NULL");
+  NEXUS_PROGRAM_PRECONDITION(minimum >= -REAL32_MAX_VAL && minimum <= REAL32_MAX_VAL, "random minimum must be finite");
+  NEXUS_PROGRAM_PRECONDITION(maximum >= -REAL32_MAX_VAL && maximum <= REAL32_MAX_VAL, "random maximum must be finite");
+  NEXUS_PROGRAM_PRECONDITION(minimum < maximum, "random maximum must exceed minimum");
+
+  do {
+    error = nexus_random_source_real32_get(source, &unit);
+    if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+      error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
+      NEXUS_PROGRAM_CONTEXT_POP();
+
+      return error;
+    }
+
+    /* Opposite signs can overflow maximum - minimum; the products cannot. */
+    if (minimum < 0.0F && maximum > 0.0F) {
+      value = (minimum * (1.0F - unit)) + (maximum * unit);
+    } else {
+      value = minimum + ((maximum - minimum) * unit);
+    }
+
+    /* Rounding can reach the exclusive bound, even when unit is below one. */
+  } while (value >= maximum);
+
+  *out_value = value;
+  NEXUS_PROGRAM_CONTEXT_POP();
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+NexusError *nexus_random_source_real64_range_get(NexusRandomSource source, real64 minimum, real64 maximum, real64 *out_value) {
+  real64      unit;
+  real64      value;
+  NexusError *error;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_real64_range_get");
+  NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random real range output is NULL");
+  NEXUS_PROGRAM_PRECONDITION(minimum >= -REAL64_MAX_VAL && minimum <= REAL64_MAX_VAL, "random minimum must be finite");
+  NEXUS_PROGRAM_PRECONDITION(maximum >= -REAL64_MAX_VAL && maximum <= REAL64_MAX_VAL, "random maximum must be finite");
+  NEXUS_PROGRAM_PRECONDITION(minimum < maximum, "random maximum must exceed minimum");
+
+  do {
+    error = nexus_random_source_real64_get(source, &unit);
+    if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+      error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
+      NEXUS_PROGRAM_CONTEXT_POP();
+
+      return error;
+    }
+
+    /* Opposite signs can overflow maximum - minimum; the products cannot. */
+    if (minimum < 0.0 && maximum > 0.0) {
+      value = (minimum * (1.0 - unit)) + (maximum * unit);
+    } else {
+      value = minimum + ((maximum - minimum) * unit);
+    }
+
+    /* Rounding can reach the exclusive bound, even when unit is below one. */
+  } while (value >= maximum);
+
+  *out_value = value;
+  NEXUS_PROGRAM_CONTEXT_POP();
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
 NexusError *nexus_random_generator_uint32_get(NexusRandomGenerator *generator, uint32 *out_value) {
   return nexus_random_source_uint32_get(nexus_random_generator_source_get(generator), out_value);
 }
@@ -647,4 +721,12 @@ NexusError *nexus_random_generator_int32_range_get(NexusRandomGenerator *generat
 
 NexusError *nexus_random_generator_int64_range_get(NexusRandomGenerator *generator, int64 minimum, int64 maximum, int64 *out_value) {
   return nexus_random_source_int64_range_get(nexus_random_generator_source_get(generator), minimum, maximum, out_value);
+}
+
+NexusError *nexus_random_generator_real32_range_get(NexusRandomGenerator *generator, real32 minimum, real32 maximum, real32 *out_value) {
+  return nexus_random_source_real32_range_get(nexus_random_generator_source_get(generator), minimum, maximum, out_value);
+}
+
+NexusError *nexus_random_generator_real64_range_get(NexusRandomGenerator *generator, real64 minimum, real64 maximum, real64 *out_value) {
+  return nexus_random_source_real64_range_get(nexus_random_generator_source_get(generator), minimum, maximum, out_value);
 }

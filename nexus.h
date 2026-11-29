@@ -507,6 +507,102 @@ typedef float f_real;
             }) -                                                                                                                                     \
             sizeof(type)))
 
+/* ---------------------------------------------------------------------------- */
+/* INDEX FLATTENING                                                             */
+/* ---------------------------------------------------------------------------- */
+
+/*
+Summary: NEXUS_INDEX_FLATTEN_2D_ROW_MAJOR maps (x, y) to a flat element index.
+Description:
+  Uses x-fastest row-major order, matching array[y][x]: x + width * y.
+  All arguments are evaluated once, in unspecified order, and converted to
+  uint_large before arithmetic. Constant arguments give a constant expression.
+Params:
+  x/y    zero-based coordinates within the caller's array extents
+  width  positive number of elements along x
+Returns: a uint_large element index, not a byte offset.
+Errors: unchecked; arguments must be nonnegative integers representable as
+  uint_large, coordinates must be in bounds, and the index must fit uint_large.
+Complexity: O(1) time; no allocation or function calls.
+Example: pixels[NEXUS_INDEX_FLATTEN_2D_ROW_MAJOR(x, y, width)]
+*/
+#define NEXUS_INDEX_FLATTEN_2D_ROW_MAJOR(x, y, width) ((uint_large)(x) + ((uint_large)(width) * (uint_large)(y)))
+
+/*
+Summary: NEXUS_INDEX_FLATTEN_3D_ROW_MAJOR maps (x, y, z) to a flat element index.
+Description: x-fastest row-major order, matching volume[z][y][x].
+  Argument evaluation, conversions, and unchecked bounds follow the 2D macro.
+Params:
+  width   positive number of elements along x
+  height  positive number of elements along y
+Returns: a uint_large element index, not a byte offset.
+Errors: unchecked; coordinates and dimensions must meet the 2D contract.
+See: NEXUS_INDEX_FLATTEN_2D_ROW_MAJOR
+*/
+#define NEXUS_INDEX_FLATTEN_3D_ROW_MAJOR(x, y, z, width, height)                                                                                     \
+  ((uint_large)(x) + ((uint_large)(width) * ((uint_large)(y) + ((uint_large)(height) * (uint_large)(z)))))
+
+/*
+Summary: NEXUS_INDEX_FLATTEN_4D_ROW_MAJOR maps (x, y, z, w) to a flat element index.
+Description: x-fastest row-major order, matching frames[w][z][y][x].
+  Argument evaluation, conversions, and unchecked bounds follow the 2D macro.
+Params:
+  width   positive number of elements along x
+  height  positive number of elements along y
+  depth   positive number of elements along z
+Returns: a uint_large element index, not a byte offset.
+Errors: unchecked; coordinates and dimensions must meet the 2D contract.
+See: NEXUS_INDEX_FLATTEN_2D_ROW_MAJOR
+*/
+#define NEXUS_INDEX_FLATTEN_4D_ROW_MAJOR(x, y, z, w, width, height, depth)                                                                           \
+  ((uint_large)(x) + ((uint_large)(width) * ((uint_large)(y) + ((uint_large)(height) * ((uint_large)(z) + ((uint_large)(depth) * (uint_large)(w)))))))
+
+/*
+Summary: NEXUS_INDEX_FLATTEN_2D_COLUMN_MAJOR maps (x, y) to a flat index.
+Description:
+  Uses y-fastest column-major order for array[y][x]: y + height * x.
+  Argument evaluation, conversions, and unchecked bounds follow the row-major
+  macros; only the storage order and required extents differ.
+Params:
+  height  positive number of elements along y
+Returns: a uint_large element index, not a byte offset.
+Errors: unchecked; coordinates and dimensions must meet the common contract.
+See: NEXUS_INDEX_FLATTEN_2D_ROW_MAJOR
+*/
+#define NEXUS_INDEX_FLATTEN_2D_COLUMN_MAJOR(x, y, height) ((uint_large)(y) + ((uint_large)(height) * (uint_large)(x)))
+
+/*
+Summary: NEXUS_INDEX_FLATTEN_3D_COLUMN_MAJOR maps (x, y, z) to a flat index.
+Description:
+  Uses z-fastest column-major order for volume[z][y][x]. Argument evaluation,
+  conversions, and unchecked bounds follow the row-major macros.
+Params:
+  height  positive number of elements along y
+  depth   positive number of elements along z
+Returns: a uint_large element index, not a byte offset.
+Errors: unchecked; coordinates and dimensions must meet the common contract.
+See: NEXUS_INDEX_FLATTEN_2D_ROW_MAJOR
+*/
+#define NEXUS_INDEX_FLATTEN_3D_COLUMN_MAJOR(x, y, z, height, depth)                                                                                  \
+  ((uint_large)(z) + ((uint_large)(depth) * ((uint_large)(y) + ((uint_large)(height) * (uint_large)(x)))))
+
+/*
+Summary: NEXUS_INDEX_FLATTEN_4D_COLUMN_MAJOR maps (x, y, z, w) to a flat index.
+Description:
+  Uses w-fastest column-major order for frames[w][z][y][x]. Argument
+  evaluation, conversions, and unchecked bounds follow the row-major macros.
+Params:
+  height   positive number of elements along y
+  depth    positive number of elements along z
+  w_count  positive number of elements along w
+Returns: a uint_large element index, not a byte offset.
+Errors: unchecked; coordinates and dimensions must meet the common contract.
+See: NEXUS_INDEX_FLATTEN_2D_ROW_MAJOR
+*/
+#define NEXUS_INDEX_FLATTEN_4D_COLUMN_MAJOR(x, y, z, w, height, depth, w_count)                                                                      \
+  ((uint_large)(w) +                                                                                                                                 \
+   ((uint_large)(w_count) * ((uint_large)(z) + ((uint_large)(depth) * ((uint_large)(y) + ((uint_large)(height) * (uint_large)(x)))))))
+
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */
 /* FAILURE PATH SYSTEM                                                          */
@@ -2480,6 +2576,60 @@ Complexity: O(1) for built-in generators; inherits source costs otherwise.
 extern NEXUS_NODISCARD NexusError *nexus_random_source_real64_get(NexusRandomSource source, real64 *out_value);
 
 /*
+Summary: draws one real32 value in [minimum, maximum) from source.
+Description:
+  Scales the 24-bit uniform grid from real32_get into the interval.
+  Bounds must be finite and strictly increasing. Opposite-sign bounds use
+  weighted endpoints to avoid overflowing maximum - minimum. A rounded
+  result at maximum is rejected and redrawn, preserving the exclusive bound
+  even for adjacent representable bounds and subnormal intervals.
+  This is a scaled finite grid, not uniform over representable real values.
+  Rejected draws advance state and may exhaust a finite stream or tape.
+Params:
+  minimum    inclusive finite lower bound
+  maximum    exclusive finite upper bound; must exceed minimum
+  out_value  out; assigned only on success; must not overlap source state
+Ownership: source and output storage are borrowed, never retained.
+Errors:
+  NULL source.fill or NULL output asserts.
+  Non-finite bounds or minimum >= maximum asserts.
+  Returns a source error chain; output is unchanged on failure.
+Thread-safety: synchronize access to shared mutable source state.
+Complexity: expected O(1) draws, unbounded worst case; no workspace
+  allocation. Inherits source costs and lazy per-thread diagnostic setup;
+  failure forwarding uses the error pool.
+See: nexus_random_source_real32_get
+*/
+extern NEXUS_NODISCARD NexusError *nexus_random_source_real32_range_get(NexusRandomSource source, real32 minimum, real32 maximum, real32 *out_value);
+
+/*
+Summary: draws one real64 value in [minimum, maximum) from source.
+Description:
+  Scales the 53-bit uniform grid from real64_get into the interval.
+  Bounds must be finite and strictly increasing. Opposite-sign bounds use
+  weighted endpoints to avoid overflowing maximum - minimum. A rounded
+  result at maximum is rejected and redrawn, preserving the exclusive bound
+  even for adjacent representable bounds and subnormal intervals.
+  This is a scaled finite grid, not uniform over representable real values.
+  Rejected draws advance state and may exhaust a finite stream or tape.
+Params:
+  minimum    inclusive finite lower bound
+  maximum    exclusive finite upper bound; must exceed minimum
+  out_value  out; assigned only on success; must not overlap source state
+Ownership: source and output storage are borrowed, never retained.
+Errors:
+  NULL source.fill or NULL output asserts.
+  Non-finite bounds or minimum >= maximum asserts.
+  Returns a source error chain; output is unchanged on failure.
+Thread-safety: synchronize access to shared mutable source state.
+Complexity: expected O(1) draws, unbounded worst case; no workspace
+  allocation. Inherits source costs and lazy per-thread diagnostic setup;
+  failure forwarding uses the error pool.
+See: nexus_random_source_real64_get
+*/
+extern NEXUS_NODISCARD NexusError *nexus_random_source_real64_range_get(NexusRandomSource source, real64 minimum, real64 maximum, real64 *out_value);
+
+/*
 Summary: draws one unbiased integer in [0, upper_bound) from generator.
 Description: rejects draws below 2^width modulo upper_bound, then reduces
   modulo upper_bound. Requires uniform input draws; may consume many draws.
@@ -2610,6 +2760,62 @@ Thread-safety: synchronize access to shared mutable source state.
 Complexity: O(1) for built-in generators; inherits source costs otherwise.
 */
 extern NEXUS_NODISCARD NexusError *nexus_random_generator_real64_get(NexusRandomGenerator *generator, real64 *out_value);
+
+/*
+Summary: draws one real32 value in [minimum, maximum) from generator.
+Description:
+  Scales the 24-bit uniform grid from real32_get into the interval.
+  Bounds must be finite and strictly increasing. Opposite-sign bounds use
+  weighted endpoints to avoid overflowing maximum - minimum. A rounded
+  result at maximum is rejected and redrawn, preserving the exclusive bound
+  even for adjacent representable bounds and subnormal intervals.
+  This is a scaled finite grid, not uniform over representable real values.
+  Rejected draws advance state and may exhaust a finite stream or tape.
+Params:
+  minimum    inclusive finite lower bound
+  maximum    exclusive finite upper bound; must exceed minimum
+  out_value  out; assigned only on success; must not overlap generator state
+Ownership: generator and output storage are borrowed, never retained.
+Errors:
+  NULL generator or NULL output asserts; invalid algorithms assert.
+  Non-finite bounds or minimum >= maximum asserts.
+  Returns a random tape/stream exhaustion chain; output is unchanged on failure.
+Thread-safety: synchronize access to shared mutable generator state.
+Complexity: expected O(1) draws, unbounded worst case; no workspace
+  allocation. Inherits source costs and lazy per-thread diagnostic setup;
+  failure forwarding uses the error pool.
+See: nexus_random_generator_real32_get
+*/
+extern NEXUS_NODISCARD NexusError *nexus_random_generator_real32_range_get(NexusRandomGenerator *generator, real32 minimum, real32 maximum,
+                                                                           real32 *out_value);
+
+/*
+Summary: draws one real64 value in [minimum, maximum) from generator.
+Description:
+  Scales the 53-bit uniform grid from real64_get into the interval.
+  Bounds must be finite and strictly increasing. Opposite-sign bounds use
+  weighted endpoints to avoid overflowing maximum - minimum. A rounded
+  result at maximum is rejected and redrawn, preserving the exclusive bound
+  even for adjacent representable bounds and subnormal intervals.
+  This is a scaled finite grid, not uniform over representable real values.
+  Rejected draws advance state and may exhaust a finite stream or tape.
+Params:
+  minimum    inclusive finite lower bound
+  maximum    exclusive finite upper bound; must exceed minimum
+  out_value  out; assigned only on success; must not overlap generator state
+Ownership: generator and output storage are borrowed, never retained.
+Errors:
+  NULL generator or NULL output asserts; invalid algorithms assert.
+  Non-finite bounds or minimum >= maximum asserts.
+  Returns a random tape/stream exhaustion chain; output is unchanged on failure.
+Thread-safety: synchronize access to shared mutable generator state.
+Complexity: expected O(1) draws, unbounded worst case; no workspace
+  allocation. Inherits source costs and lazy per-thread diagnostic setup;
+  failure forwarding uses the error pool.
+See: nexus_random_generator_real64_get
+*/
+extern NEXUS_NODISCARD NexusError *nexus_random_generator_real64_range_get(NexusRandomGenerator *generator, real64 minimum, real64 maximum,
+                                                                           real64 *out_value);
 
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */
@@ -3840,6 +4046,43 @@ Returns: a negative value for left-before-right, zero for equal, positive for af
 typedef int32 NexusDataCompareFunction(const void *left, const void *right, void *user_data);
 
 /*
+Summary: shuffles count tightly packed array elements in place.
+Description:
+  Descending Fisher-Yates with unbiased 64-bit bounded draws from generator.
+  Uniform independent draws give every permutation equal probability. The
+  generator's quality is preserved; no generator is seeded internally.
+  Zero or one element consumes no randomness. On generator exhaustion,
+  completed swaps remain: data is a valid, partially shuffled permutation.
+  Replaying the same generator bytes and input produces the same permutation
+  across word sizes. Sampling rejects draws as documented by the bounded API.
+Params:
+  data          borrowed writable storage; NULL only when count is zero
+  element_size  positive byte width; count * element_size must fit uint_large
+  generator     borrowed initialized state; must not overlap data
+Ownership:
+  Storage and generator state remain caller-owned; neither is retained.
+  Slot addresses stay valid but may denote different elements. Pointer-valued
+  elements are moved verbatim; pointees are never moved or released.
+Errors:
+  NULL data with nonzero count, zero element_size, byte-size overflow, or
+  NULL generator is a programmer error (asserts).
+  Invalid generator algorithms assert when a draw is needed. Returns a
+  random tape/stream exhaustion chain; generator state may have advanced.
+Thread-safety: caller synchronizes storage and shared mutable generator state.
+Complexity:
+  Expected O(count * element_size) time and O(1) extra storage; no workspace
+  allocation. Generator calls inherit lazy per-thread diagnostic setup;
+  rejection has no fixed draw limit. Failure forwarding uses the error pool.
+See: nexus_random_generator_initialize_pcg32
+Example:
+  NexusRandomGenerator generator;
+  NexusError *error;
+  nexus_random_generator_initialize_pcg32(&generator, 42U, 54U);
+  error = nexus_data_shuffle(values, NEXUS_SIZEOF(values[0]), count, &generator);
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_shuffle(void *data, uint_large element_size, uint_large count, NexusRandomGenerator *generator);
+
+/*
 Summary: a borrowed fixed-capacity view over equally sized elements.
 Description:
   NexusDataArray deliberately has no logical length and no append/pop API.
@@ -3944,6 +4187,30 @@ Errors: NULL array or invalid array storage is a programmer error (asserts).
 Complexity: O(capacity) time and O(1) storage.
 */
 extern void nexus_data_array_reverse(NexusDataArray *array);
+
+/*
+Summary: shuffles array in place using the caller's random generator.
+Description:
+  Shuffles all capacity slots. Use a subview to shuffle a selected range.
+  Uses nexus_data_shuffle's sampling and replay contract. Empty and single
+  element sequences consume no randomness. Failure retains completed swaps
+  and leaves a valid, possibly partially shuffled permutation.
+Params: generator  borrowed initialized state; must not overlap container storage
+Ownership:
+  Array storage is borrowed; slots may denote different elements.
+  Generator state and stored pointees remain caller-owned; neither is retained.
+Errors:
+  NULL array, or invalid storage, zero element_size, byte-size overflow,
+  or NULL generator asserts.
+  Invalid generator algorithms assert when a draw is needed. Returns a
+  random tape/stream exhaustion chain; generator state may have advanced.
+Thread-safety: caller synchronizes container and shared mutable generator state.
+Complexity: expected O(capacity * element_size) time and O(1) extra storage;
+  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
+  setup; rejection is unbounded. Failure forwarding uses the error pool.
+See: nexus_data_shuffle
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_array_shuffle(NexusDataArray *array, NexusRandomGenerator *generator);
 
 /*
 Summary: sorts every element in array in place using an unstable introsort.
@@ -4273,6 +4540,29 @@ Complexity: O(n * element_size) time and O(1) extra storage; no allocation.
 extern void nexus_data_list_reverse(NexusDataList *list);
 
 /*
+Summary: shuffles list in place using the caller's random generator.
+Description:
+  Shuffles only live elements. Length, capacity, and allocation are unchanged.
+  Uses nexus_data_shuffle's sampling and replay contract. Empty and single
+  element sequences consume no randomness. Failure retains completed swaps
+  and leaves a valid, possibly partially shuffled permutation.
+Params: generator  borrowed initialized state; must not overlap container storage
+Ownership:
+  Borrows list; existing slots may denote different elements.
+  Generator state and stored pointees remain caller-owned; neither is retained.
+Errors:
+  NULL list or NULL generator asserts.
+  Invalid generator algorithms assert when a draw is needed. Returns a
+  random tape/stream exhaustion chain; generator state may have advanced.
+Thread-safety: caller synchronizes container and shared mutable generator state.
+Complexity: expected O(n * element_size) time and O(1) extra storage;
+  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
+  setup; rejection is unbounded. Failure forwarding uses the error pool.
+See: nexus_data_shuffle
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_list_shuffle(NexusDataList *list, NexusRandomGenerator *generator);
+
+/*
 Summary: sets list length to zero while retaining allocated capacity.
 Errors: NULL list is a programmer error (asserts).
 */
@@ -4392,6 +4682,30 @@ Complexity: O(n * element_size) time and O(1) extra storage; no allocation.
 extern void nexus_data_stack_reverse(NexusDataStack *stack);
 
 /*
+Summary: shuffles stack in place using the caller's random generator.
+Description:
+  Shuffles the live bottom-to-top sequence, changing future pop order.
+  Length, capacity, and storage allocation are unchanged.
+  Uses nexus_data_shuffle's sampling and replay contract. Empty and single
+  element sequences consume no randomness. Failure retains completed swaps
+  and leaves a valid, possibly partially shuffled permutation.
+Params: generator  borrowed initialized state; must not overlap container storage
+Ownership:
+  Borrows stack; existing slots may denote different elements.
+  Generator state and stored pointees remain caller-owned; neither is retained.
+Errors:
+  NULL stack or NULL generator asserts.
+  Invalid generator algorithms assert when a draw is needed. Returns a
+  random tape/stream exhaustion chain; generator state may have advanced.
+Thread-safety: caller synchronizes container and shared mutable generator state.
+Complexity: expected O(n * element_size) time and O(1) extra storage;
+  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
+  setup; rejection is unbounded. Failure forwarding uses the error pool.
+See: nexus_data_shuffle
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_stack_shuffle(NexusDataStack *stack, NexusRandomGenerator *generator);
+
+/*
 Summary: removes all elements while retaining stack capacity.
 Errors: NULL stack is a programmer error (asserts).
 */
@@ -4501,6 +4815,30 @@ Thread-safety: caller synchronizes access to queue and its elements.
 Complexity: O(n * element_size) time and O(1) extra storage; no allocation.
 */
 extern void nexus_data_queue_reverse(NexusDataQueue *queue);
+
+/*
+Summary: shuffles queue in place using the caller's random generator.
+Description:
+  Shuffles the live pop order, including wrapped elements, without repacking.
+  Length, capacity, and storage allocation are unchanged.
+  Uses nexus_data_shuffle's sampling and replay contract. Empty and single
+  element sequences consume no randomness. Failure retains completed swaps
+  and leaves a valid, possibly partially shuffled permutation.
+Params: generator  borrowed initialized state; must not overlap container storage
+Ownership:
+  Borrows queue; existing slots may denote different elements.
+  Generator state and stored pointees remain caller-owned; neither is retained.
+Errors:
+  NULL queue or NULL generator asserts.
+  Invalid generator algorithms assert when a draw is needed. Returns a
+  random tape/stream exhaustion chain; generator state may have advanced.
+Thread-safety: caller synchronizes container and shared mutable generator state.
+Complexity: expected O(n * element_size) time and O(1) extra storage;
+  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
+  setup; rejection is unbounded. Failure forwarding uses the error pool.
+See: nexus_data_shuffle
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_queue_shuffle(NexusDataQueue *queue, NexusRandomGenerator *generator);
 
 /*
 Summary: removes all elements while retaining queue capacity.
@@ -4613,6 +4951,30 @@ Thread-safety: caller synchronizes access to ringbuffer and its elements.
 Complexity: O(n * element_size) time and O(1) extra storage; no allocation.
 */
 extern void nexus_data_ringbuffer_reverse(NexusDataRingBuffer *ringbuffer);
+
+/*
+Summary: shuffles ringbuffer in place using the caller's random generator.
+Description:
+  Shuffles retained elements in logical pop order without repacking.
+  Length, capacity, and storage allocation are unchanged.
+  Uses nexus_data_shuffle's sampling and replay contract. Empty and single
+  element sequences consume no randomness. Failure retains completed swaps
+  and leaves a valid, possibly partially shuffled permutation.
+Params: generator  borrowed initialized state; must not overlap container storage
+Ownership:
+  Borrows ringbuffer; existing slots may denote different elements.
+  Generator state and stored pointees remain caller-owned; neither is retained.
+Errors:
+  NULL ringbuffer or NULL generator asserts.
+  Invalid generator algorithms assert when a draw is needed. Returns a
+  random tape/stream exhaustion chain; generator state may have advanced.
+Thread-safety: caller synchronizes container and shared mutable generator state.
+Complexity: expected O(n * element_size) time and O(1) extra storage;
+  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
+  setup; rejection is unbounded. Failure forwarding uses the error pool.
+See: nexus_data_shuffle
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_ringbuffer_shuffle(NexusDataRingBuffer *ringbuffer, NexusRandomGenerator *generator);
 
 /*
 Summary: removes all retained elements without releasing ring storage.
@@ -4790,6 +5152,35 @@ Thread-safety: caller synchronizes access to list and its elements.
 Complexity: O(n) time and O(1) extra storage; no allocation.
 */
 extern void nexus_data_linked_list_reverse(NexusDataLinkedList *list);
+
+/*
+Summary: shuffles list's node order using caller-provided scratch storage.
+Description:
+  Builds a node directory, shuffles it with nexus_data_shuffle, then relinks
+  the nodes. Length, ownership, addresses, and payloads are unchanged.
+  Empty and single-node lists need no scratch and consume no randomness.
+  On generator failure, original links remain unchanged; scratch is unspecified
+  and generator state may already have advanced.
+Params:
+  scratch           borrowed writable directory of scratch_capacity pointers;
+    must not overlap list, its nodes/payloads, or generator state; not retained
+  scratch_capacity  at least list->length when length exceeds one
+  generator         borrowed initialized state; must not overlap list, its
+    nodes/payloads, or scratch
+Ownership: borrows list, nodes, scratch, and generator; node owners stay unchanged.
+Errors:
+  NULL list or NULL generator asserts. For length > 1, NULL scratch,
+  insufficient scratch_capacity, or directory byte-size overflow asserts.
+  Invalid generator algorithms assert when a draw is needed. Returns a
+  random tape/stream exhaustion chain without changing any links.
+Thread-safety: caller synchronizes list, scratch, and shared generator state.
+Complexity: expected O(n) time and O(n) caller scratch; no workspace
+  allocation. Generator calls inherit lazy per-thread diagnostic setup;
+  rejection is unbounded. Failure forwarding uses the error pool.
+See: nexus_data_shuffle
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_linked_list_shuffle(NexusDataLinkedList *list, NexusDataLinkedListNode **scratch,
+                                                                  uint_large scratch_capacity, NexusRandomGenerator *generator);
 
 /*
 Summary: detaches every node and resets list length to zero.
@@ -5259,6 +5650,30 @@ Complexity: O(n) pointer swaps and O(1) extra storage; no allocation.
 extern void nexus_data_slabbed_list_reverse(NexusDataSlabbedList *list);
 
 /*
+Summary: shuffles list in place using the caller's random generator.
+Description:
+  Shuffles live references, preserving the address and identity of every payload.
+  Length, capacity, and storage allocation are unchanged.
+  Uses nexus_data_shuffle's sampling and replay contract. Empty and single
+  element sequences consume no randomness. Failure retains completed swaps
+  and leaves a valid, possibly partially shuffled permutation.
+Params: generator  borrowed initialized state; must not overlap container storage
+Ownership:
+  Borrows list; payload pointers stay valid while indices may change.
+  Generator state and stored pointees remain caller-owned; neither is retained.
+Errors:
+  NULL list or NULL generator asserts.
+  Invalid generator algorithms assert when a draw is needed. Returns a
+  random tape/stream exhaustion chain; generator state may have advanced.
+Thread-safety: caller synchronizes container and shared mutable generator state.
+Complexity: expected O(n) time and O(1) extra storage;
+  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
+  setup; rejection is unbounded. Failure forwarding uses the error pool.
+See: nexus_data_shuffle
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_slabbed_list_shuffle(NexusDataSlabbedList *list, NexusRandomGenerator *generator);
+
+/*
 Summary: removes every element while retaining slabs and metadata.
 Ownership: invalidates all element pointers; releases no pointed-to resources.
 Errors: NULL list asserts.
@@ -5409,6 +5824,30 @@ Complexity: O(n) pointer swaps and O(1) extra storage; no allocation.
 extern void nexus_data_slabbed_stack_reverse(NexusDataSlabbedStack *stack);
 
 /*
+Summary: shuffles stack in place using the caller's random generator.
+Description:
+  Shuffles live references, changing future pop order without moving payloads.
+  Length, capacity, and storage allocation are unchanged.
+  Uses nexus_data_shuffle's sampling and replay contract. Empty and single
+  element sequences consume no randomness. Failure retains completed swaps
+  and leaves a valid, possibly partially shuffled permutation.
+Params: generator  borrowed initialized state; must not overlap container storage
+Ownership:
+  Borrows stack; every surviving payload pointer retains its identity.
+  Generator state and stored pointees remain caller-owned; neither is retained.
+Errors:
+  NULL stack or NULL generator asserts.
+  Invalid generator algorithms assert when a draw is needed. Returns a
+  random tape/stream exhaustion chain; generator state may have advanced.
+Thread-safety: caller synchronizes container and shared mutable generator state.
+Complexity: expected O(n) time and O(1) extra storage;
+  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
+  setup; rejection is unbounded. Failure forwarding uses the error pool.
+See: nexus_data_shuffle
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_slabbed_stack_shuffle(NexusDataSlabbedStack *stack, NexusRandomGenerator *generator);
+
+/*
 Summary: removes every element while retaining slabs and metadata.
 Ownership: invalidates all element pointers; releases no pointed-to resources.
 Errors: NULL stack asserts.
@@ -5548,6 +5987,30 @@ Thread-safety: caller synchronizes access to queue and its elements.
 Complexity: O(n) pointer swaps and O(1) extra storage; no allocation.
 */
 extern void nexus_data_slabbed_queue_reverse(NexusDataSlabbedQueue *queue);
+
+/*
+Summary: shuffles queue in place using the caller's random generator.
+Description:
+  Shuffles wrapped live references without moving payloads or repacking.
+  Length, capacity, and storage allocation are unchanged.
+  Uses nexus_data_shuffle's sampling and replay contract. Empty and single
+  element sequences consume no randomness. Failure retains completed swaps
+  and leaves a valid, possibly partially shuffled permutation.
+Params: generator  borrowed initialized state; must not overlap container storage
+Ownership:
+  Borrows queue; every surviving payload pointer retains its identity.
+  Generator state and stored pointees remain caller-owned; neither is retained.
+Errors:
+  NULL queue or NULL generator asserts.
+  Invalid generator algorithms assert when a draw is needed. Returns a
+  random tape/stream exhaustion chain; generator state may have advanced.
+Thread-safety: caller synchronizes container and shared mutable generator state.
+Complexity: expected O(n) time and O(1) extra storage;
+  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
+  setup; rejection is unbounded. Failure forwarding uses the error pool.
+See: nexus_data_shuffle
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_slabbed_queue_shuffle(NexusDataSlabbedQueue *queue, NexusRandomGenerator *generator);
 
 /*
 Summary: removes every element while retaining slabs and metadata.
