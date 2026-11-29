@@ -15,16 +15,6 @@ static uint64 n_random_rotate_left64(uint64 value, uint32 shift) {
   return (value << shift) | (value >> (64U - shift));
 }
 
-static uint64 n_random_splitmix64_next(uint64 *state) {
-  uint64 value;
-
-  *state += 0x9e3779b97f4a7c15ULL;
-  value = *state;
-  value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
-  value = (value ^ (value >> 27U)) * 0x94d049bb133111ebULL;
-  return value ^ (value >> 31U);
-}
-
 static uint32 n_random_pcg32_next(NexusRandomGenerator *generator) {
   uint64 old_state;
   uint32 xor_shifted;
@@ -104,7 +94,7 @@ static uint64 n_random_generator_word_next(NexusRandomGenerator *generator) {
     return generator->state[0];
 
   case NRA_SPLITMIX64:
-    return n_random_splitmix64_next(&generator->state[0]);
+    return nexus_random_splitmix64_next(&generator->state[0]);
 
   case NRA_XOROSHIRO128:
     state0 = generator->state[0];
@@ -604,7 +594,7 @@ NexusError *nexus_random_source_real64_get(NexusRandomSource source, real64 *out
     NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
-  *out_value = (real64)(value >> 11U) * (1.0 / 9007199254740992.0);
+  *out_value = nexus_random_real64_from_uint64(value);
   NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }

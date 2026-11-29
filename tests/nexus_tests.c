@@ -222,6 +222,8 @@ static int nexus_test_random_vectors(void) {
   uint32               index;
   uint32               value32;
   uint64               value64;
+  uint64               stream;
+  real64               unit;
   uint128              seed;
 
   nexus_random_generator_initialize_pcg32(&generator, 42U, 54U);
@@ -247,6 +249,16 @@ static int nexus_test_random_vectors(void) {
     if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || value64 != splitmix[index])
       return nexus_test_fail(1103);
   }
+  /* The inline primitives are the generator's own stream and real64 mapping. */
+  stream = 0U;
+  for (index = 0; index < 3U; index++) {
+    if (nexus_random_splitmix64_next(&stream) != splitmix[index])
+      return nexus_test_fail(1198);
+  }
+  nexus_random_generator_initialize_splitmix64(&generator, 0U);
+  error = nexus_random_generator_real64_get(&generator, &unit);
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || unit != nexus_random_real64_from_uint64(splitmix[0]))
+    return nexus_test_fail(1199);
   nexus_random_generator_initialize_lcg64(&generator, 0U);
   error = nexus_random_generator_uint64_get(&generator, &value64);
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || value64 != 1442695040888963407ULL)

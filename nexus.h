@@ -2321,6 +2321,45 @@ Thread-safety: inherits the selected source's contract.
 extern NEXUS_NODISCARD NexusError *nexus_random_source_fill(NexusRandomSource source, byte *out_bytes, uint_large byte_count);
 
 /*
+Summary: advances a bare SplitMix64 state and returns its next word.
+Description:
+  The inline form of the NRA_SPLITMIX64 stream: starting from state = seed, the
+  words equal successive uint64 draws of a generator initialized with
+  nexus_random_generator_initialize_splitmix64(seed), under
+  NEXUS_RANDOM_SEQUENCE_VERSION. For hot loops that open many short,
+  independently seeded streams and cannot pay for generator state, calls or
+  error returns. Not for secrets.
+Params: state  in/out; every value is a valid state
+Returns: the next word.
+Ownership: state is caller-owned.
+Errors: NULL state asserts.
+Thread-safety: one state may be advanced by only one thread at a time.
+Complexity: O(1); no calls or allocation.
+*/
+static NEXUS_MAYBE_UNUSED uint64 nexus_random_splitmix64_next(uint64 *state) {
+  uint64 value;
+
+  NEXUS_PROGRAM_PRECONDITION(state != NULL, "random splitmix64 state is NULL");
+
+  *state += 0x9e3779b97f4a7c15ULL;
+  value = *state;
+  value = (value ^ (value >> 30U)) * 0xbf58476d1ce4e5b9ULL;
+  value = (value ^ (value >> 27U)) * 0x94d049bb133111ebULL;
+
+  return value ^ (value >> 31U);
+}
+
+/*
+Summary: maps a uniform word to [0, 1) exactly as the real64 draws do.
+Description: the upper 53 bits scaled by 2^-53, so zero is included and one is not.
+Complexity: O(1).
+See: nexus_random_generator_real64_get
+*/
+static NEXUS_MAYBE_UNUSED real64 nexus_random_real64_from_uint64(uint64 word) {
+  return (real64)(word >> 11U) * (1.0 / 9007199254740992.0);
+}
+
+/*
 Summary: initializes generator as a 64-bit linear congruential generator.
 Description: retained for compatibility and simple diagnostics; do not use for
   security or statistical simulation where generator quality matters.
