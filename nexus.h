@@ -8910,6 +8910,104 @@ static NEXUS_MAYBE_UNUSED boolean nexus_threads_atomic_pointer_compare_exchange(
   return __atomic_compare_exchange_n(&atomic->storage, &old_value, new_value, FALSE, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? TRUE : FALSE;
 }
 
+/*
+Summary: the number of processors the system offers.
+Returns: at least 1.
+*/
+extern NEXUS_NODISCARD uint32 nexus_threads_processor_count_get(void);
+
+/* ---------------------------------------------------------------------------- */
+/* THREAD POOL                                                                  */
+/* ---------------------------------------------------------------------------- */
+
+/*
+Summary: worker threads that run submitted jobs and parallel loops.
+Description:
+  A thread waiting on a group or a loop runs only work of what it waits for, so
+  nested waiting from inside jobs cannot deadlock and never disturbs unrelated
+  work on the same thread.
+Thread-safety: submitting, waiting and loops may be called from any thread,
+  jobs included; destruction needs exclusive access.
+*/
+typedef struct NexusThreadsPool NexusThreadsPool;
+
+/*
+Summary: counts the unfinished jobs submitted to it; zero-initialize before use.
+Fields: pending  managed by the pool; read only after waiting
+Thread-safety: use one group with one pool.
+*/
+typedef struct NexusThreadsPoolGroup {
+  uint32 pending;
+} NexusThreadsPoolGroup;
+
+/*
+Summary: a job the pool runs once.
+*/
+typedef void (*NexusThreadsPoolJobFunc)(void *user_data);
+
+/*
+Summary: one chunk of a parallel loop over the indices begin up to end.
+Params:
+  participant  below the pool's worker count plus 1, and unique among the
+    threads running one loop at once, so it can index per-thread scratch memory
+*/
+typedef void (*NexusThreadsPoolRangeFunc)(uint_large begin, uint_large end, uint32 participant, void *user_data);
+
+/*
+Summary: starts a pool.
+Params:
+  worker_count  threads to start; 0 starts one fewer than there are processors,
+    and at least 1, since callers of loops and waits work too
+  out_pool      out; written only on success
+Ownership: release with nexus_threads_pool_destroy.
+Errors:
+  A NULL out_pool asserts. Returns an OS error when a thread or lock cannot be
+  created; nothing is left running.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_threads_pool_create(uint32 worker_count, NexusThreadsPool **out_pool);
+
+/*
+Summary: runs every submitted job, stops the workers and frees the pool.
+Errors: a NULL pool asserts.
+Thread-safety: no other call on the pool may run or follow.
+*/
+extern void nexus_threads_pool_destroy(NexusThreadsPool *pool);
+
+/*
+Summary: how many worker threads the pool runs.
+Errors: a NULL pool asserts.
+*/
+extern NEXUS_NODISCARD uint32 nexus_threads_pool_worker_count_get(const NexusThreadsPool *pool);
+
+/*
+Summary: queues a job for the workers, in submission order.
+Params:
+  group      optional; counts the job until it returns
+  user_data  borrowed until the job returns
+Errors: a NULL pool or function asserts; Nexus allocation aborts on exhaustion.
+*/
+extern void nexus_threads_pool_job_submit(NexusThreadsPool *pool, NexusThreadsPoolGroup *group, NexusThreadsPoolJobFunc function, void *user_data);
+
+/*
+Summary: returns once every job counted by group has finished, running its queued
+  jobs on the calling thread meanwhile.
+Errors: NULL arguments assert.
+*/
+extern void nexus_threads_pool_group_wait(NexusThreadsPool *pool, NexusThreadsPoolGroup *group);
+
+/*
+Summary: calls function over the indices 0 up to count, in chunks of at most grain,
+  on the calling thread and idle workers, and returns once all have finished.
+Params:
+  pool  nullable: without one, every chunk runs on the calling thread
+Errors: a NULL function, or a grain of 0 with a nonzero count, asserts; Nexus
+  allocation aborts on exhaustion.
+Complexity: one queue operation per participating worker; chunks are claimed
+  without locks.
+*/
+extern void nexus_threads_pool_range_run(NexusThreadsPool *pool, uint_large count, uint_large grain, NexusThreadsPoolRangeFunc function,
+                                         void *user_data);
+
 /* ---------------------------------------------------------------------------- */
 /* PLATFORM DESCRIPTORS                                                         */
 /* ---------------------------------------------------------------------------- */

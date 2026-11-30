@@ -9,6 +9,7 @@
 #  include <pthread.h>
 #  include <semaphore.h>
 #  include <time.h>
+#  include <unistd.h>
 
 struct NexusThread {
   pthread_t handle;
@@ -31,6 +32,14 @@ struct NexusThreadsWaitGroup {
   pthread_cond_t  cond;
   int32           counter;
 };
+
+uint32 nexus_threads_processor_count_get(void) {
+  long count;
+
+  count = sysconf(_SC_NPROCESSORS_ONLN);
+
+  return count > 0L ? (uint32)count : 1U;
+}
 
 void nexus_threads_sleep(NexusDuration duration) {
   struct timespec sleep_time;
@@ -797,6 +806,10 @@ void nexus_threads_channel_destroy(NexusChannel *channel) {
 
 #else
 
+uint32 nexus_threads_processor_count_get(void) {
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_threads_processor_count_get");
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("threads_processor_count_get");
+}
 void nexus_threads_sleep(NexusDuration duration) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_threads_sleep");
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("threads_sleep");

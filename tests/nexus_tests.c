@@ -1690,6 +1690,187 @@ static int nexus_test_memory_threads(void) {
   return 0;
 }
 
+#define NEXUS_TEST_POOL_WORKERS 3U
+#define NEXUS_TEST_POOL_INDICES 20000U
+#define NEXUS_TEST_POOL_NESTED  64U
+#define NEXUS_TEST_POOL_JOBS    200U
+
+typedef struct NexusTestPool {
+  NexusThreadsPool *pool;
+  NexusAtomicUint32 visits[NEXUS_TEST_POOL_INDICES];
+  NexusAtomicUint32 participants[NEXUS_TEST_POOL_WORKERS + 1U]; /* threads inside a participant's chunk */
+  NexusAtomicUint32 clashes;
+  NexusAtomicUint32 jobs_run;
+  NexusAtomicUint32 nested_total;
+} NexusTestPool;
+
+static void nexus_test_pool_count(uint_large begin, uint_large end, uint32 participant, void *user_data) {
+  NexusTestPool *state;
+  uint_large     index;
+
+  state = (NexusTestPool *)user_data;
+
+  if (participant > NEXUS_TEST_POOL_WORKERS || nexus_threads_atomic_uint32_add(&state->participants[participant], 1U) != 1U) {
+    (void)nexus_threads_atomic_uint32_add(&state->clashes, 1U);
+  }
+
+  for (index = begin; index < end; index++) {
+    (void)nexus_threads_atomic_uint32_add(&state->visits[index], 1U);
+  }
+
+  if (participant <= NEXUS_TEST_POOL_WORKERS) {
+    (void)nexus_threads_atomic_uint32_add(&state->participants[participant], (uint32)-1);
+  }
+}
+
+static void nexus_test_pool_inner(uint_large begin, uint_large end, uint32 participant, void *user_data) {
+  (void)participant;
+  (void)nexus_threads_atomic_uint32_add(&((NexusTestPool *)user_data)->nested_total, (uint32)(end - begin));
+}
+
+static void nexus_test_pool_outer(uint_large begin, uint_large end, uint32 participant, void *user_data) {
+  uint_large index;
+  (void)participant;
+
+  for (index = begin; index < end; index++) {
+    nexus_threads_pool_range_run(((NexusTestPool *)user_data)->pool, NEXUS_TEST_POOL_NESTED, 3U, nexus_test_pool_inner, user_data);
+  }
+}
+
+static void nexus_test_pool_leaf_job(void *user_data) {
+  (void)nexus_threads_atomic_uint32_add(&((NexusTestPool *)user_data)->jobs_run, 1U);
+}
+
+/* A job that submits jobs and waits for them, while every worker may be doing the same. */
+static void nexus_test_pool_branch_job(void *user_data) {
+  NexusTestPool        *state;
+  NexusThreadsPoolGroup group;
+  uint32                index;
+
+  state = (NexusTestPool *)user_data;
+  nexus_memory_object_clear(group);
+
+  for (index = 0; index < 4U; index++) {
+    nexus_threads_pool_job_submit(state->pool, &group, nexus_test_pool_leaf_job, state);
+  }
+
+  nexus_threads_pool_group_wait(state->pool, &group);
+  nexus_threads_pool_range_run(state->pool, 10U, 1U, nexus_test_pool_inner, state);
+}
+
+static void nexus_test_pool_caller(void *user_data) {
+  NexusTestPool *state;
+  uint32         round;
+
+  state = (NexusTestPool *)user_data;
+
+  for (round = 0; round < 200U; round++) {
+    nexus_threads_pool_range_run(state->pool, 100U, 7U, nexus_test_pool_inner, state);
+  }
+}
+
+static int nexus_test_threads_pool_checks(NexusTestPool *state) {
+  NexusThreadsPoolGroup group;
+  NexusThread          *callers[3];
+  uint32                index;
+  uint32                round;
+
+  for (round = 1U; round <= 50U; round++) {
+    nexus_threads_pool_range_run(state->pool, NEXUS_TEST_POOL_INDICES, 1U + (round * 13U), nexus_test_pool_count, state);
+  }
+
+  for (index = 0; index < NEXUS_TEST_POOL_INDICES; index++) {
+    if (nexus_threads_atomic_uint32_load(&state->visits[index]) != 50U) {
+      return nexus_test_fail(620);
+    }
+  }
+
+  if (nexus_threads_atomic_uint32_load(&state->clashes) != 0U) {
+    return nexus_test_fail(621);
+  }
+
+  nexus_threads_pool_range_run(state->pool, 40U, 1U, nexus_test_pool_outer, state);
+
+  if (nexus_threads_atomic_uint32_load(&state->nested_total) != 40U * NEXUS_TEST_POOL_NESTED) {
+    return nexus_test_fail(622);
+  }
+
+  /* Without a pool the caller does everything; an empty loop does nothing. */
+  nexus_threads_atomic_uint32_store(&state->nested_total, 0U);
+  nexus_threads_pool_range_run(NULL, 10U, 3U, nexus_test_pool_inner, state);
+  nexus_threads_pool_range_run(state->pool, 0U, 0U, nexus_test_pool_inner, state);
+
+  if (nexus_threads_atomic_uint32_load(&state->nested_total) != 10U) {
+    return nexus_test_fail(623);
+  }
+
+  nexus_memory_object_clear(group);
+
+  for (index = 0; index < NEXUS_TEST_POOL_JOBS; index++) {
+    nexus_threads_pool_job_submit(state->pool, &group, nexus_test_pool_branch_job, state);
+  }
+
+  nexus_threads_pool_group_wait(state->pool, &group);
+
+  if (group.pending != 0U || nexus_threads_atomic_uint32_load(&state->jobs_run) != NEXUS_TEST_POOL_JOBS * 4U) {
+    return nexus_test_fail(624);
+  }
+
+  nexus_threads_atomic_uint32_store(&state->nested_total, 0U);
+
+  for (index = 0; index < 3U; index++) {
+    if (nexus_threads_create(&callers[index], nexus_test_pool_caller, state)->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+      return nexus_test_fail(625);
+    }
+  }
+
+  for (index = 0; index < 3U; index++) {
+    if (nexus_threads_join(callers[index])->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+      return nexus_test_fail(626);
+    }
+  }
+
+  if (nexus_threads_atomic_uint32_load(&state->nested_total) != 3U * 200U * 100U) {
+    return nexus_test_fail(627);
+  }
+
+  return 0;
+}
+
+static int nexus_test_threads_pool(void) {
+  static NexusTestPool state;
+  uint32               index;
+  int                  result;
+
+  nexus_memory_object_clear(state);
+
+  if (nexus_threads_processor_count_get() < 1U) {
+    return nexus_test_fail(628);
+  }
+
+  if (nexus_threads_pool_create(NEXUS_TEST_POOL_WORKERS, &state.pool)->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code ||
+      nexus_threads_pool_worker_count_get(state.pool) != NEXUS_TEST_POOL_WORKERS) {
+    return nexus_test_fail(629);
+  }
+
+  result = nexus_test_threads_pool_checks(&state);
+
+  /* Destroying runs the jobs still queued, also ungrouped ones. */
+  nexus_threads_atomic_uint32_store(&state.jobs_run, 0U);
+
+  for (index = 0; index < NEXUS_TEST_POOL_JOBS; index++) {
+    nexus_threads_pool_job_submit(state.pool, NULL, nexus_test_pool_leaf_job, &state);
+  }
+
+  nexus_threads_pool_destroy(state.pool);
+
+  if (result == 0 && nexus_threads_atomic_uint32_load(&state.jobs_run) != NEXUS_TEST_POOL_JOBS) {
+    return nexus_test_fail(630);
+  }
+
+  return result;
+}
+
 #define NEXUS_TEST_SORT_COUNT 1500U
 
 /* Sorts keys of a given shape and checks order, stability (equal keys keep their original index order) and that every value still belongs to its key. */
@@ -3587,6 +3768,10 @@ int main(void) {
     return result;
   }
   result = nexus_test_memory_threads();
+  if (result != 0) {
+    return result;
+  }
+  result = nexus_test_threads_pool();
   if (result != 0) {
     return result;
   }
