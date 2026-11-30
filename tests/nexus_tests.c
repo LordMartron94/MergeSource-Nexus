@@ -8,6 +8,7 @@
 #  include <signal.h>
 #  include <sys/types.h>
 #  include <sys/wait.h>
+#  include <unistd.h>
 #endif
 
 static int nexus_test_compare_ints(const void *left, const void *right, void *user_data) {
@@ -24,6 +25,70 @@ static int nexus_test_fail(int code) {
   (void)fprintf(stderr, "Nexus test failed: %d\n", code);
   return code;
 }
+
+#if NEXUS_PLATFORM_LINUX
+/* A pipe: nothing to read times out, written bytes and a closed writer are readable, a closed descriptor fails. */
+static int nexus_test_platform_descriptor_wait(void) {
+  int         ends[2];
+  boolean     readable;
+  NexusError *error;
+
+  if (pipe(ends) != 0) {
+    return nexus_test_fail(1200);
+  }
+
+  readable = TRUE;
+  error    = nexus_platform_descriptor_wait_readable(ends[0], 0, &readable);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || readable) {
+    return nexus_test_fail(1201);
+  }
+
+  readable = TRUE;
+  error    = nexus_platform_descriptor_wait_readable(ends[0], 15, &readable);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || readable) {
+    return nexus_test_fail(1202);
+  }
+
+  if (write(ends[1], "x", 1) != 1) {
+    return nexus_test_fail(1203);
+  }
+
+  error = nexus_platform_descriptor_wait_readable(ends[0], -1, &readable);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !readable) {
+    return nexus_test_fail(1204);
+  }
+
+  (void)close(ends[1]);
+  error = nexus_platform_descriptor_wait_readable(ends[0], 1000, &readable);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !readable) {
+    return nexus_test_fail(1205);
+  }
+
+  error = nexus_platform_descriptor_close(ends[0]);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return nexus_test_fail(1207);
+  }
+
+  error = nexus_platform_descriptor_wait_readable(ends[0], 0, &readable);
+
+  if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS || readable) {
+    return nexus_test_fail(1206);
+  }
+
+  if (nexus_platform_descriptor_close(ends[0])->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return nexus_test_fail(1208);
+  }
+
+  nexus_program_errors_pool_reset();
+
+  return 0;
+}
+#endif
 
 static int nexus_test_errors_wrap(void) {
   NexusError    *cause;
@@ -3375,6 +3440,13 @@ int main(void) {
   if (result != 0) {
     return result;
   }
+
+#if NEXUS_PLATFORM_LINUX
+  result = nexus_test_platform_descriptor_wait();
+  if (result != 0) {
+    return result;
+  }
+#endif
 
   result = nexus_test_errors_wrap();
   if (result != 0) {

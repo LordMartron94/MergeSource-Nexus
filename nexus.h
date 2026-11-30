@@ -7690,11 +7690,11 @@ static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_info
     return error;
   }
 
-  info->type              = nexus_filesystem_path_type_from_mode_bits((uint32)path_stat.st_mode);
-  info->size              = (uint64)path_stat.st_size;
-  info->owner_user_id     = (uint32)path_stat.st_uid;
-  info->owner_group_id    = (uint32)path_stat.st_gid;
-  info->hard_link_count   = (uint64)path_stat.st_nlink;
+  info->type            = nexus_filesystem_path_type_from_mode_bits((uint32)path_stat.st_mode);
+  info->size            = (uint64)path_stat.st_size;
+  info->owner_user_id   = (uint32)path_stat.st_uid;
+  info->owner_group_id  = (uint32)path_stat.st_gid;
+  info->hard_link_count = (uint64)path_stat.st_nlink;
 #  if defined(__MINGW32__)
   /* The Windows C runtime's struct stat has whole seconds only (st_atime, not st_atim). */
   {
@@ -8909,6 +8909,41 @@ static NEXUS_MAYBE_UNUSED void *nexus_threads_atomic_pointer_swap(NexusAtomicPoi
 static NEXUS_MAYBE_UNUSED boolean nexus_threads_atomic_pointer_compare_exchange(NexusAtomicPointer *atomic, void *old_value, void *new_value) {
   return __atomic_compare_exchange_n(&atomic->storage, &old_value, new_value, FALSE, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST) ? TRUE : FALSE;
 }
+
+/* ---------------------------------------------------------------------------- */
+/* PLATFORM DESCRIPTORS                                                         */
+/* ---------------------------------------------------------------------------- */
+
+/*
+Summary: waits until a native descriptor is readable, or a timeout passes.
+Description:
+  For descriptors another library owns, such as a display connection; Nexus
+  sockets use nexus_network_wait. timeout_ms is -1 for an unlimited wait, 0 to
+  poll, positive for a relative timeout that signals do not restart. Hang-up
+  and error conditions also count as readable, so the owner's next read
+  reports them.
+Params:
+  descriptor    borrowed open descriptor
+  out_readable  out; FALSE when the timeout passed first, and on failure
+Errors:
+  A negative descriptor, NULL out_readable or timeout below -1 assert.
+  Returns an OS errno error if polling fails or the descriptor is not open.
+Thread-safety: the descriptor must stay open for the call; shared errors.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_wait_readable(int32 descriptor, int32 timeout_ms, boolean *out_readable);
+
+/*
+Summary: closes a native descriptor the caller owns.
+Description:
+  For descriptors another library hands over, such as a keymap file; a Nexus
+  handle closes through its own function. The descriptor is released even when
+  an error is returned, so never close it again.
+Params: descriptor  owned by the caller; invalid after the call
+Errors:
+  A negative descriptor asserts. Returns an OS errno error if closing fails.
+Thread-safety: nobody else may use the descriptor; shared errors.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_close(int32 descriptor);
 
 /* ---------------------------------------------------------------------------- */
 /* NETWORK                                                                      */
