@@ -73,19 +73,23 @@ static boolean nexus_filesystem_test_read(const NexusPath *path, char *buffer, u
   return nexus_filesystem_test_ok(nexus_filesystem_file_close(handle));
 }
 
-/* A scratch directory of this run, emptied first so a failed earlier run leaves nothing behind. */
+/* A fresh directory per run: both builds of this suite, and any other run of it, may be at work at the same time. */
 static boolean nexus_filesystem_test_scratch(NexusPath *out_root) {
   NexusPath temp;
+  NexusUUID identifier;
+  char      name[NEXUS_UUID_STRING_BUFFER_SIZE];
 
-  if (!nexus_filesystem_test_ok(nexus_filesystem_special_directory_get(NSD_TEMP, &temp))) {
+  if (!nexus_filesystem_test_ok(nexus_filesystem_special_directory_get(NSD_TEMP, &temp)) ||
+      !nexus_filesystem_test_ok(nexus_identity_uuid_v4_generate(&identifier))) {
     return FALSE;
   }
 
+  nexus_identity_uuid_format(identifier, name);
   nexus_filesystem_path_join(&temp, "nexus_filesystem_tests");
+  nexus_filesystem_path_join(&temp, name);
   *out_root = temp;
 
-  return nexus_filesystem_test_ok(nexus_filesystem_directory_delete(out_root, TRUE)) &&
-         nexus_filesystem_test_ok(nexus_filesystem_directory_create(out_root));
+  return nexus_filesystem_test_ok(nexus_filesystem_directory_create_parents(out_root));
 }
 
 static int nexus_filesystem_test_rename_replaces(const NexusPath *root) {
