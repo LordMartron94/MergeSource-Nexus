@@ -130,6 +130,15 @@ static int nexus_test_errors_wrap(void) {
   uint32         argument_reads;
   uint64         slot;
   uint64         capacity;
+#ifdef NEXUS_PLATFORM_LINUX
+  char                    working_directory[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1];
+  char                    source_file[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 64];
+  char                    rendered[8192];
+  char                    truncated[32];
+  uint_large              rendered_length;
+  NexusError              displayed;
+  NexusStringFormatResult formatted;
+#endif
 
   nexus_program_errors_pool_reset();
   cause = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_ERROR_FORWARD, "root cause");
@@ -169,6 +178,86 @@ static int nexus_test_errors_wrap(void) {
       outer->contained_error != cause) {
     return nexus_test_fail(1304);
   }
+
+#ifdef NEXUS_PLATFORM_LINUX
+  if (getcwd(working_directory, sizeof(working_directory)) == NULL) {
+    return nexus_test_fail(1310);
+  }
+
+  formatted = nexus_strings_string_format_with_truncation(source_file, sizeof(source_file), "%s%schild/source.c", working_directory,
+                                                          working_directory[1] == '\0' ? "" : "/");
+
+  if (formatted.truncated) {
+    return nexus_test_fail(1311);
+  }
+
+  displayed.file            = source_file;
+  displayed.line            = 42;
+  displayed.code            = GLOBAL_NEXUS_ERROR_POOL_CAPACITY_REACHED;
+  displayed.message         = "source display";
+  displayed.contained_error = NULL;
+  rendered_length           = nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+
+  if (rendered_length >= sizeof(rendered) || !nexus_strings_string_contains(rendered, "at child/source.c:42") || displayed.file != source_file) {
+    return nexus_test_fail(1312);
+  }
+
+  if (nexus_program_errors_error_print(&displayed, truncated, sizeof(truncated)) != rendered_length || truncated[sizeof(truncated) - 1] != '\0') {
+    return nexus_test_fail(1313);
+  }
+
+  displayed.code = GLOBAL_NEXUS_ERROR_FORWARD;
+  (void)nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+
+  if (!nexus_strings_string_contains(rendered, "at child/source.c:42")) {
+    return nexus_test_fail(1314);
+  }
+
+  formatted = nexus_strings_string_format_with_truncation(source_file, sizeof(source_file), "%s-other/source.c", working_directory);
+
+  if (formatted.truncated) {
+    return nexus_test_fail(1315);
+  }
+
+  (void)nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+
+  if (!nexus_strings_string_contains(rendered, working_directory[1] == '\0' ? source_file + 1 : source_file)) {
+    return nexus_test_fail(1316);
+  }
+
+  displayed.file = "relative/source.c";
+  (void)nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+
+  if (!nexus_strings_string_contains(rendered, "at relative/source.c:42")) {
+    return nexus_test_fail(1317);
+  }
+
+  formatted = nexus_strings_string_format_with_truncation(source_file, sizeof(source_file), "%s\\outside.c", working_directory);
+
+  if (formatted.truncated) {
+    return nexus_test_fail(1318);
+  }
+
+  displayed.file = source_file;
+  (void)nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+
+  if (!nexus_strings_string_contains(rendered, working_directory[1] == '\0' ? source_file + 1 : source_file)) {
+    return nexus_test_fail(1319);
+  }
+
+  formatted = nexus_strings_string_format_with_truncation(source_file, sizeof(source_file), "%s%schild/../../outside.c", working_directory,
+                                                          working_directory[1] == '\0' ? "" : "/");
+
+  if (formatted.truncated) {
+    return nexus_test_fail(1320);
+  }
+
+  (void)nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+
+  if (!nexus_strings_string_contains(rendered, working_directory[1] == '\0' ? source_file + 1 : source_file)) {
+    return nexus_test_fail(1321);
+  }
+#endif
 
   nexus_program_errors_pool_reset();
   capacity = nexus_program_errors_pool_slabs_get() * NEXUS_PROGRAM_ERROR_POOL_SLAB_SIZE;

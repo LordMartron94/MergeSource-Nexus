@@ -5,9 +5,17 @@
 #include <stdlib.h>
 #include <strings.h>
 
+#ifdef _WIN32
+#  include <direct.h>
+#endif
+
 #include "../nexus.h"
 
 #include <stb_sprintf.h>
+
+#ifdef NEXUS_PLATFORM_POSIX
+#  include <unistd.h>
+#endif
 
 /* <string.h> declares memcpy/memset, which nexus.h poisons outside n_memory.c (its one
    permitted implementation file) -- forward-declared alone here instead of pulling in the
@@ -104,10 +112,84 @@ static ProgramContext *_n_program_context_get(void) {
 
 #endif
 
+static const char *n_program_source_path_display(const char *file, const char *working_directory) {
+  uint_large  length;
+  uint_large  depth;
+  uint_large  component_length;
+  const char *cursor;
+  const char *component;
+#ifdef NEXUS_PLATFORM_WINDOWS
+  const char separator = '\\';
+#else
+  const char separator = '/';
+#endif
+
+  if (file == NULL || working_directory[0] == '\0' || !nexus_strings_string_starts_with(file, working_directory)) {
+    return file;
+  }
+
+  length = nexus_strings_string_length_get(working_directory);
+
+  if (file[length] == '\0') {
+    return file;
+  }
+
+  if (working_directory[length - 1] == separator) {
+    return file + length;
+  }
+
+  if (file[length] != separator) {
+    return file;
+  }
+
+  cursor = file + length + 1;
+  depth  = 0;
+
+  /* A textual prefix can still escape its directory through parent components. */
+  while (*cursor != '\0') {
+    component = cursor;
+
+    while (*cursor != '\0' && *cursor != separator) {
+      ++cursor;
+    }
+
+    component_length = (uint_large)(cursor - component);
+
+    if (component_length == 2 && component[0] == '.' && component[1] == '.') {
+      if (depth == 0) {
+        return file;
+      }
+
+      --depth;
+    } else if (component_length != 0 && !(component_length == 1 && component[0] == '.')) {
+      ++depth;
+    }
+
+    if (*cursor != '\0') {
+      ++cursor;
+    }
+  }
+
+  return depth != 0 ? file + length + 1 : file;
+}
+
 static void _nexus_program_log_stack_trace(void) {
   ProgramContext               *context;
   NexusProgramContextStackFrame scan_frame;
   uint32                        frame_idx;
+  char                          working_directory[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1];
+  const char                   *display_file;
+
+  working_directory[0] = '\0';
+#ifdef NEXUS_PLATFORM_POSIX
+  if (getcwd(working_directory, sizeof(working_directory)) == NULL) {
+    working_directory[0] = '\0';
+  }
+#elif defined(NEXUS_PLATFORM_WINDOWS)
+  if (_getcwd(working_directory, sizeof(working_directory)) == NULL) {
+    working_directory[0] = '\0';
+  }
+#endif
 
   context = _n_program_context_get();
 
@@ -116,12 +198,13 @@ static void _nexus_program_log_stack_trace(void) {
   }
 
   for (frame_idx = context->frame_count; frame_idx-- > 0;) {
-    scan_frame = context->frames[frame_idx];
+    scan_frame   = context->frames[frame_idx];
+    display_file = n_program_source_path_display(scan_frame.file, working_directory);
 
     if (scan_frame.label != NULL && scan_frame.label[0] != '\0') { /* Labels are optional. */
-      (void)fprintf(stderr, " - %s:%u [%s]\n", scan_frame.file, scan_frame.line, scan_frame.label);
+      (void)fprintf(stderr, " - %s:%u [%s]\n", display_file, scan_frame.line, scan_frame.label);
     } else {
-      (void)fprintf(stderr, " - %s:%u\n", scan_frame.file, scan_frame.line);
+      (void)fprintf(stderr, " - %s:%u\n", display_file, scan_frame.line);
     }
   }
 }
@@ -135,10 +218,23 @@ void nexus_program_diagnostic_function_set(NexusProgramDiagnosticFunction *funct
 }
 
 static void _nexus_program_log_violation(const char *occurrence, const char *message, const char *file, uint32 line) {
+  char working_directory[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1];
+
+  working_directory[0] = '\0';
+#ifdef NEXUS_PLATFORM_POSIX
+  if (getcwd(working_directory, sizeof(working_directory)) == NULL) {
+    working_directory[0] = '\0';
+  }
+#elif defined(NEXUS_PLATFORM_WINDOWS)
+  if (_getcwd(working_directory, sizeof(working_directory)) == NULL) {
+    working_directory[0] = '\0';
+  }
+#endif
+
   if (program_diagnostic_function != NULL) {
     program_diagnostic_function(program_diagnostic_user_data, occurrence, message, file, line);
   }
-  (void)fprintf(stderr, "%s at %s:%u: %s\n", occurrence, file, line, message);
+  (void)fprintf(stderr, "%s at %s:%u: %s\n", occurrence, n_program_source_path_display(file, working_directory), line, message);
 
   _nexus_program_log_stack_trace();
 }
@@ -518,12 +614,14 @@ NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const cha
 #endif
 
 uint_large nexus_program_errors_error_print(NexusError *error, char *buffer, uint_large buffer_size) {
-  uint_large written;
-  uint_large would_write;
-  uint_large buffer_size_remaining;
-  int        message_length;
-  uint32     depth;
-  char      *destination;
+  uint_large  written;
+  uint_large  would_write;
+  uint_large  buffer_size_remaining;
+  int         message_length;
+  uint32      depth;
+  char       *destination;
+  char        working_directory[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1];
+  const char *display_file;
 
   NexusError                    *current_error;
   NexusInternalUnpackedErrorCode current_error_unpacked;
@@ -531,6 +629,18 @@ uint_large nexus_program_errors_error_print(NexusError *error, char *buffer, uin
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_program_errors_error_print");
   NEXUS_PROGRAM_PRECONDITION(error != NULL, "Error must not be null.");
   NEXUS_PROGRAM_PRECONDITION(buffer != NULL, "Buffer must not be null.");
+
+  /* Resolve once per rendering, never while collecting errors or per cause. */
+  working_directory[0] = '\0';
+#ifdef NEXUS_PLATFORM_POSIX
+  if (getcwd(working_directory, sizeof(working_directory)) == NULL) {
+    working_directory[0] = '\0';
+  }
+#elif defined(NEXUS_PLATFORM_WINDOWS)
+  if (_getcwd(working_directory, sizeof(working_directory)) == NULL) {
+    working_directory[0] = '\0';
+  }
+#endif
 
   written       = 0;
   would_write   = 0;
@@ -547,17 +657,18 @@ uint_large nexus_program_errors_error_print(NexusError *error, char *buffer, uin
      * given count == 0 -- once the real buffer is exhausted, switch to the
      * documented count-only mode (NULL buffer) instead of a zero-capacity
      * pointer into the middle of it. */
-    destination = (buffer_size_remaining > 0) ? (buffer + written) : NULL;
+    destination  = (buffer_size_remaining > 0) ? (buffer + written) : NULL;
+    display_file = n_program_source_path_display(current_error->file, working_directory);
 
     if (current_error->code == GLOBAL_NEXUS_ERROR_FORWARD) {
       message_length = stbsp_snprintf(destination, (int)buffer_size_remaining, "%*s%sat %s:%u [global=%llu (0x%016llX)]\n", (int)(depth * 2), "",
-                                      (depth == 0) ? "" : "Caused by: (forwarded) ", current_error->file, current_error->line,
+                                      (depth == 0) ? "" : "Caused by: (forwarded) ", display_file, current_error->line,
                                       (unsigned long long)current_error->code, (unsigned long long)current_error->code);
     } else {
       _nexus_program_error_code_unpack(current_error->code, &current_error_unpacked);
       message_length = stbsp_snprintf(
           destination, (int)buffer_size_remaining, "%*s%s%s at %s:%u [%.4s:%.4s cat=%u code=%u] global=%llu (0x%016llX)\n", (int)(depth * 2), "",
-          (depth == 0) ? "" : "Caused by: ", (current_error->message != NULL) ? current_error->message : "(no message)", current_error->file,
+          (depth == 0) ? "" : "Caused by: ", (current_error->message != NULL) ? current_error->message : "(no message)", display_file,
           current_error->line, current_error_unpacked.library, current_error_unpacked.facility, (unsigned)current_error_unpacked.category,
           (unsigned)current_error_unpacked.local_code, (unsigned long long)current_error->code, (unsigned long long)current_error->code);
     }
@@ -607,6 +718,18 @@ void _nexus_program_panic(const char *message, const char *file, uint32 line, ..
 void _nexus_program_panic_error(NexusError *error, const char *file, uint32 line) {
   char       error_buffer[NEXUS_PROGRAM_PANIC_ERROR_MESSAGE_MAX_SIZE];
   uint_large would_write;
+  char       working_directory[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1];
+
+  working_directory[0] = '\0';
+#ifdef NEXUS_PLATFORM_POSIX
+  if (getcwd(working_directory, sizeof(working_directory)) == NULL) {
+    working_directory[0] = '\0';
+  }
+#elif defined(NEXUS_PLATFORM_WINDOWS)
+  if (_getcwd(working_directory, sizeof(working_directory)) == NULL) {
+    working_directory[0] = '\0';
+  }
+#endif
 
   would_write = nexus_program_errors_error_print(error, error_buffer, NEXUS_PROGRAM_PANIC_ERROR_MESSAGE_MAX_SIZE);
   NEXUS_PROGRAM_PRECONDITION(would_write < NEXUS_PROGRAM_PANIC_ERROR_MESSAGE_MAX_SIZE,
@@ -620,7 +743,7 @@ void _nexus_program_panic_error(NexusError *error, const char *file, uint32 line
     program_diagnostic_function(program_diagnostic_user_data, "Panic", error_buffer, file, line);
   }
 
-  (void)fprintf(stderr, "Panic at %s:%u\n", file, line);
+  (void)fprintf(stderr, "Panic at %s:%u\n", n_program_source_path_display(file, working_directory), line);
   (void)fprintf(stderr, "Error trace (most recent first):\n");
   (void)fprintf(stderr, "%s", error_buffer);
 

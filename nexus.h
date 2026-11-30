@@ -8222,6 +8222,54 @@ extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_read_line(char *buffer, uin
 Summary: TRUE when stdin is connected to an interactive terminal device rather than a pipe/file/redirect.
 */
 extern boolean nexus_stdio_stdin_is_terminal(void);
+
+#define NEXUS_ERROR_STDIO_FACILITY NEXUS_PROGRAM_ERROR_FACILITY_IDENTIFIER_CREATE('S', 'T', 'D', 'I')
+#define NEXUS_STDIO_ERROR_LIST(X, library, facility)                                                                                                 \
+  X(NEXUS_STDIO_ERROR_CLEANUP_REGISTRATION_FAILED, 0u, 1u, library, facility)                                                                        \
+  X(NEXUS_STDIO_ERROR_EDIT_UNAVAILABLE, 0u, 2u, library, facility)
+
+NEXUS_ERROR_FACILITY_DEFINE(NexusStdioError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_STDIO_FACILITY, NEXUS_STDIO_ERROR_LIST)
+
+/*
+Summary: TRUE when stdout is connected to a terminal device.
+*/
+extern boolean nexus_stdio_stdout_is_terminal(void);
+/*
+Summary: TRUE when stderr is connected to a terminal device.
+*/
+extern boolean nexus_stdio_stderr_is_terminal(void);
+/*
+Summary: reads one byte from stdin without line interpretation.
+Params:
+  out_byte         out; unchanged at EOF or on error
+  out_reached_eof  out; TRUE only at clean EOF
+Ownership: borrows output storage only for this call.
+Errors: NULL outputs assert; stream failures return an errno-derived error.
+Thread-safety: serialize with other stdin readers and terminal editing.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_read_byte(byte *out_byte, boolean *out_reached_eof);
+/*
+Summary: starts one process-wide Linux terminal editing scope on stdin.
+Description:
+  Saves terminal attributes, disables canonical input, echo, signal handling,
+  input CR/LF translation and software flow control, and reads one byte at
+  a time. Pending input is preserved. Registers best-effort restoration at
+  normal process exit; callers still end each scope explicitly.
+Ownership: caller owns the scope until stdin_edit_end succeeds.
+Errors:
+  An already active scope asserts. Terminal failures return errno-derived
+  errors; cleanup registration failure returns CLEANUP_REGISTRATION_FAILED.
+  Nonterminal stdin returns EDIT_UNAVAILABLE. Unsupported platforms raise.
+Thread-safety: process-global; serialize begin/end and all stdin readers.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_edit_begin(void);
+/*
+Summary: restores stdin's saved terminal attributes; an inactive scope is a no-op.
+Ownership: ends the editing scope on success; failure leaves it available for retry.
+Errors: returns an errno-derived error if restoration fails; unsupported platforms raise.
+Thread-safety: process-global; serialize with editing and stdin readers.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_edit_end(void);
 /*
 Summary: reads exactly byte_length bytes from stdin (binary), blocking until they arrived or stdin ended.
 Description: for framed protocols whose messages are not line-terminated. A short result means stdin reached its end.

@@ -5,6 +5,9 @@
 
 #include "../nexus.h"
 
+#include <stdio.h>
+#include <stdarg.h>
+
 #if NEXUS_PLATFORM_WINDOWS
 #elif NEXUS_PLATFORM_POSIX
 #  include <unistd.h>
@@ -166,3 +169,56 @@ boolean nexus_stdio_stdin_is_terminal(void) {
   return FALSE;
 #endif
 }
+
+boolean nexus_stdio_stdout_is_terminal(void) {
+#if NEXUS_PLATFORM_WINDOWS
+  return _isatty(_fileno(stdout)) != 0 ? TRUE : FALSE;
+#elif NEXUS_PLATFORM_POSIX
+  return isatty(STDOUT_FILENO) != 0 ? TRUE : FALSE;
+#else
+  return FALSE;
+#endif
+}
+
+boolean nexus_stdio_stderr_is_terminal(void) {
+#if NEXUS_PLATFORM_WINDOWS
+  return _isatty(_fileno(stderr)) != 0 ? TRUE : FALSE;
+#elif NEXUS_PLATFORM_POSIX
+  return isatty(STDERR_FILENO) != 0 ? TRUE : FALSE;
+#else
+  return FALSE;
+#endif
+}
+
+NexusError *nexus_stdio_stdin_read_byte(byte *out_byte, boolean *out_reached_eof) {
+  int character;
+
+  NEXUS_PROGRAM_PRECONDITION(out_byte != NULL && out_reached_eof != NULL, "stdin_read_byte: outputs must not be NULL");
+
+  *out_reached_eof = FALSE;
+  character        = fgetc(stdin);
+
+  if (character == EOF) {
+    if (ferror(stdin) != 0) {
+      return NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to read a byte from stdin");
+    }
+
+    *out_reached_eof = TRUE;
+
+    return NEXUS_PROGRAM_ERROR_SUCCESS();
+  }
+
+  *out_byte = (byte)character;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+#ifndef NEXUS_PLATFORM_LINUX
+NexusError *nexus_stdio_stdin_edit_begin(void) {
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("stdio_stdin_edit_begin");
+}
+
+NexusError *nexus_stdio_stdin_edit_end(void) {
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("stdio_stdin_edit_end");
+}
+#endif

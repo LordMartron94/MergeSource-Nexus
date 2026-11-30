@@ -13,6 +13,11 @@ primitive types, errors and assertions, memory, containers, strings, files,
 processes, signals, threads, time, entropy, random generation, hashing, identity,
 and Internet networking.
 
+Diagnostic source locations beneath the current working directory are displayed
+relative to it. Locations outside that directory keep their original paths.
+Error capture and diagnostic observers retain the original source locations;
+the shortening happens only when rendering text, without allocating memory.
+
 Entropy acquisition lives in `nexus_entropy_system_fill`. General random
 generation lives in `nexus_random_*`: the system source supplies secure OS
 bytes, while caller-owned generators use explicit seeds and never acquire
