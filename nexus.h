@@ -7123,6 +7123,7 @@ Errors: NULL arguments assert. Returns INVALID_NUMBER for malformed
   input and NUMBER_OUT_OF_RANGE for unrepresentable values.
 Thread-safety: inherits the NexusError pool's synchronization policy.
 */
+/*NOLINTBEGIN(bugprone-macro-parentheses)*/
 #define NEXUS_INTERNAL_STRINGS_SIGNED_CONVERSION(function, type, minimum, maximum)                                                                   \
   static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *function(const char *string, type *out_value) {                                              \
     char *end;                                                                                                                                       \
@@ -7213,6 +7214,7 @@ Description: accepts the numeric syntax of the underlying libc conversion.
     *out_value = value;                                                                                                                              \
     return NEXUS_PROGRAM_ERROR_SUCCESS();                                                                                                            \
   }
+/*NOLINTEND(bugprone-macro-parentheses)*/
 
 /* SIGNED INTEGERS */
 
@@ -7244,6 +7246,90 @@ NEXUS_INTERNAL_STRINGS_REAL_CONVERSION(nexus_strings_string_to_f_real, f_real, s
 #undef NEXUS_INTERNAL_STRINGS_SIGNED_CONVERSION
 #undef NEXUS_INTERNAL_STRINGS_UNSIGNED_CONVERSION
 #undef NEXUS_INTERNAL_STRINGS_REAL_CONVERSION
+
+/*
+Summary: converts a bounded string into the specified numeric type.
+Description: does not require null termination. Embedded null characters
+  are rejected. Uses stack storage where possible.
+Params:
+  string       beginning of the readable string range
+  string_size  number of characters, excluding any null terminator
+  out_value    assigned only on success
+Errors: NULL arguments assert. Returns INVALID_NUMBER for empty strings
+  or embedded null characters, CAPACITY_EXCEEDED if the required buffer
+  size overflows, or an error from the underlying conversion.
+  Allocation failure follows nexus_memory_allocate's contract.
+Thread-safety: inherits the Nexus memory and error systems' policies.
+*/
+
+/*NOLINTBEGIN(bugprone-macro-parentheses)*/
+#define NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(type)                                                                                                \
+  static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_strings_string_to_##type##_sized(const char *string, uint_large string_size,           \
+                                                                                               type *out_value) {                                    \
+    char        stack_buffer[128];                                                                                                                   \
+    char       *buffer;                                                                                                                              \
+    NexusError *error;                                                                                                                               \
+    uint_large  i;                                                                                                                                   \
+                                                                                                                                                     \
+    NEXUS_PROGRAM_PRECONDITION(string != NULL, "String must not be null");                                                                           \
+    NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "Output must not be null");                                                                        \
+                                                                                                                                                     \
+    if (string_size == 0) {                                                                                                                          \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, NULL);                                                           \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    if (string_size == UINT_LARGE_MAX_VAL) {                                                                                                         \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED, NULL);                                                        \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    for (i = 0; i < string_size; i++) {                                                                                                              \
+      if (string[i] == '\0') {                                                                                                                       \
+        return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, NULL);                                                         \
+      }                                                                                                                                              \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    buffer = stack_buffer;                                                                                                                           \
+                                                                                                                                                     \
+    if (string_size >= sizeof(stack_buffer)) {                                                                                                       \
+      buffer = (char *)nexus_memory_allocate(string_size + 1);                                                                                       \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    nexus_memory_bytes_copy(string, buffer, string_size);                                                                                            \
+    buffer[string_size] = '\0';                                                                                                                      \
+                                                                                                                                                     \
+    error = nexus_strings_string_to_##type(buffer, out_value);                                                                                       \
+                                                                                                                                                     \
+    if (buffer != stack_buffer) {                                                                                                                    \
+      nexus_memory_deallocate(buffer);                                                                                                               \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    return error;                                                                                                                                    \
+  }
+/*NOLINTEND(bugprone-macro-parentheses)*/
+
+/* SIGNED INTEGERS */
+
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(int8)
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(int16)
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(int32)
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(int64)
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(int_large)
+
+/* UNSIGNED INTEGERS */
+
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(uint8)
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(uint16)
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(uint32)
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(uint64)
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(uint_large)
+
+/* FLOATING POINT */
+
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(real32)
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(real64)
+NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION(f_real)
+
+#undef NEXUS_INTERNAL_STRINGS_SIZED_CONVERSION
 
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */
