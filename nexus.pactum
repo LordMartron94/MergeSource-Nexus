@@ -1,0 +1,21 @@
+module nexus
+
+export type primitive uint8 { size: 8 representation: unsigned_integer alignment: automatic }
+export type primitive uint16 { size: 16 representation: unsigned_integer alignment: automatic }
+export type primitive uint32 { size: 32 representation: unsigned_integer alignment: automatic }
+export type primitive uint64 { size: 64 representation: unsigned_integer alignment: automatic }
+export type primitive int32 { size: 32 representation: signed_integer alignment: automatic }
+export type primitive char8 { size: 8 representation: signed_integer alignment: automatic }
+export type primitive real32 { size: 32 representation: ieee754_binary alignment: automatic }
+export type primitive real64 { size: 64 representation: ieee754_binary alignment: automatic }
+
+export type compound NexusError {
+    parts: [
+        file: *char8?,
+        line: uint32,
+        code: uint64,
+        message: *char8?,
+        contained_error: *mut NexusError?
+    ]
+    alignment: automatic
+}

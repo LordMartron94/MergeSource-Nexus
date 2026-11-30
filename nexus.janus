@@ -1,0 +1,12 @@
+backend c for nexus {
+    include: "<nexus.h>"
+    map type uint8: "uint8"
+    map type uint16: "uint16"
+    map type uint32: "uint32"
+    map type uint64: "uint64"
+    map type int32: "int32"
+    map type char8: "char"
+    map type real32: "real32"
+    map type real64: "real64"
+    map type NexusError: "NexusError"
+}
