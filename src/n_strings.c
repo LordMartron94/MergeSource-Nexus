@@ -335,3 +335,59 @@ uint32 nexus_strings_utf8_encode(uint32 value, byte *out) {
 
   return 4;
 }
+
+uint32 nexus_strings_utf8_decode(const byte *text, uint_large length, uint32 *out_value) {
+  uint32 value;
+  uint32 continuations;
+  uint32 low;
+  uint32 high;
+  uint32 index;
+  byte   lead;
+
+  NEXUS_PROGRAM_PRECONDITION(text != NULL && out_value != NULL, "text and out_value must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(length > 0U, "length must be at least 1");
+
+  lead       = text[0];
+  *out_value = 0xFFFDU;
+
+  if (lead < 0x80U) {
+    *out_value = lead;
+
+    return 1U;
+  }
+
+  /* The lead byte fixes the length, and narrows the second byte against overlong forms, surrogates and values too large. */
+  low  = 0x80U;
+  high = 0xBFU;
+
+  if (lead >= 0xC2U && lead <= 0xDFU) {
+    continuations = 1U;
+    value         = lead & 0x1FU;
+  } else if (lead >= 0xE0U && lead <= 0xEFU) {
+    continuations = 2U;
+    value         = lead & 0x0FU;
+    low           = lead == 0xE0U ? 0xA0U : low;
+    high          = lead == 0xEDU ? 0x9FU : high;
+  } else if (lead >= 0xF0U && lead <= 0xF4U) {
+    continuations = 3U;
+    value         = lead & 0x07U;
+    low           = lead == 0xF0U ? 0x90U : low;
+    high          = lead == 0xF4U ? 0x8FU : high;
+  } else {
+    return 1U;
+  }
+
+  for (index = 1U; index <= continuations; index++) {
+    if ((uint_large)index >= length || text[index] < low || text[index] > high) {
+      return index;
+    }
+
+    value = (value << 6U) | (text[index] & 0x3FU);
+    low   = 0x80U;
+    high  = 0xBFU;
+  }
+
+  *out_value = value;
+
+  return continuations + 1U;
+}

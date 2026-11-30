@@ -6822,6 +6822,22 @@ extern const char *nexus_strings_string_closest(const char *name, const char *co
 /* Summary: writes the UTF-8 encoding of a Unicode scalar value into out (at least four bytes) and returns its length from one to four. */
 extern uint32 nexus_strings_utf8_encode(uint32 value, byte *out);
 
+/*
+Summary: reads the Unicode scalar value starting UTF-8 text and returns the bytes
+  it takes, from one to four.
+Description:
+  A malformed sequence (a stray continuation, an overlong form, a surrogate, a
+  value beyond U+10FFFF or a sequence cut short) reads as U+FFFD and takes its
+  longest well-formed beginning, at least one byte, as Unicode recommends, so
+  reading on always advances.
+Params:
+  text       borrowed; length bytes
+  length     at least 1
+  out_value  out
+Errors: NULL text or out_value, or a length of 0, asserts.
+*/
+extern uint32 nexus_strings_utf8_decode(const byte *text, uint_large length, uint32 *out_value);
+
 /* stb_sprintf.h is third-party and written with // comments, which -std=c89 -pedantic warns about on every inclusion. */
 #ifdef __clang__
 #  pragma clang diagnostic push

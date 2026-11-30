@@ -1614,6 +1614,52 @@ static int nexus_test_process(void) {
 }
 #endif
 
+/* Decoding reads back what encoding wrote, and malformed bytes read as U+FFFD while advancing. */
+static int nexus_test_strings_utf8(void) {
+  static const struct {
+    const char *text;
+    uint32      length;
+    uint32      value;
+    uint32      taken;
+  } broken[] = {{"\x80", 1U, 0xFFFDU, 1U},
+                {"\xC0\xAF", 2U, 0xFFFDU, 1U},
+                {"\xE0\x80\x80", 3U, 0xFFFDU, 1U},
+                {"\xED\xA0\x80", 3U, 0xFFFDU, 1U},
+                {"\xF4\x90\x80\x80", 4U, 0xFFFDU, 1U},
+                {"\xF5\x80", 2U, 0xFFFDU, 1U},
+                {"\xE2\x82", 2U, 0xFFFDU, 2U},
+                {"\xE2\x82", 1U, 0xFFFDU, 1U},
+                {"\xF0\x9F\x98x", 4U, 0xFFFDU, 3U},
+                {"\xC3x", 2U, 0xFFFDU, 1U},
+                {"\xFF", 1U, 0xFFFDU, 1U}};
+  byte   encoded[4];
+  uint32 value;
+  uint32 decoded;
+  uint32 length;
+  uint32 index;
+
+  for (value = 0U; value <= 0x10FFFFU; value++) {
+    if (value >= 0xD800U && value <= 0xDFFFU) {
+      continue;
+    }
+
+    length = nexus_strings_utf8_encode(value, encoded);
+
+    if (nexus_strings_utf8_decode(encoded, length, &decoded) != length || decoded != value) {
+      return nexus_test_fail(650);
+    }
+  }
+
+  for (index = 0U; index < (uint32)(sizeof(broken) / sizeof(broken[0])); index++) {
+    if (nexus_strings_utf8_decode((const byte *)broken[index].text, broken[index].length, &decoded) != broken[index].taken ||
+        decoded != broken[index].value) {
+      return nexus_test_fail(651);
+    }
+  }
+
+  return 0;
+}
+
 static int nexus_test_strings(void) {
   NexusStringBuilder builder;
   NexusError        *error;
@@ -3764,6 +3810,10 @@ int main(void) {
     return result;
   }
   result = nexus_test_strings();
+  if (result != 0) {
+    return result;
+  }
+  result = nexus_test_strings_utf8();
   if (result != 0) {
     return result;
   }
