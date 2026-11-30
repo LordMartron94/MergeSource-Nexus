@@ -8945,6 +8945,21 @@ Thread-safety: nobody else may use the descriptor; shared errors.
 */
 extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_close(int32 descriptor);
 
+/*
+Summary: duplicates a native descriptor, not inherited by processes spawned later.
+Description:
+  For handing a descriptor to a library that takes ownership of it, while the
+  original stays open.
+Params:
+  descriptor      borrowed open descriptor
+  out_descriptor  out; owned by the caller on success, -1 on failure
+Errors:
+  A negative descriptor or NULL out_descriptor assert.
+  Returns an OS errno error if the descriptor cannot be duplicated.
+Thread-safety: the descriptor must stay open for the call; shared errors.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_duplicate(int32 descriptor, int32 *out_descriptor);
+
 /* ---------------------------------------------------------------------------- */
 /* NETWORK                                                                      */
 /* ---------------------------------------------------------------------------- */

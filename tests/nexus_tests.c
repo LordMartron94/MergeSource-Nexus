@@ -30,6 +30,7 @@ static int nexus_test_fail(int code) {
 /* A pipe: nothing to read times out, written bytes and a closed writer are readable, a closed descriptor fails. */
 static int nexus_test_platform_descriptor_wait(void) {
   int         ends[2];
+  int32       duplicate;
   boolean     readable;
   NexusError *error;
 
@@ -82,6 +83,31 @@ static int nexus_test_platform_descriptor_wait(void) {
 
   if (nexus_platform_descriptor_close(ends[0])->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
     return nexus_test_fail(1208);
+  }
+
+  /* A duplicate reads the same pipe and outlives the original. */
+  if (pipe(ends) != 0) {
+    return nexus_test_fail(1209);
+  }
+
+  error = nexus_platform_descriptor_duplicate(ends[0], &duplicate);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || duplicate < 0 || duplicate == ends[0] || write(ends[1], "y", 1) != 1 ||
+      nexus_platform_descriptor_close(ends[0])->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return nexus_test_fail(1210);
+  }
+
+  error = nexus_platform_descriptor_wait_readable(duplicate, 100, &readable);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !readable) {
+    return nexus_test_fail(1211);
+  }
+
+  (void)close(duplicate);
+  (void)close(ends[1]);
+
+  if (nexus_platform_descriptor_duplicate(duplicate, &duplicate)->code == GLOBAL_NEXUS_ERROR_SUCCESS || duplicate != -1) {
+    return nexus_test_fail(1212);
   }
 
   nexus_program_errors_pool_reset();

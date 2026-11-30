@@ -9,6 +9,7 @@ platform-specific support is unavailable.
 #include <stdlib.h>
 
 #if NEXUS_PLATFORM_POSIX
+#  include <fcntl.h>
 #  include <sys/poll.h>
 #  include <unistd.h>
 #endif
@@ -104,5 +105,29 @@ NexusError *nexus_platform_descriptor_close(int32 descriptor) {
 #else
   (void)descriptor;
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_platform_descriptor_close");
+#endif
+}
+
+NexusError *nexus_platform_descriptor_duplicate(int32 descriptor, int32 *out_descriptor) {
+#if NEXUS_PLATFORM_POSIX
+  int copy;
+
+  NEXUS_PROGRAM_PRECONDITION(descriptor >= 0, "platform_descriptor_duplicate: invalid descriptor");
+  NEXUS_PROGRAM_PRECONDITION(out_descriptor != NULL, "platform_descriptor_duplicate: NULL output");
+
+  *out_descriptor = -1;
+  copy            = fcntl((int)descriptor, F_DUPFD_CLOEXEC, 0);
+
+  if (copy < 0) {
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("platform_descriptor_duplicate: fcntl failed");
+  }
+
+  *out_descriptor = (int32)copy;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+#else
+  (void)descriptor;
+  (void)out_descriptor;
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_platform_descriptor_duplicate");
 #endif
 }
