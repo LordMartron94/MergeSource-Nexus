@@ -276,6 +276,21 @@ Description:
 #endif
 
 /*
+Summary: inline a static function at every call site, overriding the compiler's size heuristics.
+Description:
+  Written after static: static NEXUS_FORCE_INLINE int32 f(void). Reserve it for
+  hot paths where a measurement shows the compiler's own choice is slower.
+  Expands to nothing on other compilers, so correctness must not depend on it.
+*/
+#ifdef _MSC_VER
+#  define NEXUS_FORCE_INLINE __forceinline
+#elif defined(__GNUC__) || defined(__clang__)
+#  define NEXUS_FORCE_INLINE __inline__ __attribute__((always_inline))
+#else
+#  define NEXUS_FORCE_INLINE
+#endif
+
+/*
 Summary: mark a function's return value as one the caller must not silently discard.
 Description:
   Predates (and stands in for) C23's [[nodiscard]], which isn't available under the C89 target.
@@ -2171,6 +2186,9 @@ Description:
   Fallible random operations return Nexus error chains; source/exhaustion
   reasons may be nested in contained_error behind forwarding markers. Error
   pool exhaustion can replace the original reason with a pool-capacity error.
+  Draws, from a source or a generator, push no program context frame so they can
+  sit on hot paths: a panic's call stack lists their callers, and the failed
+  check reports its own file and line.
 Ownership: state remains owned by the caller and must outlive every source use.
 */
 typedef struct NexusRandomSource {
@@ -2635,8 +2653,7 @@ Errors:
   Returns a source error chain; output is unchanged on failure.
 Thread-safety: synchronize access to shared mutable source state.
 Complexity: expected O(1) draws, unbounded worst case; no workspace
-  allocation. Inherits source costs and lazy per-thread diagnostic setup;
-  failure forwarding uses the error pool.
+  allocation. Inherits source costs; failure forwarding uses the error pool.
 See: nexus_random_source_real32_get
 */
 extern NEXUS_NODISCARD NexusError *nexus_random_source_real32_range_get(NexusRandomSource source, real32 minimum, real32 maximum, real32 *out_value);
@@ -2662,8 +2679,7 @@ Errors:
   Returns a source error chain; output is unchanged on failure.
 Thread-safety: synchronize access to shared mutable source state.
 Complexity: expected O(1) draws, unbounded worst case; no workspace
-  allocation. Inherits source costs and lazy per-thread diagnostic setup;
-  failure forwarding uses the error pool.
+  allocation. Inherits source costs; failure forwarding uses the error pool.
 See: nexus_random_source_real64_get
 */
 extern NEXUS_NODISCARD NexusError *nexus_random_source_real64_range_get(NexusRandomSource source, real64 minimum, real64 maximum, real64 *out_value);
@@ -2821,8 +2837,7 @@ Errors:
   Returns a random tape/stream exhaustion chain; output is unchanged on failure.
 Thread-safety: synchronize access to shared mutable generator state.
 Complexity: expected O(1) draws, unbounded worst case; no workspace
-  allocation. Inherits source costs and lazy per-thread diagnostic setup;
-  failure forwarding uses the error pool.
+  allocation. Inherits source costs; failure forwarding uses the error pool.
 See: nexus_random_generator_real32_get
 */
 extern NEXUS_NODISCARD NexusError *nexus_random_generator_real32_range_get(NexusRandomGenerator *generator, real32 minimum, real32 maximum,
@@ -2849,8 +2864,7 @@ Errors:
   Returns a random tape/stream exhaustion chain; output is unchanged on failure.
 Thread-safety: synchronize access to shared mutable generator state.
 Complexity: expected O(1) draws, unbounded worst case; no workspace
-  allocation. Inherits source costs and lazy per-thread diagnostic setup;
-  failure forwarding uses the error pool.
+  allocation. Inherits source costs; failure forwarding uses the error pool.
 See: nexus_random_generator_real64_get
 */
 extern NEXUS_NODISCARD NexusError *nexus_random_generator_real64_range_get(NexusRandomGenerator *generator, real64 minimum, real64 maximum,
@@ -4110,8 +4124,8 @@ Errors:
 Thread-safety: caller synchronizes storage and shared mutable generator state.
 Complexity:
   Expected O(count * element_size) time and O(1) extra storage; no workspace
-  allocation. Generator calls inherit lazy per-thread diagnostic setup;
-  rejection has no fixed draw limit. Failure forwarding uses the error pool.
+  allocation. Rejection has no fixed draw limit; failure forwarding uses the
+  error pool.
 See: nexus_random_generator_initialize_pcg32
 Example:
   NexusRandomGenerator generator;
@@ -4245,8 +4259,8 @@ Errors:
   random tape/stream exhaustion chain; generator state may have advanced.
 Thread-safety: caller synchronizes container and shared mutable generator state.
 Complexity: expected O(capacity * element_size) time and O(1) extra storage;
-  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
-  setup; rejection is unbounded. Failure forwarding uses the error pool.
+  no workspace allocation. Rejection is unbounded; failure forwarding uses the
+  error pool.
 See: nexus_data_shuffle
 */
 extern NEXUS_NODISCARD NexusError *nexus_data_array_shuffle(NexusDataArray *array, NexusRandomGenerator *generator);
@@ -4595,8 +4609,8 @@ Errors:
   random tape/stream exhaustion chain; generator state may have advanced.
 Thread-safety: caller synchronizes container and shared mutable generator state.
 Complexity: expected O(n * element_size) time and O(1) extra storage;
-  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
-  setup; rejection is unbounded. Failure forwarding uses the error pool.
+  no workspace allocation. Rejection is unbounded; failure forwarding uses the
+  error pool.
 See: nexus_data_shuffle
 */
 extern NEXUS_NODISCARD NexusError *nexus_data_list_shuffle(NexusDataList *list, NexusRandomGenerator *generator);
@@ -4738,8 +4752,8 @@ Errors:
   random tape/stream exhaustion chain; generator state may have advanced.
 Thread-safety: caller synchronizes container and shared mutable generator state.
 Complexity: expected O(n * element_size) time and O(1) extra storage;
-  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
-  setup; rejection is unbounded. Failure forwarding uses the error pool.
+  no workspace allocation. Rejection is unbounded; failure forwarding uses the
+  error pool.
 See: nexus_data_shuffle
 */
 extern NEXUS_NODISCARD NexusError *nexus_data_stack_shuffle(NexusDataStack *stack, NexusRandomGenerator *generator);
@@ -4873,8 +4887,8 @@ Errors:
   random tape/stream exhaustion chain; generator state may have advanced.
 Thread-safety: caller synchronizes container and shared mutable generator state.
 Complexity: expected O(n * element_size) time and O(1) extra storage;
-  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
-  setup; rejection is unbounded. Failure forwarding uses the error pool.
+  no workspace allocation. Rejection is unbounded; failure forwarding uses the
+  error pool.
 See: nexus_data_shuffle
 */
 extern NEXUS_NODISCARD NexusError *nexus_data_queue_shuffle(NexusDataQueue *queue, NexusRandomGenerator *generator);
@@ -5009,8 +5023,8 @@ Errors:
   random tape/stream exhaustion chain; generator state may have advanced.
 Thread-safety: caller synchronizes container and shared mutable generator state.
 Complexity: expected O(n * element_size) time and O(1) extra storage;
-  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
-  setup; rejection is unbounded. Failure forwarding uses the error pool.
+  no workspace allocation. Rejection is unbounded; failure forwarding uses the
+  error pool.
 See: nexus_data_shuffle
 */
 extern NEXUS_NODISCARD NexusError *nexus_data_ringbuffer_shuffle(NexusDataRingBuffer *ringbuffer, NexusRandomGenerator *generator);
@@ -5214,8 +5228,7 @@ Errors:
   random tape/stream exhaustion chain without changing any links.
 Thread-safety: caller synchronizes list, scratch, and shared generator state.
 Complexity: expected O(n) time and O(n) caller scratch; no workspace
-  allocation. Generator calls inherit lazy per-thread diagnostic setup;
-  rejection is unbounded. Failure forwarding uses the error pool.
+  allocation. Rejection is unbounded; failure forwarding uses the error pool.
 See: nexus_data_shuffle
 */
 extern NEXUS_NODISCARD NexusError *nexus_data_linked_list_shuffle(NexusDataLinkedList *list, NexusDataLinkedListNode **scratch,
@@ -5706,8 +5719,8 @@ Errors:
   random tape/stream exhaustion chain; generator state may have advanced.
 Thread-safety: caller synchronizes container and shared mutable generator state.
 Complexity: expected O(n) time and O(1) extra storage;
-  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
-  setup; rejection is unbounded. Failure forwarding uses the error pool.
+  no workspace allocation. Rejection is unbounded; failure forwarding uses the
+  error pool.
 See: nexus_data_shuffle
 */
 extern NEXUS_NODISCARD NexusError *nexus_data_slabbed_list_shuffle(NexusDataSlabbedList *list, NexusRandomGenerator *generator);
@@ -5880,8 +5893,8 @@ Errors:
   random tape/stream exhaustion chain; generator state may have advanced.
 Thread-safety: caller synchronizes container and shared mutable generator state.
 Complexity: expected O(n) time and O(1) extra storage;
-  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
-  setup; rejection is unbounded. Failure forwarding uses the error pool.
+  no workspace allocation. Rejection is unbounded; failure forwarding uses the
+  error pool.
 See: nexus_data_shuffle
 */
 extern NEXUS_NODISCARD NexusError *nexus_data_slabbed_stack_shuffle(NexusDataSlabbedStack *stack, NexusRandomGenerator *generator);
@@ -6045,8 +6058,8 @@ Errors:
   random tape/stream exhaustion chain; generator state may have advanced.
 Thread-safety: caller synchronizes container and shared mutable generator state.
 Complexity: expected O(n) time and O(1) extra storage;
-  no workspace allocation. Generator calls inherit lazy per-thread diagnostic
-  setup; rejection is unbounded. Failure forwarding uses the error pool.
+  no workspace allocation. Rejection is unbounded; failure forwarding uses the
+  error pool.
 See: nexus_data_shuffle
 */
 extern NEXUS_NODISCARD NexusError *nexus_data_slabbed_queue_shuffle(NexusDataSlabbedQueue *queue, NexusRandomGenerator *generator);

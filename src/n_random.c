@@ -181,10 +181,11 @@ NexusError *nexus_random_seed_uint128_get(uint128 *out_seed) {
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
+/* Draws push no program context frame: doing so cost several times the draw itself. */
+
 NexusError *nexus_random_source_fill(NexusRandomSource source, byte *out_bytes, uint_large byte_count) {
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_fill");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random_source_fill: source.fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_bytes != NULL || byte_count == 0, "random_source_fill: out_bytes is NULL for nonzero byte_count");
 
@@ -194,7 +195,6 @@ NexusError *nexus_random_source_fill(NexusRandomSource source, byte *out_bytes, 
     NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
   }
 
-  NEXUS_PROGRAM_CONTEXT_POP();
   return error;
 }
 
@@ -299,7 +299,6 @@ NexusError *nexus_random_generator_fill(void *generator_pointer, byte *out_bytes
   byte                 *buffer;
   uint_large            output_offset;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_generator_fill");
   NEXUS_PROGRAM_PRECONDITION(generator_pointer != NULL, "random_generator_fill: generator is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_bytes != NULL || byte_count == 0, "random_generator_fill: out_bytes is NULL for nonzero byte_count");
 
@@ -313,7 +312,6 @@ NexusError *nexus_random_generator_fill(void *generator_pointer, byte *out_bytes
       NexusError *error;
       error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_RANDOM_ERROR_STREAM_EXHAUSTED, "ChaCha20 block counter exhausted");
       NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random stream failure returned success");
-      NEXUS_PROGRAM_CONTEXT_POP();
       return error;
     }
   }
@@ -325,7 +323,6 @@ NexusError *nexus_random_generator_fill(void *generator_pointer, byte *out_bytes
       error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_RANDOM_ERROR_TAPE_EXHAUSTED, "random tape needs %llu bytes but only %llu remain", byte_count,
                                           generator->tape_length - generator->tape_offset);
       NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random tape failure returned success");
-      NEXUS_PROGRAM_CONTEXT_POP();
       return error;
     }
 
@@ -334,7 +331,6 @@ NexusError *nexus_random_generator_fill(void *generator_pointer, byte *out_bytes
       generator->tape_offset += byte_count;
     }
 
-    NEXUS_PROGRAM_CONTEXT_POP();
     return NEXUS_PROGRAM_ERROR_SUCCESS();
   }
 
@@ -369,7 +365,6 @@ NexusError *nexus_random_generator_fill(void *generator_pointer, byte *out_bytes
     output_offset += copy_count;
   }
 
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -377,7 +372,6 @@ NexusError *nexus_random_source_uint32_get(NexusRandomSource source, uint32 *out
   byte        bytes[4];
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_uint32_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random_source_uint32_get: out_value is NULL");
 
@@ -385,13 +379,11 @@ NexusError *nexus_random_source_uint32_get(NexusRandomSource source, uint32 *out
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
     NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
-    NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
 
   *out_value = (uint32)bytes[0] | ((uint32)bytes[1] << 8U) | ((uint32)bytes[2] << 16U) | ((uint32)bytes[3] << 24U);
 
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -400,7 +392,6 @@ NexusError *nexus_random_source_uint64_get(NexusRandomSource source, uint64 *out
   uint32      byte_index;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_uint64_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random_source_uint64_get: out_value is NULL");
 
@@ -408,7 +399,6 @@ NexusError *nexus_random_source_uint64_get(NexusRandomSource source, uint64 *out
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
     NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
-    NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
 
@@ -417,7 +407,6 @@ NexusError *nexus_random_source_uint64_get(NexusRandomSource source, uint64 *out
     *out_value |= (uint64)bytes[byte_index] << (byte_index * 8U);
   }
 
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -426,7 +415,6 @@ NexusError *nexus_random_source_uint32_bounded_get(NexusRandomSource source, uin
   uint32      value;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_uint32_bounded_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random bounded output is NULL");
   NEXUS_PROGRAM_PRECONDITION(upper_bound > 0, "random upper bound must be positive");
@@ -436,12 +424,10 @@ NexusError *nexus_random_source_uint32_bounded_get(NexusRandomSource source, uin
     if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
       error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
       NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
-      NEXUS_PROGRAM_CONTEXT_POP();
       return error;
     }
   } while (value < threshold);
   *out_value = value % upper_bound;
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -450,7 +436,6 @@ NexusError *nexus_random_source_uint64_bounded_get(NexusRandomSource source, uin
   uint64      value;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_uint64_bounded_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random bounded output is NULL");
   NEXUS_PROGRAM_PRECONDITION(upper_bound > 0, "random upper bound must be positive");
@@ -460,12 +445,10 @@ NexusError *nexus_random_source_uint64_bounded_get(NexusRandomSource source, uin
     if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
       error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
       NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
-      NEXUS_PROGRAM_CONTEXT_POP();
       return error;
     }
   } while (value < threshold);
   *out_value = value % upper_bound;
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -473,7 +456,6 @@ NexusError *nexus_random_source_uint32_range_get(NexusRandomSource source, uint3
   uint32      offset;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_uint32_range_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random range output is NULL");
   NEXUS_PROGRAM_PRECONDITION(minimum < maximum, "random maximum must exceed minimum");
@@ -481,11 +463,9 @@ NexusError *nexus_random_source_uint32_range_get(NexusRandomSource source, uint3
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
     NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
-    NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
   *out_value = minimum + offset;
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -493,7 +473,6 @@ NexusError *nexus_random_source_uint64_range_get(NexusRandomSource source, uint6
   uint64      offset;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_uint64_range_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random range output is NULL");
   NEXUS_PROGRAM_PRECONDITION(minimum < maximum, "random maximum must exceed minimum");
@@ -501,11 +480,9 @@ NexusError *nexus_random_source_uint64_range_get(NexusRandomSource source, uint6
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
     NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
-    NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
   *out_value = minimum + offset;
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -514,7 +491,6 @@ NexusError *nexus_random_source_int32_range_get(NexusRandomSource source, int32 
   uint32      value;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_int32_range_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random range output is NULL");
   NEXUS_PROGRAM_PRECONDITION(minimum < maximum, "random maximum must exceed minimum");
@@ -522,7 +498,6 @@ NexusError *nexus_random_source_int32_range_get(NexusRandomSource source, int32 
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
     NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
-    NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
   value = (uint32)minimum + offset;
@@ -531,7 +506,6 @@ NexusError *nexus_random_source_int32_range_get(NexusRandomSource source, int32 
     *out_value = (int32)value;
   else
     *out_value = -1 - (int32)(UINT32_MAX_VAL - value);
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -540,7 +514,6 @@ NexusError *nexus_random_source_int64_range_get(NexusRandomSource source, int64 
   uint64      value;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_int64_range_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random range output is NULL");
   NEXUS_PROGRAM_PRECONDITION(minimum < maximum, "random maximum must exceed minimum");
@@ -548,7 +521,6 @@ NexusError *nexus_random_source_int64_range_get(NexusRandomSource source, int64 
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
     NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
-    NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
   value = (uint64)minimum + offset;
@@ -557,7 +529,6 @@ NexusError *nexus_random_source_int64_range_get(NexusRandomSource source, int64 
     *out_value = (int64)value;
   else
     *out_value = -1 - (int64)(UINT64_MAX_VAL - value);
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -565,18 +536,15 @@ NexusError *nexus_random_source_real32_get(NexusRandomSource source, real32 *out
   uint32      value;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_real32_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random real output is NULL");
   error = nexus_random_source_uint32_get(source, &value);
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
     NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
-    NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
   *out_value = (real32)(value >> 8U) * (1.0F / 16777216.0F);
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -584,18 +552,15 @@ NexusError *nexus_random_source_real64_get(NexusRandomSource source, real64 *out
   uint64      value;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_real64_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random real output is NULL");
   error = nexus_random_source_uint64_get(source, &value);
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
     NEXUS_PROGRAM_POSTCONDITION(error->code != GLOBAL_NEXUS_ERROR_SUCCESS, "random error forwarding returned success");
-    NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
   *out_value = nexus_random_real64_from_uint64(value);
-  NEXUS_PROGRAM_CONTEXT_POP();
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
@@ -604,7 +569,6 @@ NexusError *nexus_random_source_real32_range_get(NexusRandomSource source, real3
   real32      value;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_real32_range_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random real range output is NULL");
   NEXUS_PROGRAM_PRECONDITION(minimum >= -REAL32_MAX_VAL && minimum <= REAL32_MAX_VAL, "random minimum must be finite");
@@ -615,7 +579,6 @@ NexusError *nexus_random_source_real32_range_get(NexusRandomSource source, real3
     error = nexus_random_source_real32_get(source, &unit);
     if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
       error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
-      NEXUS_PROGRAM_CONTEXT_POP();
 
       return error;
     }
@@ -631,7 +594,6 @@ NexusError *nexus_random_source_real32_range_get(NexusRandomSource source, real3
   } while (value >= maximum);
 
   *out_value = value;
-  NEXUS_PROGRAM_CONTEXT_POP();
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
@@ -641,7 +603,6 @@ NexusError *nexus_random_source_real64_range_get(NexusRandomSource source, real6
   real64      value;
   NexusError *error;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_random_source_real64_range_get");
   NEXUS_PROGRAM_PRECONDITION(source.fill != NULL, "random source fill is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "random real range output is NULL");
   NEXUS_PROGRAM_PRECONDITION(minimum >= -REAL64_MAX_VAL && minimum <= REAL64_MAX_VAL, "random minimum must be finite");
@@ -652,7 +613,6 @@ NexusError *nexus_random_source_real64_range_get(NexusRandomSource source, real6
     error = nexus_random_source_real64_get(source, &unit);
     if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
       error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
-      NEXUS_PROGRAM_CONTEXT_POP();
 
       return error;
     }
@@ -668,7 +628,6 @@ NexusError *nexus_random_source_real64_range_get(NexusRandomSource source, real6
   } while (value >= maximum);
 
   *out_value = value;
-  NEXUS_PROGRAM_CONTEXT_POP();
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }

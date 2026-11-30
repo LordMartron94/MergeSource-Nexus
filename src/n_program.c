@@ -38,15 +38,27 @@ two threads pushing/popping into one shared instance would interleave into a sin
 stack rather than each getting a correct trace of its own -- a mutex alone would prevent data
 races but not that logical corruption. Under NEXUS_THREAD_SAFE, each thread gets its own
 lazily-allocated ProgramContext via pthread_getspecific/setspecific, freed automatically when
-the thread exits (the pthread_key_create destructor below); with it off, this reverts to the
-original single static instance, correct for a genuinely single-threaded build at zero cost.
+the thread exits (the pthread_key_create destructor below). A thread-local copy of that pointer
+serves every later lookup, because pushes and pops sit on hot paths and the pthread calls cost
+more than the frame itself. With NEXUS_THREAD_SAFE off, this reverts to the original single
+static instance, correct for a genuinely single-threaded build at zero cost.
 */
 #if NEXUS_THREAD_SAFE
 
 static pthread_key_t  n_program_context_key;
 static pthread_once_t n_program_context_key_once = PTHREAD_ONCE_INIT;
 
+/* NULL before a thread's first lookup and after its context is destroyed. Compiled out where
+   NEXUS_THREAD_LOCAL expands to nothing, as one pointer would then be shared between threads. */
+#  if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
+#    define N_PROGRAM_CONTEXT_CACHED
+static NEXUS_THREAD_LOCAL ProgramContext *n_program_context_cache;
+#  endif
+
 static void _n_program_context_destroy(void *raw_context) {
+#  ifdef N_PROGRAM_CONTEXT_CACHED
+  n_program_context_cache = NULL;
+#  endif
   nexus_memory_deallocate(raw_context);
 }
 
@@ -56,6 +68,12 @@ static void _n_program_context_key_create(void) {
 
 static ProgramContext *_n_program_context_get(void) {
   ProgramContext *context;
+
+#  ifdef N_PROGRAM_CONTEXT_CACHED
+  if (n_program_context_cache != NULL) {
+    return n_program_context_cache;
+  }
+#  endif
 
   (void)pthread_once(&n_program_context_key_once, _n_program_context_key_create);
 
@@ -67,6 +85,10 @@ static ProgramContext *_n_program_context_get(void) {
     nexus_memory_mark_persistent(context);
     nexus_memory_comment_set(context, "Nexus program diagnostic context");
   }
+
+#  ifdef N_PROGRAM_CONTEXT_CACHED
+  n_program_context_cache = context;
+#  endif
 
   return context;
 }
