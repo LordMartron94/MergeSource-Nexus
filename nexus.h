@@ -7022,7 +7022,10 @@ typedef enum NexusStringsErrorCategory {
   NSEC_COUNT
 } NexusStringsErrorCategory;
 
-#define NEXUS_STRINGS_ERROR_LIST(X, library, facility) X(NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED, NSEC_GENERIC, 1, library, facility)
+#define NEXUS_STRINGS_ERROR_LIST(X, library, facility)                                                                                               \
+  X(NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED, NSEC_GENERIC, 1, library, facility)                                                                       \
+  X(NEXUS_STRINGS_ERROR_INVALID_NUMBER, NSEC_GENERIC, 2, library, facility)                                                                          \
+  X(NEXUS_STRINGS_ERROR_NUMBER_OUT_OF_RANGE, NSEC_GENERIC, 3, library, facility)
 
 NEXUS_ERROR_FACILITY_DEFINE(NexusStringsError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_STRINGS_FACILITY, NEXUS_STRINGS_ERROR_LIST)
 
@@ -7109,6 +7112,138 @@ Summary: writes percent_value (already on a 0-100 scale) with decimal_places fra
 */
 extern NEXUS_NODISCARD NexusStringFormatResult nexus_strings_percent_format_f_real(char *string, uint_large max_string_length, f_real percent_value,
                                                                                    uint32 decimal_places);
+
+#include <ctype.h>
+
+/*
+Summary: converts a complete string into the specified signed integer type.
+Description: accepts base-10 integers with an optional sign.
+Params: out_value  assigned only on success.
+Errors: NULL arguments assert. Returns INVALID_NUMBER for malformed
+  input and NUMBER_OUT_OF_RANGE for unrepresentable values.
+Thread-safety: inherits the NexusError pool's synchronization policy.
+*/
+#define NEXUS_INTERNAL_STRINGS_SIGNED_CONVERSION(function, type, minimum, maximum)                                                                   \
+  static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *function(const char *string, type *out_value) {                                              \
+    char *end;                                                                                                                                       \
+    int64 value;                                                                                                                                     \
+                                                                                                                                                     \
+    NEXUS_PROGRAM_PRECONDITION(string != NULL, "String must not be null");                                                                           \
+    NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "Output must not be null");                                                                        \
+                                                                                                                                                     \
+    if (isspace((unsigned char)*string)) {                                                                                                           \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, NULL);                                                           \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    errno = 0;                                                                                                                                       \
+    value = strtoll(string, &end, 10);                                                                                                               \
+                                                                                                                                                     \
+    if (end == string || *end != '\0') {                                                                                                             \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, NULL);                                                           \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    if (errno == ERANGE || value < (minimum) || value > (maximum)) {                                                                                 \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_NUMBER_OUT_OF_RANGE, NULL);                                                      \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    *out_value = (type)value;                                                                                                                        \
+    return NEXUS_PROGRAM_ERROR_SUCCESS();                                                                                                            \
+  }
+
+/*
+Summary: converts a complete string into the specified unsigned integer type.
+Description: identical to signed conversion, but rejects negative signs.
+*/
+#define NEXUS_INTERNAL_STRINGS_UNSIGNED_CONVERSION(function, type, maximum)                                                                          \
+  static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *function(const char *string, type *out_value) {                                              \
+    char  *end;                                                                                                                                      \
+    uint64 value;                                                                                                                                    \
+                                                                                                                                                     \
+    NEXUS_PROGRAM_PRECONDITION(string != NULL, "String must not be null");                                                                           \
+    NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "Output must not be null");                                                                        \
+                                                                                                                                                     \
+    if (*string == '-' || isspace((unsigned char)*string)) {                                                                                         \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, NULL);                                                           \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    errno = 0;                                                                                                                                       \
+    value = strtoull(string, &end, 10);                                                                                                              \
+                                                                                                                                                     \
+    if (end == string || *end != '\0') {                                                                                                             \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, NULL);                                                           \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    if (errno == ERANGE || value > (maximum)) {                                                                                                      \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_NUMBER_OUT_OF_RANGE, NULL);                                                      \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    *out_value = (type)value;                                                                                                                        \
+    return NEXUS_PROGRAM_ERROR_SUCCESS();                                                                                                            \
+  }
+
+/*
+Summary: converts a complete string into a finite floating-point value.
+Description: accepts the numeric syntax of the underlying libc conversion.
+  Rejects NaN, infinity and libc-reported overflow or underflow.
+  Parsing follows the active numeric locale.
+*/
+#define NEXUS_INTERNAL_STRINGS_REAL_CONVERSION(function, type, convert, maximum)                                                                     \
+  static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *function(const char *string, type *out_value) {                                              \
+    char *end;                                                                                                                                       \
+    type  value;                                                                                                                                     \
+                                                                                                                                                     \
+    NEXUS_PROGRAM_PRECONDITION(string != NULL, "String must not be null");                                                                           \
+    NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "Output must not be null");                                                                        \
+                                                                                                                                                     \
+    if (isspace((unsigned char)*string)) {                                                                                                           \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, NULL);                                                           \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    errno = 0;                                                                                                                                       \
+    value = convert(string, &end);                                                                                                                   \
+                                                                                                                                                     \
+    if (end == string || *end != '\0') {                                                                                                             \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, NULL);                                                           \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    if (errno == ERANGE || !(value >= -(maximum) && value <= (maximum))) {                                                                           \
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_NUMBER_OUT_OF_RANGE, NULL);                                                      \
+    }                                                                                                                                                \
+                                                                                                                                                     \
+    *out_value = value;                                                                                                                              \
+    return NEXUS_PROGRAM_ERROR_SUCCESS();                                                                                                            \
+  }
+
+/* SIGNED INTEGERS */
+
+NEXUS_INTERNAL_STRINGS_SIGNED_CONVERSION(nexus_strings_string_to_int8, int8, INT8_MIN_VAL, INT8_MAX_VAL)
+NEXUS_INTERNAL_STRINGS_SIGNED_CONVERSION(nexus_strings_string_to_int16, int16, INT16_MIN_VAL, INT16_MAX_VAL)
+NEXUS_INTERNAL_STRINGS_SIGNED_CONVERSION(nexus_strings_string_to_int32, int32, INT32_MIN_VAL, INT32_MAX_VAL)
+NEXUS_INTERNAL_STRINGS_SIGNED_CONVERSION(nexus_strings_string_to_int64, int64, INT64_MIN_VAL, INT64_MAX_VAL)
+NEXUS_INTERNAL_STRINGS_SIGNED_CONVERSION(nexus_strings_string_to_int_large, int_large, INT_LARGE_MIN_VAL, INT_LARGE_MAX_VAL)
+
+/* UNSIGNED INTEGERS */
+
+NEXUS_INTERNAL_STRINGS_UNSIGNED_CONVERSION(nexus_strings_string_to_uint8, uint8, UINT8_MAX_VAL)
+NEXUS_INTERNAL_STRINGS_UNSIGNED_CONVERSION(nexus_strings_string_to_uint16, uint16, UINT16_MAX_VAL)
+NEXUS_INTERNAL_STRINGS_UNSIGNED_CONVERSION(nexus_strings_string_to_uint32, uint32, UINT32_MAX_VAL)
+NEXUS_INTERNAL_STRINGS_UNSIGNED_CONVERSION(nexus_strings_string_to_uint64, uint64, UINT64_MAX_VAL)
+NEXUS_INTERNAL_STRINGS_UNSIGNED_CONVERSION(nexus_strings_string_to_uint_large, uint_large, UINT_LARGE_MAX_VAL)
+
+/* FLOATING POINT */
+
+NEXUS_INTERNAL_STRINGS_REAL_CONVERSION(nexus_strings_string_to_real32, real32, strtof, REAL32_MAX_VAL)
+NEXUS_INTERNAL_STRINGS_REAL_CONVERSION(nexus_strings_string_to_real64, real64, strtod, REAL64_MAX_VAL)
+
+#if NEXUS_FLOAT_DOUBLE_PRECISION
+NEXUS_INTERNAL_STRINGS_REAL_CONVERSION(nexus_strings_string_to_f_real, f_real, strtod, F_REAL_MAX)
+#else
+NEXUS_INTERNAL_STRINGS_REAL_CONVERSION(nexus_strings_string_to_f_real, f_real, strtof, F_REAL_MAX)
+#endif
+
+#undef NEXUS_INTERNAL_STRINGS_SIGNED_CONVERSION
+#undef NEXUS_INTERNAL_STRINGS_UNSIGNED_CONVERSION
+#undef NEXUS_INTERNAL_STRINGS_REAL_CONVERSION
 
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */
