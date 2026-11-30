@@ -2108,6 +2108,17 @@ Thread-safety: not thread-safe -- the stats counters and hotspot table are plain
 */
 extern NEXUS_NODISCARD uint_large nexus_memory_summary_report(char *buffer, uint_large buffer_size, uint_large hotspot_min_allocations);
 
+typedef struct NexusMemoryCheckpoint NexusMemoryCheckpoint;
+
+extern NEXUS_NODISCARD NexusMemoryCheckpoint *nexus_memory_checkpoint_create(void);
+
+extern void nexus_memory_checkpoint_destroy(NexusMemoryCheckpoint *checkpoint);
+
+extern NEXUS_NODISCARD uint_large nexus_memory_leak_report_since(const NexusMemoryCheckpoint *checkpoint, char *buffer, uint_large buffer_size);
+
+extern NEXUS_NODISCARD uint_large nexus_memory_summary_report_since(const NexusMemoryCheckpoint *checkpoint, char *buffer, uint_large buffer_size,
+                                                                    uint_large hotspot_min_allocations);
+
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */
 /* ENTROPY                                                                      */

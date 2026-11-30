@@ -27,42 +27,67 @@ typedef struct MemoryBlockHeader {
   const char *file;
   uint32      line;
 
-  /* Never a copy -- like file, this must point at a string literal or otherwise
-     outlive the allocation. NULL until nexus_memory_comment_set is called. */
-  const char *comment;
-
   /* Excludes this block from nexus_memory_leak_report without unlinking it from the
      live list, for state that is deliberately kept for the program's entire lifetime
      (e.g. the error pool, program_context) and must never be reported as a leak. */
   boolean persistent;
 
+  /* Never a copy -- like file, this must point at a string literal or otherwise
+     outlive the allocation. NULL until nexus_memory_comment_set is called. */
+  const char *comment;
+
+  uint64 allocation_id;
   uint64 checksum;
 } MemoryBlockHeader;
 
 static NEXUS_MAYBE_UNUSED MemoryBlockHeader *memory_block_head = NULL;
 
-static const NEXUS_MAYBE_UNUSED uint_large header_size = NEXUS_SIZEOF(MemoryBlockHeader);
+/* Keep the user address aligned even when the header size or guard size changes. */
+typedef union NexusMemoryAlignment {
+  long double real_value;
+  void       *pointer_value;
+  uint64      integer_value;
+} NexusMemoryAlignment;
 
-static NEXUS_MAYBE_UNUSED uint_large memory_current_bytes = 0;
-static NEXUS_MAYBE_UNUSED uint_large memory_current_count = 0;
-static NEXUS_MAYBE_UNUSED uint_large memory_peak_bytes    = 0;
-static NEXUS_MAYBE_UNUSED uint_large memory_peak_count    = 0;
-static NEXUS_MAYBE_UNUSED uint_large memory_total_bytes   = 0;
-static NEXUS_MAYBE_UNUSED uint_large memory_total_allocs  = 0;
-static NEXUS_MAYBE_UNUSED uint_large memory_total_frees   = 0;
+static const NEXUS_MAYBE_UNUSED uint_large header_size =
+    (((NEXUS_SIZEOF(MemoryBlockHeader) + NEXUS_MEMORY_PRE_PADDING_SIZE + NEXUS_ALIGNOF(NexusMemoryAlignment) - 1) /
+      NEXUS_ALIGNOF(NexusMemoryAlignment)) *
+     NEXUS_ALIGNOF(NexusMemoryAlignment)) -
+    NEXUS_MEMORY_PRE_PADDING_SIZE;
+
+static NEXUS_MAYBE_UNUSED uint64 memory_allocation_sequence = 0;
 
 typedef struct NexusMemoryCallsiteStats {
   const char *file;
   uint32      line;
 
-  uint_large allocation_count;
-  uint_large allocation_bytes;
-  uint_large freed_count;
+  uint64 allocation_count;
+  uint64 allocation_bytes;
+  uint64 freed_count;
 } NexusMemoryCallsiteStats;
 
-static NEXUS_MAYBE_UNUSED NexusMemoryCallsiteStats *memory_callsites         = NULL;
-static NEXUS_MAYBE_UNUSED uint_large                memory_callsite_count    = 0;
-static NEXUS_MAYBE_UNUSED uint_large                memory_callsite_capacity = 0;
+typedef struct NexusMemoryStatistics {
+  uint64 current_bytes;
+  uint64 current_count;
+  uint64 peak_bytes;
+  uint64 peak_count;
+  uint64 total_bytes;
+  uint64 total_allocs;
+  uint64 total_frees;
+
+  NexusMemoryCallsiteStats *callsites;
+  uint_large                callsite_count;
+  uint_large                callsite_capacity;
+} NexusMemoryStatistics;
+
+struct NexusMemoryCheckpoint {
+  struct NexusMemoryCheckpoint *next;
+  uint64                        allocation_sequence;
+  NexusMemoryStatistics         statistics;
+};
+
+static NexusMemoryStatistics  memory_statistics;
+static NexusMemoryCheckpoint *memory_checkpoint_head = NULL;
 
 static NexusMemoryTraceFn *memory_trace_fn = NULL;
 
@@ -120,67 +145,144 @@ cannot depend on itself. file is compared by pointer, not content: __FILE__ at a
 source location always expands to the same string literal, the same identity test the
 header checksum already relies on for this same field.
 */
-static NEXUS_MAYBE_UNUSED NexusMemoryCallsiteStats *_nexus_memory_callsite_find_or_create(const char *file, uint32 line) {
+static NEXUS_MAYBE_UNUSED NexusMemoryCallsiteStats *_nexus_memory_callsite_find_or_create(NexusMemoryStatistics *statistics, const char *file,
+                                                                                          uint32 line) {
   uint_large                i;
+  uint_large                capacity;
   NexusMemoryCallsiteStats *grown;
 
-  for (i = 0; i < memory_callsite_count; i++) {
-    if (memory_callsites[i].file == file && memory_callsites[i].line == line) {
-      return &memory_callsites[i];
+  for (i = 0; i < statistics->callsite_count; i++) {
+    if (statistics->callsites[i].file == file && statistics->callsites[i].line == line) {
+      return &statistics->callsites[i];
     }
   }
 
-  if (memory_callsite_count == memory_callsite_capacity) {
-    memory_callsite_capacity += 64;
+  if (statistics->callsite_count == statistics->callsite_capacity) {
+    NEXUS_PROGRAM_ASSERT_ALWAYS(statistics->callsite_capacity <= UINT_LARGE_MAX_VAL - 64, "Memory callsite capacity overflow");
+    capacity = statistics->callsite_capacity + 64;
+    NEXUS_PROGRAM_ASSERT_ALWAYS(capacity <= UINT_LARGE_MAX_VAL / NEXUS_SIZEOF(NexusMemoryCallsiteStats), "Memory callsite size overflow");
 
-    /* realloc into a temporary first: assigning straight into memory_callsites would lose
-       the only pointer to the original buffer if realloc itself failed. */
-    grown = (NexusMemoryCallsiteStats *)realloc(memory_callsites, memory_callsite_capacity * NEXUS_SIZEOF(NexusMemoryCallsiteStats));
+    grown = (NexusMemoryCallsiteStats *)realloc(statistics->callsites, capacity * NEXUS_SIZEOF(NexusMemoryCallsiteStats));
     NEXUS_PROGRAM_POSTCONDITION_ALWAYS(grown != NULL, "Realloc returned NULL ptr while growing the memory callsite table (%s:%u)", file, line);
 
-    memory_callsites = grown;
+    statistics->callsites         = grown;
+    statistics->callsite_capacity = capacity;
   }
 
-  memory_callsites[memory_callsite_count].file             = file;
-  memory_callsites[memory_callsite_count].line             = line;
-  memory_callsites[memory_callsite_count].allocation_count = 0;
-  memory_callsites[memory_callsite_count].allocation_bytes = 0;
-  memory_callsites[memory_callsite_count].freed_count      = 0;
+  statistics->callsites[statistics->callsite_count].file             = file;
+  statistics->callsites[statistics->callsite_count].line             = line;
+  statistics->callsites[statistics->callsite_count].allocation_count = 0;
+  statistics->callsites[statistics->callsite_count].allocation_bytes = 0;
+  statistics->callsites[statistics->callsite_count].freed_count      = 0;
 
-  return &memory_callsites[memory_callsite_count++];
+  return &statistics->callsites[statistics->callsite_count++];
 }
 
-static NEXUS_MAYBE_UNUSED void _nexus_memory_stats_record_allocate(uint_large size, const char *file, uint32 line) {
+static NEXUS_MAYBE_UNUSED void _nexus_memory_statistics_allocate(NexusMemoryStatistics *statistics, uint_large size, const char *file, uint32 line) {
   NexusMemoryCallsiteStats *callsite;
 
-  memory_current_bytes += size;
-  memory_current_count += 1;
-  memory_total_bytes += size;
-  memory_total_allocs += 1;
+  statistics->current_bytes += size;
+  statistics->current_count += 1;
+  statistics->total_bytes += size;
+  statistics->total_allocs += 1;
 
-  if (memory_current_bytes > memory_peak_bytes) {
-    memory_peak_bytes = memory_current_bytes;
+  if (statistics->current_bytes > statistics->peak_bytes) {
+    statistics->peak_bytes = statistics->current_bytes;
   }
-  if (memory_current_count > memory_peak_count) {
-    memory_peak_count = memory_current_count;
+  if (statistics->current_count > statistics->peak_count) {
+    statistics->peak_count = statistics->current_count;
   }
 
-  callsite = _nexus_memory_callsite_find_or_create(file, line);
+  callsite = _nexus_memory_callsite_find_or_create(statistics, file, line);
   callsite->allocation_count += 1;
   callsite->allocation_bytes += size;
 }
 
-/* Takes the header, not a bare size, because it also needs the allocation's own file/line
-   to credit the free against the same callsite entry the allocation was recorded under. */
-static NEXUS_MAYBE_UNUSED void _nexus_memory_stats_record_free(MemoryBlockHeader *header) {
+static NEXUS_MAYBE_UNUSED void _nexus_memory_statistics_free(NexusMemoryStatistics *statistics, const MemoryBlockHeader *header) {
   NexusMemoryCallsiteStats *callsite;
 
-  memory_current_bytes -= header->size;
-  memory_current_count -= 1;
-  memory_total_frees += 1;
+  statistics->current_bytes -= header->size;
+  statistics->current_count -= 1;
+  statistics->total_frees += 1;
 
-  callsite = _nexus_memory_callsite_find_or_create(header->file, header->line);
+  callsite = _nexus_memory_callsite_find_or_create(statistics, header->file, header->line);
   callsite->freed_count += 1;
+}
+
+/* The debug mutex is held by all allocation/free callers. Reallocations use the
+   same allocation_id as their old header, preserving checkpoint membership. */
+static NEXUS_MAYBE_UNUSED void _nexus_memory_stats_record_allocate(const MemoryBlockHeader *header, const char *file, uint32 line) {
+  NexusMemoryCheckpoint *checkpoint;
+
+  _nexus_memory_statistics_allocate(&memory_statistics, header->size, file, line);
+
+  for (checkpoint = memory_checkpoint_head; checkpoint != NULL; checkpoint = checkpoint->next) {
+    if (header->allocation_id > checkpoint->allocation_sequence) {
+      _nexus_memory_statistics_allocate(&checkpoint->statistics, header->size, file, line);
+    }
+  }
+}
+
+static NEXUS_MAYBE_UNUSED void _nexus_memory_stats_record_free(MemoryBlockHeader *header) {
+  NexusMemoryCheckpoint *checkpoint;
+
+  _nexus_memory_statistics_free(&memory_statistics, header);
+
+  for (checkpoint = memory_checkpoint_head; checkpoint != NULL; checkpoint = checkpoint->next) {
+    if (header->allocation_id > checkpoint->allocation_sequence) {
+      _nexus_memory_statistics_free(&checkpoint->statistics, header);
+    }
+  }
+}
+
+NexusMemoryCheckpoint *nexus_memory_checkpoint_create(void) {
+  NexusMemoryCheckpoint *checkpoint;
+  NexusMemoryStatistics  statistics = {0};
+
+  /* Raw allocation: the observer must not observe its own bookkeeping. */
+  checkpoint = (NexusMemoryCheckpoint *)malloc(NEXUS_SIZEOF(NexusMemoryCheckpoint));
+  NEXUS_PROGRAM_POSTCONDITION_ALWAYS(checkpoint != NULL, "Failed to allocate memory checkpoint bookkeeping");
+  checkpoint->statistics = statistics;
+
+  N_MEMORY_DEBUG_LOCK();
+  checkpoint->allocation_sequence = memory_allocation_sequence;
+  checkpoint->next                = memory_checkpoint_head;
+  memory_checkpoint_head          = checkpoint;
+  N_MEMORY_DEBUG_UNLOCK();
+
+  return checkpoint;
+}
+
+void nexus_memory_checkpoint_destroy(NexusMemoryCheckpoint *checkpoint) {
+  NexusMemoryCheckpoint **link;
+
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(checkpoint != NULL, "Memory checkpoint must not be NULL");
+
+  N_MEMORY_DEBUG_LOCK();
+  for (link = &memory_checkpoint_head; *link != NULL && *link != checkpoint; link = &(*link)->next) {
+  }
+  if (*link == NULL) {
+    N_MEMORY_DEBUG_UNLOCK();
+    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "Memory checkpoint must be active");
+    return;
+  }
+  *link = checkpoint->next;
+  N_MEMORY_DEBUG_UNLOCK();
+
+  free(checkpoint->statistics.callsites);
+  free(checkpoint);
+}
+
+/* Call only with the debug mutex held. The caller unlocks before reporting misuse. */
+static boolean _nexus_memory_checkpoint_is_active(const NexusMemoryCheckpoint *checkpoint) {
+  const NexusMemoryCheckpoint *node;
+
+  for (node = memory_checkpoint_head; node != NULL; node = node->next) {
+    if (node == checkpoint) {
+      return TRUE;
+    }
+  }
+  return FALSE;
 }
 
 static NEXUS_MAYBE_UNUSED uint64 _nexus_memory_header_checksum_compute(const MemoryBlockHeader *header) {
@@ -193,6 +295,7 @@ static NEXUS_MAYBE_UNUSED uint64 _nexus_memory_header_checksum_compute(const Mem
   accumulator ^= (uint64)header->line + 0x9e3779b97f4a7c15ULL + (accumulator << 6) + (accumulator >> 2);
   accumulator ^= (uint64)(uintptr_t)header->comment + 0x9e3779b97f4a7c15ULL + (accumulator << 6) + (accumulator >> 2);
   accumulator ^= (uint64)header->persistent + 0x9e3779b97f4a7c15ULL + (accumulator << 6) + (accumulator >> 2);
+  accumulator ^= header->allocation_id + 0x9e3779b97f4a7c15ULL + (accumulator << 6) + (accumulator >> 2);
 
   accumulator = (accumulator ^ (accumulator >> 30)) * UINT64_C(0xbf58476d1ce4e5b9);
   accumulator = (accumulator ^ (accumulator >> 27)) * UINT64_C(0x94d049bb133111eb);
@@ -242,14 +345,16 @@ void *_nexus_memory_allocate(uint_large size, const NEXUS_MAYBE_UNUSED char *fil
 
   memory_block_head = header;
 
-  header->size       = size;
-  header->file       = file;
-  header->line       = line;
-  header->comment    = NULL;
-  header->persistent = FALSE;
-  header->checksum   = _nexus_memory_header_checksum_compute(header);
+  NEXUS_PROGRAM_ASSERT_ALWAYS(memory_allocation_sequence < UINT64_MAX_VAL, "Memory allocation sequence exhausted");
+  header->size          = size;
+  header->file          = file;
+  header->line          = line;
+  header->comment       = NULL;
+  header->persistent    = FALSE;
+  header->allocation_id = ++memory_allocation_sequence;
+  header->checksum      = _nexus_memory_header_checksum_compute(header);
 
-  _nexus_memory_stats_record_allocate(size, file, line);
+  _nexus_memory_stats_record_allocate(header, file, line);
 
   /* Poison the the pre- and post-padding. */
   for (i = 0; i < NEXUS_MEMORY_PRE_PADDING_SIZE; i++) {
@@ -548,19 +653,20 @@ void *_nexus_memory_reallocate(void *ptr, uint_large new_size, const NEXUS_MAYBE
 
     new_header = (MemoryBlockHeader *)new_base_ptr;
 
-    new_header->prev       = header->prev;
-    new_header->next       = header->next;
-    new_header->file       = header->file;
-    new_header->line       = header->line;
-    new_header->size       = new_size;
-    new_header->comment    = header->comment; /* Carried forward -- a reallocated block is still the same logical allocation. */
-    new_header->persistent = header->persistent;
-    new_header->checksum   = _nexus_memory_header_checksum_compute(new_header);
+    new_header->prev          = header->prev;
+    new_header->next          = header->next;
+    new_header->file          = header->file;
+    new_header->line          = header->line;
+    new_header->size          = new_size;
+    new_header->comment       = header->comment; /* Carried forward -- a reallocated block is still the same logical allocation. */
+    new_header->persistent    = header->persistent;
+    new_header->allocation_id = header->allocation_id;
+    new_header->checksum      = _nexus_memory_header_checksum_compute(new_header);
 
     /* Credited to this realloc call's own site, not header->file/line (the original
        allocation site, which new_header keeps) -- a loop that keeps reallocating the same
        pointer should show up as a hotspot at the realloc call site itself. */
-    _nexus_memory_stats_record_allocate(new_size, file, line);
+    _nexus_memory_stats_record_allocate(new_header, file, line);
 
     /* Poison the the pre- and post-padding. */
     for (i = 0; i < NEXUS_MEMORY_PRE_PADDING_SIZE; i++) {
@@ -966,16 +1072,17 @@ static NEXUS_MAYBE_UNUSED void _nexus_memory_report_append(char *buffer, uint_la
   }
 }
 
-uint_large nexus_memory_leak_report(char *buffer, uint_large buffer_size) {
+static uint_large _nexus_memory_leak_report(const NexusMemoryCheckpoint *checkpoint, char *buffer, uint_large buffer_size) {
   uint_large         written;
   uint_large         would_write;
-  uint_large         leak_count;
-  uint_large         leaked_bytes;
+  uint64             leak_count;
+  uint64             leaked_bytes;
   MemoryBlockHeader *node;
   char               bytes_formatted[32];
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_memory_leak_report");
-  NEXUS_PROGRAM_PRECONDITION(buffer != NULL, "Buffer must not be null.");
+  NEXUS_PROGRAM_CONTEXT_PUSH(checkpoint == NULL ? "nexus_memory_leak_report" : "nexus_memory_leak_report_since");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(buffer != NULL, "Buffer must not be null.");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(buffer_size <= (uint_large)INT32_MAX_VAL, "Report buffer exceeds formatter capacity");
 
   written      = 0;
   would_write  = 0;
@@ -986,9 +1093,15 @@ uint_large nexus_memory_leak_report(char *buffer, uint_large buffer_size) {
      allocate/reallocate/deallocate mutate under this lock, and walking it while another thread
      concurrently unlinks a node would be a use-after-free, not just a stale read. */
   N_MEMORY_DEBUG_LOCK();
+  if (checkpoint != NULL && !_nexus_memory_checkpoint_is_active(checkpoint)) {
+    N_MEMORY_DEBUG_UNLOCK();
+    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "Memory checkpoint must be active");
+    NEXUS_PROGRAM_CONTEXT_POP();
+    return 0;
+  }
 
   for (node = memory_block_head; node != NULL; node = node->next) {
-    if (node->persistent) {
+    if (node->persistent || (checkpoint != NULL && node->allocation_id <= checkpoint->allocation_sequence)) {
       continue;
     }
 
@@ -998,12 +1111,12 @@ uint_large nexus_memory_leak_report(char *buffer, uint_large buffer_size) {
 
   _nexus_memory_format_bytes(bytes_formatted, (int)NEXUS_SIZEOF(bytes_formatted), leaked_bytes);
 
-  _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, "Memory leak report: %llu leak(s), %s still live\n", leak_count,
-                              bytes_formatted);
+  _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, "%s: %llu leak(s), %s still live\n",
+                              checkpoint == NULL ? "Memory leak report" : "Memory leak report (checkpoint)", leak_count, bytes_formatted);
   _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, "----------------------------------------------\n");
 
   for (node = memory_block_head; node != NULL; node = node->next) {
-    if (node->persistent) {
+    if (node->persistent || (checkpoint != NULL && node->allocation_id <= checkpoint->allocation_sequence)) {
       continue;
     }
 
@@ -1029,33 +1142,51 @@ uint_large nexus_memory_leak_report(char *buffer, uint_large buffer_size) {
   return would_write;
 }
 
-uint_large nexus_memory_summary_report(char *buffer, uint_large buffer_size, uint_large hotspot_min_allocations) {
-  uint_large written;
-  uint_large would_write;
-  uint_large i;
-  boolean    any_hotspot;
-  char       current_formatted[32];
-  char       peak_formatted[32];
-  char       total_formatted[32];
-  char       hotspot_bytes_formatted[32];
+uint_large nexus_memory_leak_report(char *buffer, uint_large buffer_size) {
+  return _nexus_memory_leak_report(NULL, buffer, buffer_size);
+}
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_memory_summary_report");
-  NEXUS_PROGRAM_PRECONDITION(buffer != NULL, "Buffer must not be null.");
+uint_large nexus_memory_leak_report_since(const NexusMemoryCheckpoint *checkpoint, char *buffer, uint_large buffer_size) {
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(checkpoint != NULL, "Memory checkpoint must not be NULL");
+  return _nexus_memory_leak_report(checkpoint, buffer, buffer_size);
+}
+
+static uint_large _nexus_memory_summary_report(const NexusMemoryCheckpoint *checkpoint, char *buffer, uint_large buffer_size,
+                                               uint_large hotspot_min_allocations) {
+  const NexusMemoryStatistics *statistics;
+  uint_large                   written;
+  uint_large                   would_write;
+  uint_large                   i;
+  boolean                      any_hotspot;
+  char                         current_formatted[32];
+  char                         peak_formatted[32];
+  char                         total_formatted[32];
+  char                         hotspot_bytes_formatted[32];
+
+  NEXUS_PROGRAM_CONTEXT_PUSH(checkpoint == NULL ? "nexus_memory_summary_report" : "nexus_memory_summary_report_since");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(buffer != NULL, "Buffer must not be null.");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(buffer_size <= (uint_large)INT32_MAX_VAL, "Report buffer exceeds formatter capacity");
 
   written     = 0;
   would_write = 0;
   any_hotspot = FALSE;
 
-  /* Locked for the whole function: memory_callsites/memory_callsite_count can grow (realloc)
-     under this same lock elsewhere, and the running counters are updated under it too. */
+  /* The selected statistics and callsite table remain stable for the whole report. */
   N_MEMORY_DEBUG_LOCK();
+  if (checkpoint != NULL && !_nexus_memory_checkpoint_is_active(checkpoint)) {
+    N_MEMORY_DEBUG_UNLOCK();
+    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "Memory checkpoint must be active");
+    NEXUS_PROGRAM_CONTEXT_POP();
+    return 0;
+  }
+  statistics = checkpoint == NULL ? &memory_statistics : &checkpoint->statistics;
 
-  _nexus_memory_format_bytes(current_formatted, (int)NEXUS_SIZEOF(current_formatted), memory_current_bytes);
-  _nexus_memory_format_bytes(peak_formatted, (int)NEXUS_SIZEOF(peak_formatted), memory_peak_bytes);
-  _nexus_memory_format_bytes(total_formatted, (int)NEXUS_SIZEOF(total_formatted), memory_total_bytes);
+  _nexus_memory_format_bytes(current_formatted, (int)NEXUS_SIZEOF(current_formatted), statistics->current_bytes);
+  _nexus_memory_format_bytes(peak_formatted, (int)NEXUS_SIZEOF(peak_formatted), statistics->peak_bytes);
+  _nexus_memory_format_bytes(total_formatted, (int)NEXUS_SIZEOF(total_formatted), statistics->total_bytes);
 
   _nexus_memory_report_append(buffer, buffer_size, &written, &would_write,
-                              "Memory summary\n"
+                              "%s\n"
                               "----------------------------------------------\n"
                               " - Current: %llu allocation(s), %s live\n"
                               " - Peak: %llu allocation(s), %s\n"
@@ -1063,25 +1194,26 @@ uint_large nexus_memory_summary_report(char *buffer, uint_large buffer_size, uin
                               "\n"
                               "Hotspots (>= %llu allocations from a single call site):\n"
                               "----------------------------------------------\n",
-                              memory_current_count, current_formatted, memory_peak_count, peak_formatted, memory_total_allocs, memory_total_frees,
-                              total_formatted, hotspot_min_allocations);
+                              checkpoint == NULL ? "Memory summary" : "Memory summary (checkpoint)", statistics->current_count, current_formatted,
+                              statistics->peak_count, peak_formatted, statistics->total_allocs, statistics->total_frees, total_formatted,
+                              (uint64)hotspot_min_allocations);
 
   /* Not sorted by count -- reported in first-seen order, the same as Forge's own
      per-callsite report. A line that allocates repeatedly (a loop that should be hoisting
      or reusing a buffer instead) crosses hotspot_min_allocations and is worth checking;
      one that only ever runs once never will, no matter how large its allocation is. */
-  for (i = 0; i < memory_callsite_count; i++) {
-    if (memory_callsites[i].allocation_count < hotspot_min_allocations) {
+  for (i = 0; i < statistics->callsite_count; i++) {
+    if (statistics->callsites[i].allocation_count < hotspot_min_allocations) {
       continue;
     }
 
     any_hotspot = TRUE;
 
-    _nexus_memory_format_bytes(hotspot_bytes_formatted, (int)NEXUS_SIZEOF(hotspot_bytes_formatted), memory_callsites[i].allocation_bytes);
+    _nexus_memory_format_bytes(hotspot_bytes_formatted, (int)NEXUS_SIZEOF(hotspot_bytes_formatted), statistics->callsites[i].allocation_bytes);
 
-    _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, "%s:%u\n", memory_callsites[i].file, memory_callsites[i].line);
-    _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, " - Allocations: %llu\n", memory_callsites[i].allocation_count);
-    _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, " - Freed: %llu\n", memory_callsites[i].freed_count);
+    _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, "%s:%u\n", statistics->callsites[i].file, statistics->callsites[i].line);
+    _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, " - Allocations: %llu\n", statistics->callsites[i].allocation_count);
+    _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, " - Freed: %llu\n", statistics->callsites[i].freed_count);
     _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, " - Total: %s\n", hotspot_bytes_formatted);
     _nexus_memory_report_append(buffer, buffer_size, &written, &would_write, " - Note: check whether this runs inside a loop\n\n");
   }
@@ -1096,4 +1228,14 @@ uint_large nexus_memory_summary_report(char *buffer, uint_large buffer_size, uin
 
   NEXUS_PROGRAM_CONTEXT_POP();
   return would_write;
+}
+
+uint_large nexus_memory_summary_report(char *buffer, uint_large buffer_size, uint_large hotspot_min_allocations) {
+  return _nexus_memory_summary_report(NULL, buffer, buffer_size, hotspot_min_allocations);
+}
+
+uint_large nexus_memory_summary_report_since(const NexusMemoryCheckpoint *checkpoint, char *buffer, uint_large buffer_size,
+                                             uint_large hotspot_min_allocations) {
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(checkpoint != NULL, "Memory checkpoint must not be NULL");
+  return _nexus_memory_summary_report(checkpoint, buffer, buffer_size, hotspot_min_allocations);
 }
