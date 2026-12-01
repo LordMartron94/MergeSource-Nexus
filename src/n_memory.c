@@ -15,6 +15,7 @@
 #if NEXUS_PLATFORM_POSIX
 #  include <errno.h>
 #  include <sys/mman.h>
+#  include <sys/stat.h>
 #  include <unistd.h>
 #endif
 
@@ -906,6 +907,46 @@ NexusError *nexus_memory_map(NexusFileHandle *file_handle, uint_large size, Nexu
   return &nexus_program_errors_success;
 }
 
+NexusError *nexus_memory_descriptor_map(int32 descriptor, uint_large size, void **out_pointer, uint_large *out_mapped_size) {
+  struct stat status;
+  void       *mapped;
+  NexusError *error;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_memory_descriptor_map");
+  NEXUS_PROGRAM_PRECONDITION(descriptor >= 0, "memory_descriptor_map: invalid descriptor");
+  NEXUS_PROGRAM_PRECONDITION(size > 0 && (uint_large)(size_t)size == size, "memory_descriptor_map: invalid size");
+  NEXUS_PROGRAM_PRECONDITION(out_pointer != NULL && out_mapped_size != NULL, "memory_descriptor_map: outputs must not be NULL");
+
+  *out_pointer     = NULL;
+  *out_mapped_size = 0;
+
+  if (fstat((int)descriptor, &status) != 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to size descriptor %d", (int)descriptor);
+    NEXUS_PROGRAM_CONTEXT_POP();
+    return error;
+  }
+
+  if (status.st_size < 0 || (uint_large)status.st_size < size) {
+    error = NEXUS_PROGRAM_ERROR_FAILURE(NEXUS_FILESYSTEM_ERROR_FILE_TOO_SMALL, "cannot map %llu bytes from a smaller file", (unsigned long long)size);
+    NEXUS_PROGRAM_CONTEXT_POP();
+    return error;
+  }
+
+  mapped = mmap(NULL, (size_t)size, PROT_READ, MAP_PRIVATE, (int)descriptor, 0);
+
+  if (mapped == MAP_FAILED) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to map %llu bytes of a descriptor", (unsigned long long)size);
+    NEXUS_PROGRAM_CONTEXT_POP();
+    return error;
+  }
+
+  *out_pointer     = mapped;
+  *out_mapped_size = size;
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+  return &nexus_program_errors_success;
+}
+
 NexusError *nexus_memory_unmap(void *pointer, uint_large size) {
   NexusError *error;
 
@@ -952,6 +993,10 @@ NexusError *nexus_memory_map(NexusFileHandle *file_handle, uint_large size, Nexu
                              void **out_pointer, uint_large *out_mapped_size) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_memory_map");
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("memory_map");
+}
+NexusError *nexus_memory_descriptor_map(int32 descriptor, uint_large size, void **out_pointer, uint_large *out_mapped_size) {
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_memory_descriptor_map");
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("memory_descriptor_map");
 }
 NexusError *nexus_memory_unmap(void *pointer, uint_large size) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_memory_unmap");

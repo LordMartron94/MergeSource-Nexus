@@ -2001,6 +2001,23 @@ See: adr/0011-explicit-file-sizing-for-memory-maps
 extern NEXUS_NODISCARD NexusError *nexus_memory_map(NexusFileHandle *file_handle, uint_large size, NexusMemoryProtection protection,
                                                     NexusMemorySharing sharing, void **out_pointer, uint_large *out_mapped_size);
 /*
+Summary: maps the first size bytes of a native descriptor, read-only and private.
+Description:
+  For a file another library or process hands over as a descriptor, such as a
+  keymap. The descriptor may be closed once mapped.
+Params:
+  descriptor       borrowed open descriptor
+  size             bytes to map; the file must hold at least that many
+  out_pointer      out; NULL on failure
+  out_mapped_size  out; size on success, 0 on failure
+Ownership: caller owns the mapping; release with nexus_memory_unmap.
+Errors:
+  A negative descriptor, a zero size or NULL outputs assert. Returns
+  NEXUS_FILESYSTEM_ERROR_FILE_TOO_SMALL for a shorter file, or an OS errno error.
+Thread-safety: the file must not shrink while it is mapped.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_memory_descriptor_map(int32 descriptor, uint_large size, void **out_pointer, uint_large *out_mapped_size);
+/*
 Summary: unmaps a region previously returned by nexus_memory_map.
 Description: pass the returned base and byte length unchanged. The starting
   address must be page-aligned; size need not be. Every intersecting page
