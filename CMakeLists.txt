@@ -1,9 +1,9 @@
 file(GLOB_RECURSE nexus_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c"
 )
-# accept4 is a Linux extension; expose it only in the networking backend.
+# accept4 and pipe2 are Linux extensions; expose them only in the networking and platform backends.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set_source_files_properties(src/n_network.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE=1)
+    set_source_files_properties(src/n_network.c src/n_platform.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE=1)
 endif()
 add_library(nexus SHARED ${nexus_sources})
 add_library(Nexus::Nexus ALIAS nexus)

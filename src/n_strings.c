@@ -19,6 +19,57 @@ boolean nexus_strings_string_contains(const char *string, const char *substring)
   return strstr(string, substring) != NULL;
 }
 
+static char n_strings_ascii_lower(char character) {
+  if (character >= 'A' && character <= 'Z') {
+    return (char)(character + ('a' - 'A'));
+  }
+
+  return character;
+}
+
+boolean nexus_strings_string_contains_ignoring_case(const char *string, const char *substring) {
+  uint_large start;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL && substring != NULL, "string_contains_ignoring_case: NULL arguments");
+
+  for (start = 0; substring[0] == '\0' || string[start] != '\0'; start++) {
+    uint_large index;
+
+    for (index = 0; substring[index] != '\0' && n_strings_ascii_lower(string[start + index]) == n_strings_ascii_lower(substring[index]); index++) {
+    }
+
+    if (substring[index] == '\0') {
+      return TRUE;
+    }
+  }
+
+  return FALSE;
+}
+
+int32 nexus_strings_string_compare_ignoring_case(const char *left, const char *right) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(left != NULL && right != NULL, "string_compare_ignoring_case: NULL arguments");
+
+  for (index = 0; left[index] != '\0' && right[index] != '\0'; index++) {
+    char first;
+    char second;
+
+    first  = n_strings_ascii_lower(left[index]);
+    second = n_strings_ascii_lower(right[index]);
+
+    if (first != second) {
+      return (byte)first < (byte)second ? -1 : 1;
+    }
+  }
+
+  if (left[index] == right[index]) {
+    return 0;
+  }
+
+  return left[index] == '\0' ? -1 : 1;
+}
+
 const char *nexus_strings_string_find(const char *string, const char *substring) {
   return strstr(string, substring);
 }

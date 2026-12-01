@@ -10,6 +10,8 @@ platform-specific support is unavailable.
 
 #if NEXUS_PLATFORM_POSIX
 #  include <fcntl.h>
+#  include <pthread.h>
+#  include <signal.h>
 #  include <sys/poll.h>
 #  include <unistd.h>
 #endif
@@ -129,5 +131,132 @@ NexusError *nexus_platform_descriptor_duplicate(int32 descriptor, int32 *out_des
   (void)descriptor;
   (void)out_descriptor;
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_platform_descriptor_duplicate");
+#endif
+}
+
+NexusError *nexus_platform_descriptor_pipe_create(int32 *out_read, int32 *out_write) {
+#if NEXUS_PLATFORM_POSIX
+  int ends[2];
+
+  NEXUS_PROGRAM_PRECONDITION(out_read != NULL && out_write != NULL, "platform_descriptor_pipe_create: NULL outputs");
+
+  *out_read  = -1;
+  *out_write = -1;
+
+  if (pipe2(ends, O_CLOEXEC) != 0) {
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("platform_descriptor_pipe_create: pipe2 failed");
+  }
+
+  *out_read  = (int32)ends[0];
+  *out_write = (int32)ends[1];
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+#else
+  (void)out_read;
+  (void)out_write;
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_platform_descriptor_pipe_create");
+#endif
+}
+
+NexusError *nexus_platform_descriptor_read(int32 descriptor, byte *buffer, uint_large capacity, uint_large *out_taken, boolean *out_ended) {
+#if NEXUS_PLATFORM_POSIX
+  ssize_t taken;
+
+  NEXUS_PROGRAM_PRECONDITION(descriptor >= 0 && buffer != NULL && capacity > 0U, "platform_descriptor_read: invalid arguments");
+  NEXUS_PROGRAM_PRECONDITION(out_taken != NULL && out_ended != NULL, "platform_descriptor_read: NULL outputs");
+
+  *out_taken = 0U;
+  *out_ended = FALSE;
+
+  do {
+    taken = read((int)descriptor, buffer, (size_t)capacity);
+  } while (taken < 0 && errno == EINTR);
+
+  if (taken < 0) {
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("platform_descriptor_read: read failed");
+  }
+
+  *out_taken = (uint_large)taken;
+  *out_ended = taken == 0 ? TRUE : FALSE;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+#else
+  (void)descriptor;
+  (void)buffer;
+  (void)capacity;
+  (void)out_taken;
+  (void)out_ended;
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_platform_descriptor_read");
+#endif
+}
+
+NexusError *nexus_platform_descriptor_write(int32 descriptor, const byte *bytes, uint_large length, uint_large *out_given) {
+#if NEXUS_PLATFORM_POSIX
+  sigset_t    blocked;
+  sigset_t    before;
+  sigset_t    pending;
+  NexusError *error;
+  uint_large  given;
+  int         saved;
+
+  NEXUS_PROGRAM_PRECONDITION(descriptor >= 0 && (bytes != NULL || length == 0U) && out_given != NULL, "platform_descriptor_write: invalid arguments");
+
+  *out_given = 0U;
+  error      = NEXUS_PROGRAM_ERROR_SUCCESS();
+  given      = 0U;
+  saved      = 0;
+
+  /* A write to a pipe nobody reads raises SIGPIPE; hold it back for this thread and take it away again. */
+  (void)sigemptyset(&blocked);
+  (void)sigaddset(&blocked, SIGPIPE);
+  (void)pthread_sigmask(SIG_BLOCK, &blocked, &before);
+
+  while (given < length) {
+    ssize_t written;
+
+    written = write((int)descriptor, bytes + given, (size_t)(length - given));
+
+    if (written < 0 && errno == EINTR) {
+      continue;
+    }
+
+    if (written < 0) {
+      saved = errno;
+      break;
+    }
+
+    given += (uint_large)written;
+  }
+
+  if (saved == EPIPE) {
+    (void)sigpending(&pending);
+
+    if (sigismember(&pending, SIGPIPE) == 1) {
+      struct timespec none;
+      int             signal_number;
+
+      none.tv_sec   = 0;
+      none.tv_nsec  = 0;
+      signal_number = sigtimedwait(&blocked, NULL, &none);
+      (void)signal_number;
+    }
+  }
+
+  (void)pthread_sigmask(SIG_SETMASK, &before, NULL);
+
+  if (saved != 0) {
+    errno = saved;
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("platform_descriptor_write: write failed");
+  }
+
+  *out_given = given;
+
+  return error;
+#else
+  (void)descriptor;
+  (void)bytes;
+  (void)length;
+  (void)out_given;
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_platform_descriptor_write");
 #endif
 }

@@ -6821,6 +6821,18 @@ Summary: TRUE if string contains substring. An empty substring always matches.
 extern boolean nexus_strings_string_contains(const char *string, const char *substring);
 
 /*
+Summary: TRUE if string contains substring, ignoring the case of ASCII letters. An empty substring always matches.
+*/
+extern boolean nexus_strings_string_contains_ignoring_case(const char *string, const char *substring);
+
+/*
+Summary: orders two strings by their bytes, ignoring the case of ASCII letters, for sorting names.
+Returns: below 0 when left sorts first, 0 when they are equal apart from case, above 0 when right sorts first.
+Errors: NULL arguments assert.
+*/
+extern int32 nexus_strings_string_compare_ignoring_case(const char *left, const char *right);
+
+/*
 Summary: returns a pointer to the first occurrence of substring in string, or NULL if absent.
 Ownership: returned pointer borrows storage from string; do not free.
 */
@@ -9370,6 +9382,46 @@ Errors:
 Thread-safety: the descriptor must stay open for the call; shared errors.
 */
 extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_duplicate(int32 descriptor, int32 *out_descriptor);
+
+/*
+Summary: makes a pipe: bytes written to one descriptor are read from the other. Neither is inherited by processes
+  spawned later.
+Description: for handing one end to another process or library, such as a clipboard transfer.
+Params:
+  out_read   out; owned by the caller on success, -1 on failure
+  out_write  out; likewise
+Errors: NULL outputs assert. Returns an OS errno error if no pipe can be made.
+Thread-safety: shared errors.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_pipe_create(int32 *out_read, int32 *out_write);
+
+/*
+Summary: reads what a native descriptor holds, waiting for at least a byte unless it was opened not to block.
+Params:
+  descriptor  borrowed open descriptor
+  buffer      room for capacity bytes
+  out_taken   out; how many bytes were read, 0 at the end and on failure
+  out_ended   out; TRUE when the writing end closed and nothing is left
+Errors: a negative descriptor, a NULL buffer or output, or a zero capacity assert. Returns an OS errno error if reading
+  fails. Interrupted reads restart.
+Thread-safety: the descriptor must stay open for the call; shared errors.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_read(int32 descriptor, byte *buffer, uint_large capacity, uint_large *out_taken,
+                                                                  boolean *out_ended);
+
+/*
+Summary: writes all of some bytes to a native descriptor, waiting as long as it takes.
+Description: a reader that has gone is an error, not a signal that ends the program.
+Params:
+  descriptor  borrowed open descriptor
+  bytes       the bytes to write
+  length      their number
+  out_given   out; how many bytes were written, which is less than length only on failure
+Errors: a negative descriptor or NULL arguments assert. Returns an OS errno error, EPIPE once the reader is gone, if
+  writing fails.
+Thread-safety: the descriptor must stay open for the call; shared errors.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_write(int32 descriptor, const byte *bytes, uint_large length, uint_large *out_given);
 
 /* ---------------------------------------------------------------------------- */
 /* NETWORK                                                                      */

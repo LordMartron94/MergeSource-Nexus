@@ -114,6 +114,53 @@ static int nexus_test_platform_descriptor_wait(void) {
 
   return 0;
 }
+
+/* Pipes made by Nexus carry what is written, report the end, and a vanished reader is an error and no signal. */
+static int nexus_test_platform_descriptor_pipe(void) {
+  static const byte text[] = "clipboard text";
+  byte              buffer[32];
+  int32             reader;
+  int32             writer;
+  uint_large        count;
+  boolean           ended;
+
+  if (nexus_platform_descriptor_pipe_create(&reader, &writer)->code != GLOBAL_NEXUS_ERROR_SUCCESS || reader < 0 || writer < 0) {
+    return nexus_test_fail(1220);
+  }
+
+  if (nexus_platform_descriptor_write(writer, text, sizeof(text) - 1U, &count)->code != GLOBAL_NEXUS_ERROR_SUCCESS || count != sizeof(text) - 1U) {
+    return nexus_test_fail(1221);
+  }
+
+  if (nexus_platform_descriptor_read(reader, buffer, sizeof(buffer), &count, &ended)->code != GLOBAL_NEXUS_ERROR_SUCCESS ||
+      count != sizeof(text) - 1U || ended || !nexus_memory_bytes_equal(buffer, text, count)) {
+    return nexus_test_fail(1222);
+  }
+
+  (void)nexus_platform_descriptor_close(writer);
+
+  if (nexus_platform_descriptor_read(reader, buffer, sizeof(buffer), &count, &ended)->code != GLOBAL_NEXUS_ERROR_SUCCESS || count != 0U || !ended) {
+    return nexus_test_fail(1223);
+  }
+
+  /* Writing to a pipe nobody reads fails with EPIPE, and the program lives on. */
+  (void)nexus_platform_descriptor_close(reader);
+
+  if (nexus_platform_descriptor_pipe_create(&reader, &writer)->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return nexus_test_fail(1224);
+  }
+
+  (void)nexus_platform_descriptor_close(reader);
+
+  if (nexus_platform_descriptor_write(writer, text, sizeof(text) - 1U, &count)->code == GLOBAL_NEXUS_ERROR_SUCCESS || count != 0U) {
+    return nexus_test_fail(1225);
+  }
+
+  (void)nexus_platform_descriptor_close(writer);
+  nexus_program_errors_pool_reset();
+
+  return 0;
+}
 #endif
 
 static int nexus_test_errors_wrap(void) {
@@ -290,6 +337,25 @@ static int nexus_test_hashes(void) {
   }
   if (nexus_hash_fnv1a32_update(nexus_hash_fnv1a32_update(nexus_hash_fnv1a32_begin(), text, 2U), text + 2U, 3U) != nexus_hash_fnv1a32(text, 5U)) {
     return nexus_test_fail(12);
+  }
+  return 0;
+}
+
+static int nexus_test_strings_ignoring_case(void) {
+  if (!nexus_strings_string_contains_ignoring_case("Graph.Zoom the View", "zoom") || !nexus_strings_string_contains_ignoring_case("abc", "ABC") ||
+      !nexus_strings_string_contains_ignoring_case("abc", "") || !nexus_strings_string_contains_ignoring_case("", "") ||
+      !nexus_strings_string_contains_ignoring_case("xxAbC", "bC")) {
+    return nexus_test_fail(13);
+  }
+  if (nexus_strings_string_contains_ignoring_case("abc", "abcd") || nexus_strings_string_contains_ignoring_case("", "a") ||
+      nexus_strings_string_contains_ignoring_case("ab", "ba") || nexus_strings_string_contains_ignoring_case("a1", "A2")) {
+    return nexus_test_fail(14);
+  }
+  if (nexus_strings_string_compare_ignoring_case("Apple", "apple") != 0 || nexus_strings_string_compare_ignoring_case("", "") != 0 ||
+      nexus_strings_string_compare_ignoring_case("a", "B") >= 0 || nexus_strings_string_compare_ignoring_case("B", "a") <= 0 ||
+      nexus_strings_string_compare_ignoring_case("ab", "abc") >= 0 || nexus_strings_string_compare_ignoring_case("abc", "ab") <= 0 ||
+      nexus_strings_string_compare_ignoring_case("", "a") >= 0) {
+    return nexus_test_fail(15);
   }
   return 0;
 }
@@ -3788,6 +3854,10 @@ int main(void) {
   if (result != 0) {
     return result;
   }
+  result = nexus_test_platform_descriptor_pipe();
+  if (result != 0) {
+    return result;
+  }
 #endif
 
   result = nexus_test_errors_wrap();
@@ -3795,6 +3865,10 @@ int main(void) {
     return result;
   }
   result = nexus_test_hashes();
+  if (result != 0) {
+    return result;
+  }
+  result = nexus_test_strings_ignoring_case();
   if (result != 0) {
     return result;
   }
