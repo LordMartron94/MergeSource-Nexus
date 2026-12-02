@@ -8156,6 +8156,40 @@ extern NEXUS_NODISCARD NexusError *nexus_filesystem_special_directory_get(NexusS
 /* ============================================================================ */
 
 /*
+Summary: the STDIO facility for standard-stream editing failures.
+*/
+#define NEXUS_ERROR_STDIO_FACILITY NEXUS_PROGRAM_ERROR_FACILITY_IDENTIFIER_CREATE('S', 'T', 'I', 'O')
+
+#define NEXUS_STDIO_ERROR_LIST(X, library, facility)                                                                                                 \
+  X(NEXUS_STDIO_ERROR_EDIT_UNAVAILABLE, 0u, 1u, library, facility)                                                                                   \
+  X(NEXUS_STDIO_ERROR_EDIT_IN_USE, 0u, 2u, library, facility)                                                                                        \
+  X(NEXUS_STDIO_ERROR_EDIT_STATE, 0u, 3u, library, facility)
+
+NEXUS_ERROR_FACILITY_DEFINE(NexusStdioError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_STDIO_FACILITY, NEXUS_STDIO_ERROR_LIST)
+
+/*
+Summary: starts byte-at-a-time terminal input without echo or control-key signals.
+Description:
+  POSIX terminals only. Preserves the terminal's original settings and an
+  owned descriptor until edit_end succeeds. Registers best-effort restoration
+  at normal process exit. The caller handles editing and control-key bytes.
+Ownership: caller must pair a successful begin with edit_end on every exit path.
+Errors:
+  Returns EDIT_UNAVAILABLE for non-terminals/unsupported platforms, EDIT_IN_USE
+  for an existing session, EDIT_STATE if exit cleanup cannot be registered,
+  or an errno-derived error on terminal/descriptor operations.
+Thread-safety: process-wide session; serialize all stdin and session operations.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_edit_begin(void);
+/*
+Summary: restores terminal input settings and releases the editing descriptor.
+Description: no-op if inactive; a restoration failure leaves the session active for retry.
+Errors: returns an errno-derived error if restoration or descriptor close fails.
+Thread-safety: same serialization requirement as edit_begin.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_edit_end(void);
+
+/*
 Summary: writes byte_length bytes from bytes to stdout.
 Params: out_bytes_written  out; bytes actually written before any error
 Errors: NEXUS_PROGRAM_ERROR_FROM_ERRNO if the underlying stream reports a write error.
@@ -8176,6 +8210,10 @@ Summary: flushes stdout's buffered writes to the OS.
 */
 extern NEXUS_NODISCARD NexusError *nexus_stdio_stdout_flush(void);
 /*
+Summary: TRUE when stdout is connected to an interactive terminal device.
+*/
+extern boolean nexus_stdio_stdout_is_terminal(void);
+/*
 Summary: writes byte_length bytes from bytes to stderr.
 Params: out_bytes_written  out; bytes actually written before any error
 Errors: NEXUS_PROGRAM_ERROR_FROM_ERRNO if the underlying stream reports a write error.
@@ -8195,6 +8233,22 @@ extern NEXUS_NODISCARD NexusError *nexus_stdio_stderr_write_formatted(const char
 Summary: flushes stderr's buffered writes to the OS.
 */
 extern NEXUS_NODISCARD NexusError *nexus_stdio_stderr_flush(void);
+/*
+Summary: TRUE when stderr is connected to an interactive terminal device.
+*/
+extern boolean nexus_stdio_stderr_is_terminal(void);
+/*
+Summary: reads one byte from stdin, distinguishing every byte value from EOF.
+Params:
+  out_byte         out; unchanged at EOF or on failure
+  out_reached_eof  out; TRUE only when stdin is exhausted, FALSE on failure
+Ownership: output storage is borrowed for this call, never retained.
+Errors:
+  NULL output pointers are programmer errors (asserts).
+  Returns NEXUS_PROGRAM_ERROR_FROM_ERRNO on a stream read failure.
+Thread-safety: callers must serialize access to stdin and Nexus error facilities.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_read_byte(byte *out_byte, boolean *out_reached_eof);
 /*
 Summary: reads one line from stdin into buffer (delimiter stripped, not included) -- truncates silently if the line doesn't fit, same as fgets.
 Params: out_reached_eof  set TRUE only when stdin is actually exhausted, never on a mere short read that isn't EOF
