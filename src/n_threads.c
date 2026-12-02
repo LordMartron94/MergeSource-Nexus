@@ -1,3 +1,7 @@
+#ifdef _WIN32
+#  include <windows.h>
+#endif
+
 #include "../nexus.h"
 
 /* pthread functions return their error code directly rather than setting errno. Every
@@ -34,11 +38,19 @@ struct NexusThreadsWaitGroup {
 };
 
 uint32 nexus_threads_processor_count_get(void) {
+#if NEXUS_PLATFORM_WINDOWS
+  SYSTEM_INFO information;
+
+  GetNativeSystemInfo(&information);
+
+  return information.dwNumberOfProcessors > 0 ? (uint32)information.dwNumberOfProcessors : 1U;
+#else
   long count;
 
   count = sysconf(_SC_NPROCESSORS_ONLN);
 
   return count > 0L ? (uint32)count : 1U;
+#endif
 }
 
 void nexus_threads_sleep(NexusDuration duration) {
