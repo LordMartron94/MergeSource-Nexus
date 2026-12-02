@@ -9,7 +9,7 @@ add_library(nexus SHARED ${nexus_sources})
 add_library(Nexus::Nexus ALIAS nexus)
 target_include_directories(nexus PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nexus
-    PRIVATE MergeSource::Options Threads::Threads ${CMAKE_DL_LIBS}
+    PRIVATE Threads::Threads ${CMAKE_DL_LIBS}
     PUBLIC nexus_c89_extensions External::stb External::xxhash
 )
 if(UNIX)
@@ -48,25 +48,25 @@ if(BUILD_TESTING AND nexus_test_sources)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_filesystem_tests.c"
     )
     add_executable(nexus_tests ${nexus_test_sources})
-    target_link_libraries(nexus_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    target_link_libraries(nexus_tests PRIVATE Nexus::Nexus)
     add_test(NAME nexus_tests COMMAND nexus_tests)
 
     add_executable(nexus_random_range_tests tests/n_random_range_tests.c)
-    target_link_libraries(nexus_random_range_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    target_link_libraries(nexus_random_range_tests PRIVATE Nexus::Nexus)
     add_test(NAME nexus_random_range_tests COMMAND nexus_random_range_tests)
 
     add_executable(nexus_shuffle_tests tests/n_shuffle_tests.c)
-    target_link_libraries(nexus_shuffle_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    target_link_libraries(nexus_shuffle_tests PRIVATE Nexus::Nexus)
     add_test(NAME nexus_shuffle_tests COMMAND nexus_shuffle_tests)
 
     add_executable(nexus_memory_guard_tests tests/n_memory_guard_tests.c)
-    target_link_libraries(nexus_memory_guard_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    target_link_libraries(nexus_memory_guard_tests PRIVATE Nexus::Nexus)
     add_test(NAME nexus_memory_guard_tests COMMAND nexus_memory_guard_tests)
 
     # Filesystem behavior that differs between platforms. The second build runs the matcher Nexus carries for platforms without regex.h
     # (Windows) on every platform, so its behavior is checked wherever the tests run.
     add_executable(nexus_filesystem_tests tests/n_filesystem_tests.c)
-    target_link_libraries(nexus_filesystem_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    target_link_libraries(nexus_filesystem_tests PRIVATE Nexus::Nexus)
     add_test(NAME nexus_filesystem_tests COMMAND nexus_filesystem_tests)
 
     add_executable(nexus_filesystem_builtin_regex_tests tests/n_filesystem_tests.c ${nexus_sources})
@@ -74,7 +74,7 @@ if(BUILD_TESTING AND nexus_test_sources)
     target_compile_definitions(nexus_filesystem_builtin_regex_tests PRIVATE
         NEXUS_FILESYSTEM_BUILTIN_REGEX=1 $<TARGET_PROPERTY:nexus,INTERFACE_COMPILE_DEFINITIONS>)
     target_link_libraries(nexus_filesystem_builtin_regex_tests PRIVATE
-        MergeSource::Options Threads::Threads ${CMAKE_DL_LIBS} nexus_c89_extensions External::stb External::xxhash)
+        Threads::Threads ${CMAKE_DL_LIBS} nexus_c89_extensions External::stb External::xxhash)
     if(UNIX)
         target_link_libraries(nexus_filesystem_builtin_regex_tests PRIVATE m)
     endif()
@@ -84,12 +84,12 @@ if(BUILD_TESTING AND nexus_test_sources)
     add_test(NAME nexus_filesystem_builtin_regex_tests COMMAND nexus_filesystem_builtin_regex_tests)
 
     add_executable(nexus_network_tests tests/n_network_tests.c)
-    target_link_libraries(nexus_network_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    target_link_libraries(nexus_network_tests PRIVATE Nexus::Nexus)
     add_test(NAME nexus_network_tests COMMAND nexus_network_tests)
     set_tests_properties(nexus_network_tests PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
 
     add_executable(nexus_mapping_tests tests/n_mapping_tests.c)
-    target_link_libraries(nexus_mapping_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    target_link_libraries(nexus_mapping_tests PRIVATE Nexus::Nexus)
     add_test(NAME nexus_mapping_tests COMMAND nexus_mapping_tests)
     set_tests_properties(nexus_mapping_tests PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
 endif()

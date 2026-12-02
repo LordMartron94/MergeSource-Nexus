@@ -68,7 +68,7 @@ caller-supplied size of zero is silently relying on UB.
 1. **External per-callsite bucket table, linear-scan lookup** — Eskil
    Steenberg's Forge `f_mem_debug.c`, both the archived
    (`gmCAD/quelsolaar-archive/Forge/f_mem_debug.c`) and current
-   (`quelsolaar/MergeSource/f_mem_debug.c`) variants: a fixed/growable array
+   (upstream `quelsolaar` project's `f_mem_debug.c`) variants: a fixed/growable array
    of per-`(file,line)` buckets, each holding a dynamic array of live
    `{pointer, size}` pairs, found by scanning every bucket and every entry in
    it.
