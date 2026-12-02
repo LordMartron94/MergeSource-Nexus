@@ -95,10 +95,10 @@ hint. Successful I/O and waits allocate no Nexus memory. Resource setup,
 resolution, and diagnostics retain Nexus's documented allocation and
 synchronization contracts.
 
-From the MergeSource root:
+From the consuming CMake project root:
 
 ```sh
-make configure
+cmake -S . -B build/Debug -DCMAKE_BUILD_TYPE=Debug
 cmake --build build/Debug --parallel 4 --target nexus_tests nexus_network_tests
 ctest --test-dir build/Debug --output-on-failure -R '^nexus(_network)?_tests$'
 ```
