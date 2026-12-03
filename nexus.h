@@ -8348,6 +8348,13 @@ extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_copy(const NexusPath *s
 Summary: creates every missing ancestor directory of file_path (not file_path itself) -- see nexus_filesystem_directory_create_parents.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_ensure_parent_directory(const NexusPath *file_path);
+/*
+Summary: reads a whole file into memory, with a 0 after its last byte.
+Params: out_text  out; release with nexus_memory_deallocate
+        out_length  optional out; the bytes read, without the 0
+Errors: NULL arguments assert; an OS error leaves out_text NULL.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_text_read_allocated(const NexusPath *path, char **out_text, uint_large *out_length);
 
 /*
 Summary: like nexus_filesystem_directory_create, but creates every missing ancestor directory too (mkdir -p).
@@ -8425,6 +8432,15 @@ typedef enum NexusSpecialDirectory {
 } NexusSpecialDirectory;
 
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_special_directory_get(NexusSpecialDirectory directory, NexusPath *out_path);
+
+/*
+Summary: returns the absolute path of this process's executable, independently of cwd.
+Ownership: writes caller-owned storage; clears it on failure.
+Errors: NULL output asserts; returns OS or FILE_SIZE_OUT_OF_RANGE errors.
+  Currently implemented on Linux; other platforms raise unsupported.
+Thread-safety: independent calls are safe; no cached paths or allocations.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_executable_path_get(NexusPath *out_path);
 
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */

@@ -1993,3 +1993,104 @@ NexusError *nexus_filesystem_special_directory_get(NexusSpecialDirectory directo
 }
 
 #endif
+
+NexusError *nexus_filesystem_text_read_allocated(const NexusPath *path, char **out_text, uint_large *out_length) {
+  NexusFileHandle *file;
+  NexusError      *error;
+  char            *text;
+  uint_large       size;
+  uint_large       filled;
+  boolean          ended;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && out_text != NULL, "nexus_filesystem_text_read_allocated: NULL arguments");
+
+  *out_text = NULL;
+
+  if (out_length != NULL) {
+    *out_length = 0U;
+  }
+
+  error = nexus_filesystem_file_open(path, NFM_READ_BINARY, &file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  error = nexus_filesystem_file_size_get(file, &size);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_filesystem_file_close(file);
+
+    return error;
+  }
+
+  text   = (char *)nexus_memory_allocate(size + 1U);
+  filled = 0U;
+  ended  = FALSE;
+
+  while (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && filled < size && !ended) {
+    uint_large taken;
+
+    error = nexus_filesystem_file_read(file, (byte *)text + filled, size - filled, &taken, &ended);
+    filled += error->code == GLOBAL_NEXUS_ERROR_SUCCESS ? taken : 0U;
+  }
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_filesystem_file_close(file);
+    nexus_memory_deallocate(text);
+
+    return error;
+  }
+
+  error = nexus_filesystem_file_close(file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    nexus_memory_deallocate(text);
+
+    return error;
+  }
+
+  text[filled] = '\0';
+  *out_text    = text;
+
+  if (out_length != NULL) {
+    *out_length = filled;
+  }
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+NexusError *nexus_filesystem_executable_path_get(NexusPath *out_path) {
+#if NEXUS_PLATFORM_LINUX
+  ssize_t length;
+#endif
+
+  NEXUS_PROGRAM_PRECONDITION(out_path != NULL, "Executable path output must not be NULL");
+
+  nexus_memory_object_clear(*out_path);
+
+#if NEXUS_PLATFORM_LINUX
+  length = readlink("/proc/self/exe", out_path->buffer, NEXUS_SIZEOF(out_path->buffer));
+
+  if (length < 0) {
+    out_path->buffer[0] = '\0';
+
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot read the executable path");
+  }
+
+  if ((uint_large)length >= NEXUS_SIZEOF(out_path->buffer)) {
+    nexus_memory_object_clear(*out_path);
+
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE, "%s", "Executable path exceeds NexusPath capacity");
+  }
+
+  out_path->path_length    = (uint64)length;
+  out_path->buffer[length] = '\0';
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+#else
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_executable_path_get");
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+#endif
+}
