@@ -679,3 +679,32 @@ NexusError *nexus_random_generator_real32_range_get(NexusRandomGenerator *genera
 NexusError *nexus_random_generator_real64_range_get(NexusRandomGenerator *generator, real64 minimum, real64 maximum, real64 *out_value) {
   return nexus_random_source_real64_range_get(nexus_random_generator_source_get(generator), minimum, maximum, out_value);
 }
+
+void nexus_random_generator_pcg32_checkpoint_get(const NexusRandomGenerator *generator, NexusRandomPcg32Checkpoint *out_checkpoint) {
+  NEXUS_PROGRAM_PRECONDITION(generator != NULL && out_checkpoint != NULL, "PCG32 checkpoint arguments must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(generator->algorithm == NRA_PCG32, "Checkpoint source must be PCG32");
+
+  out_checkpoint->state     = generator->state[0];
+  out_checkpoint->increment = generator->state[1];
+  out_checkpoint->next_byte = generator->word_index >= 8U ? 8U : generator->word_index;
+
+  nexus_memory_bytes_copy(&generator->state[N_RANDOM_BUFFER_WORD_OFFSET], out_checkpoint->pending, 8U);
+}
+
+NexusError *nexus_random_generator_pcg32_checkpoint_set(NexusRandomGenerator *generator, const NexusRandomPcg32Checkpoint *checkpoint) {
+  NEXUS_PROGRAM_PRECONDITION(generator != NULL && checkpoint != NULL, "PCG32 checkpoint arguments must not be NULL");
+
+  if ((checkpoint->increment & 1U) == 0U || checkpoint->next_byte > 8U) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_RANDOM_ERROR_CHECKPOINT, "%s", "Invalid PCG32 checkpoint increment or byte offset");
+  }
+
+  n_random_generator_clear(generator, NRA_PCG32);
+
+  generator->state[0]   = checkpoint->state;
+  generator->state[1]   = checkpoint->increment;
+  generator->word_index = checkpoint->next_byte;
+
+  nexus_memory_bytes_copy(checkpoint->pending, &generator->state[N_RANDOM_BUFFER_WORD_OFFSET], 8U);
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}

@@ -2183,7 +2183,8 @@ typedef enum NexusRandomErrorCategory {
 } NexusRandomErrorCategory;
 #define NEXUS_RANDOM_ERROR_LIST(X, library, facility)                                                                                                \
   X(NEXUS_RANDOM_ERROR_TAPE_EXHAUSTED, NREC_GENERATOR, 1, library, facility)                                                                         \
-  X(NEXUS_RANDOM_ERROR_STREAM_EXHAUSTED, NREC_GENERATOR, 2, library, facility)
+  X(NEXUS_RANDOM_ERROR_STREAM_EXHAUSTED, NREC_GENERATOR, 2, library, facility)                                                                       \
+  X(NEXUS_RANDOM_ERROR_CHECKPOINT, NREC_GENERATOR, 3, library, facility)
 NEXUS_ERROR_FACILITY_DEFINE(NexusRandomError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_RANDOM_FACILITY, NEXUS_RANDOM_ERROR_LIST)
 
 /*
@@ -2441,6 +2442,34 @@ Params: generator  caller-owned state; overwritten completely
 Errors: a NULL generator is a programmer error (asserts).
 */
 extern void nexus_random_generator_initialize_pcg32(NexusRandomGenerator *generator, uint64 seed, uint64 sequence);
+
+/*
+Summary: portable PCG32 state, including the unconsumed canonical byte buffer.
+Description: numeric fields and individual bytes may be serialized independently;
+  never serialize this structure's padding. Version with NEXUS_RANDOM_SEQUENCE_VERSION.
+*/
+typedef struct NexusRandomPcg32Checkpoint {
+  uint64 state;
+  uint64 increment;
+
+  byte   pending[8];
+  uint32 next_byte;
+} NexusRandomPcg32Checkpoint;
+
+/*
+Summary: exports a PCG32 generator's exact next-byte state without advancing it.
+Errors: NULL arguments or a non-PCG32 generator assert.
+Ownership: writes an independent value with no borrowed storage.
+*/
+extern void nexus_random_generator_pcg32_checkpoint_get(const NexusRandomGenerator *generator, NexusRandomPcg32Checkpoint *out_checkpoint);
+
+/*
+Summary: restores PCG32 state transactionally, independent of host byte order.
+Errors: NULL arguments assert; an even increment or invalid byte offset returns
+  NEXUS_RANDOM_ERROR_CHECKPOINT and leaves the generator unchanged.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_random_generator_pcg32_checkpoint_set(NexusRandomGenerator             *generator,
+                                                                               const NexusRandomPcg32Checkpoint *checkpoint);
 
 /*
 Summary: initializes generator as a ChaCha stream with a 256-bit key.

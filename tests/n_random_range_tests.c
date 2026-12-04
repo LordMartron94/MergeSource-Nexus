@@ -154,7 +154,55 @@ static void n_random_range_test_intervals(void) {
   }
 }
 
+static void n_random_range_test_checkpoint(void) {
+  NexusRandomGenerator       generator;
+  NexusRandomGenerator       restored;
+  NexusRandomPcg32Checkpoint checkpoint;
+  NexusRandomPcg32Checkpoint unchanged;
+  byte                       left[73];
+  byte                       right[73];
+  uint32                     offset;
+  NexusError                *error;
+
+  for (offset = 0U; offset <= 8U; offset++) {
+    nexus_random_generator_initialize_pcg32(&generator, UINT64_MAX_VAL, 54U);
+
+    error = nexus_random_generator_fill(&generator, left, offset);
+
+    NEXUS_PROGRAM_ASSERT_ALWAYS(error->code == GLOBAL_NEXUS_ERROR_SUCCESS, "PCG prefix must be available");
+
+    nexus_random_generator_pcg32_checkpoint_get(&generator, &checkpoint);
+
+    error = nexus_random_generator_pcg32_checkpoint_set(&restored, &checkpoint);
+
+    NEXUS_PROGRAM_ASSERT_ALWAYS(error->code == GLOBAL_NEXUS_ERROR_SUCCESS, "Valid PCG checkpoint must restore");
+
+    error = nexus_random_generator_fill(&generator, left, NEXUS_SIZEOF(left));
+
+    NEXUS_PROGRAM_ASSERT_ALWAYS(error->code == GLOBAL_NEXUS_ERROR_SUCCESS, "PCG continuation must succeed");
+
+    error = nexus_random_generator_fill(&restored, right, NEXUS_SIZEOF(right));
+
+    NEXUS_PROGRAM_ASSERT_ALWAYS(error->code == GLOBAL_NEXUS_ERROR_SUCCESS && nexus_memory_bytes_equal(left, right, NEXUS_SIZEOF(left)),
+                                "Checkpoint must preserve every buffered byte");
+
+    nexus_random_generator_pcg32_checkpoint_get(&restored, &unchanged);
+
+    checkpoint.increment = 2U;
+    error                = nexus_random_generator_pcg32_checkpoint_set(&restored, &checkpoint);
+
+    NEXUS_PROGRAM_ASSERT_ALWAYS(error->code == GLOBAL_NEXUS_RANDOM_ERROR_CHECKPOINT, "Even PCG increment must be rejected");
+
+    nexus_random_generator_pcg32_checkpoint_get(&restored, &checkpoint);
+
+    NEXUS_PROGRAM_ASSERT_ALWAYS(checkpoint.state == unchanged.state && checkpoint.increment == unchanged.increment &&
+                                    checkpoint.next_byte == unchanged.next_byte,
+                                "Rejected restore must preserve state");
+  }
+}
+
 int main(void) {
+  n_random_range_test_checkpoint();
   n_random_range_test_endpoints();
   n_random_range_test_rounding();
   n_random_range_test_intervals();
