@@ -113,6 +113,14 @@ uses. True on POSIX systems and on MinGW-w64 (Windows), which implements them ov
 #  define NEXUS_ARCH_RISCV32 20
 #  define NEXUS_ARCH_RISCV64 21
 
+/* --- BYTE ORDER --- */
+/* 1 when the target stores the most significant byte of a number first. */
+#  if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
+#    define NEXUS_ARCH_BIG_ENDIAN 1
+#  else
+#    define NEXUS_ARCH_BIG_ENDIAN 0
+#  endif
+
 #  if defined(__x86_64__) || defined(_M_X64)
 #    define NEXUS_ARCH NEXUS_ARCH_X86_64
 #  elif defined(i386) || defined(__i386__) || defined(__i386) || defined(_M_IX86)
