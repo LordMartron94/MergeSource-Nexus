@@ -4156,6 +4156,78 @@ static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint64_leading_zeros(uint64 value) /
 #endif
 }
 
+/* --- Wide Multiplication and Division --- */
+
+/*
+Summary: the 128-bit product of two words: returns the low word, stores the high.
+Description: one instruction on 64-bit compilers, four 32-bit products elsewhere.
+Complexity: O(1).
+*/
+static NEXUS_MAYBE_UNUSED uint64 nexus_uint128_word_multiply(uint64 left, uint64 right, uint64 *out_high) {
+#if defined(__SIZEOF_INT128__)
+  __extension__ typedef unsigned __int128 NexusNative128;
+  NexusNative128                          product = (NexusNative128)left * right;
+
+  *out_high = (uint64)(product >> 64U);
+
+  return (uint64)product;
+#else
+  uint64 first  = (left & 0xffffffffULL) * (right & 0xffffffffULL);
+  uint64 second = (left & 0xffffffffULL) * (right >> 32U);
+  uint64 third  = (left >> 32U) * (right & 0xffffffffULL);
+  uint64 fourth = (left >> 32U) * (right >> 32U);
+  uint64 middle = (first >> 32U) + (second & 0xffffffffULL) + (third & 0xffffffffULL);
+
+  *out_high = fourth + (second >> 32U) + (third >> 32U) + (middle >> 32U);
+
+  return (first & 0xffffffffULL) | (middle << 32U);
+#endif
+}
+
+/*
+Summary: divide the 128-bit value high:low by divisor, returning the quotient.
+Params: remainder  where the rest goes
+Errors: asserts unless high < divisor, which keeps the quotient within a word.
+Complexity: O(1); a hardware division on x86-64.
+*/
+static NEXUS_MAYBE_UNUSED uint64 nexus_uint128_word_divide(uint64 high, uint64 low, uint64 divisor, uint64 *remainder) {
+  NEXUS_PROGRAM_PRECONDITION(high < divisor, "uint128: the quotient must fit in a word");
+
+#if defined(__GNUC__) && defined(__x86_64__)
+  {
+    uint64 quotient;
+    uint64 rest;
+
+    __asm__("divq %4" : "=a"(quotient), "=d"(rest) : "a"(low), "d"(high), "rm"(divisor) : "cc");
+    *remainder = rest;
+
+    return quotient;
+  }
+#else
+  {
+    /* Long division one bit at a time: the portable form, correct and slow. */
+    uint64 quotient = 0;
+    uint32 bit;
+
+    for (bit = 64U; bit > 0; bit--) {
+      uint64 carry = high >> 63U;
+
+      high = (high << 1U) | ((low >> (bit - 1U)) & 1U);
+      quotient <<= 1U;
+
+      if (carry != 0 || high >= divisor) {
+        high -= divisor;
+        quotient |= 1U;
+      }
+    }
+
+    *remainder = high;
+
+    return quotient;
+  }
+#endif
+}
+
 /* --- Full-Width Bit Reversal --- */
 
 static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_reverse(uint64 value) /* NOLINT */ {

@@ -2119,12 +2119,44 @@ static int nexus_test_keys_real64(void) {
   return nexus_data_keys_real64_get(3.0) == nexus_data_keys_real64_get(6.0 / 2.0) ? 0 : nexus_test_fail(629);
 }
 
+/* Wide multiplication and division undo each other. */
+static int nexus_test_uint128_word(void) {
+  uint64 state = 11U;
+  uint32 index;
+  uint64 high;
+  uint64 remainder;
+
+  if (nexus_uint128_word_multiply(0xffffffffffffffffULL, 0xffffffffffffffffULL, &high) != 1U || high != 0xfffffffffffffffeULL) {
+    return nexus_test_fail(630);
+  }
+
+  for (index = 0; index < 10000U; index++) {
+    uint64 divisor = (nexus_random_splitmix64_next(&state) >> (index % 64U)) | 1U;
+    uint64 factor  = nexus_random_splitmix64_next(&state);
+    uint64 rest    = nexus_random_splitmix64_next(&state) % divisor;
+    uint64 low     = nexus_uint128_word_multiply(factor, divisor, &high);
+
+    low += rest;
+    high += low < rest ? 1U : 0U;
+
+    if (nexus_uint128_word_divide(high, low, divisor, &remainder) != factor || remainder != rest) {
+      return nexus_test_fail(631);
+    }
+  }
+
+  return 0;
+}
+
 static int nexus_test_keys_sort(void) {
   uint64 empty_keys[1];
   uint32 empty_values[1];
   int    result;
 
   nexus_data_keys_radix_sort(empty_keys, empty_values, 0U, empty_keys, empty_values);
+
+  if (nexus_test_uint128_word() != 0) {
+    return 1;
+  }
 
   if (nexus_test_keys_real64() != 0) {
     return 1;

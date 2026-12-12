@@ -30,35 +30,18 @@ uint128 nexus_uint128_xor(uint128 left, uint128 right) {
   return result;
 }
 
-static void p_uint128_mul64_to128(uint64 left, uint64 right, uint64 *out_hi, uint64 *out_lo) {
-  uint64 left_lo  = left & 0xffffffffULL;
-  uint64 left_hi  = left >> 32;
-  uint64 right_lo = right & 0xffffffffULL;
-  uint64 right_hi = right >> 32;
-
-  uint64 product0 = left_lo * right_lo;
-  uint64 product1 = left_lo * right_hi;
-  uint64 product2 = left_hi * right_lo;
-  uint64 product3 = left_hi * right_hi;
-
-  uint64 middle = (product0 >> 32) + (product1 & 0xffffffffULL) + (product2 & 0xffffffffULL);
-
-  *out_lo = (product0 & 0xffffffffULL) | (middle << 32);
-  *out_hi = product3 + (product1 >> 32) + (product2 >> 32) + (middle >> 32);
-}
-
 uint128 nexus_uint128_mul(uint128 left, uint128 right) {
   uint128 result;
   uint64  term_hi;
   uint64  term_lo;
 
-  p_uint128_mul64_to128(left.lo, right.lo, &result.hi, &result.lo);
+  result.lo = nexus_uint128_word_multiply(left.lo, right.lo, &result.hi);
 
-  p_uint128_mul64_to128(left.lo, right.hi, &term_hi, &term_lo);
+  term_lo   = nexus_uint128_word_multiply(left.lo, right.hi, &term_hi);
   result.hi = result.hi + term_lo;
   (void)term_hi;
 
-  p_uint128_mul64_to128(left.hi, right.lo, &term_hi, &term_lo);
+  term_lo   = nexus_uint128_word_multiply(left.hi, right.lo, &term_hi);
   result.hi = result.hi + term_lo;
   (void)term_hi;
 
