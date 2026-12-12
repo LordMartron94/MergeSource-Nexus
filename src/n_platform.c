@@ -260,3 +260,20 @@ NexusError *nexus_platform_descriptor_write(int32 descriptor, const byte *bytes,
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_platform_descriptor_write");
 #endif
 }
+
+boolean nexus_platform_cpu_has(NexusCpuFeature feature) {
+#if (NEXUS_ARCH == NEXUS_ARCH_X86_64 || NEXUS_ARCH == NEXUS_ARCH_X86_32) && defined(__GNUC__)
+  switch (feature) {
+  case NCF_AVX2:
+    return (boolean)(__builtin_cpu_supports("avx2") != 0);
+  case NCF_FMA:
+    return (boolean)(__builtin_cpu_supports("fma") != 0);
+  default:
+    return FALSE;
+  }
+#else
+  (void)feature;
+
+  return FALSE;
+#endif
+}

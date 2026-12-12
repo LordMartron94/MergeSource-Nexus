@@ -9678,6 +9678,24 @@ Thread-safety: the descriptor must stay open for the call; shared errors.
 */
 extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_write(int32 descriptor, const byte *bytes, uint_large length, uint_large *out_given);
 
+/*
+Summary: processor features a library may choose a faster path for.
+*/
+typedef enum NexusCpuFeature {
+  NCF_AVX2,
+  NCF_FMA
+} NexusCpuFeature;
+
+/*
+Summary: TRUE when this processor and operating system can run the feature's instructions.
+Description: always FALSE on architectures without the feature, so callers need no
+  architecture test of their own before asking.
+Errors: none.
+Thread-safety: safe from any thread.
+Complexity: constant; the processor is examined once, before main.
+*/
+extern NEXUS_NODISCARD boolean nexus_platform_cpu_has(NexusCpuFeature feature);
+
 /* ---------------------------------------------------------------------------- */
 /* NETWORK                                                                      */
 /* ---------------------------------------------------------------------------- */
