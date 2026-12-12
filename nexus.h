@@ -1718,8 +1718,10 @@ Errors:
   NEXUS_PROGRAM_PRECONDITION: size must be greater than 0.
   NEXUS_PROGRAM_POSTCONDITION_ALWAYS: aborts (every build, not compiled away) if the
     underlying allocator returns NULL -- this function itself never returns NULL.
-Thread-safety: not thread-safe -- the live-allocation list and its bookkeeping are plain
-  static storage with no locking.
+Thread-safety: debug bookkeeping is serialized when NEXUS_THREAD_SAFE is TRUE
+  (the default); otherwise callers must serialize memory operations. Release
+  allocation delegates to the platform allocator. Configure tracing callbacks
+  only while memory operations are quiescent; callbacks may run concurrently.
 */
 extern void *_nexus_memory_allocate(uint_large size, const char *file, uint32 line);
 
@@ -1746,8 +1748,11 @@ Errors:
     guard bytes were overrun or underrun.
   NEXUS_PROGRAM_POSTCONDITION_ALWAYS: aborts (every build, not compiled away) if the
     underlying allocator returns NULL -- this function itself never returns NULL.
-Thread-safety: not thread-safe -- the live-allocation list, quarantine ring, and stats are
-  plain static storage with no locking.
+Thread-safety: debug bookkeeping is serialized when NEXUS_THREAD_SAFE is TRUE
+  (the default); otherwise callers must serialize memory operations. Access to
+  the same allocation still requires caller synchronization. Configure tracing
+  callbacks only while memory operations are quiescent; callbacks may run
+  concurrently after the bookkeeping lock is released.
 */
 extern void *_nexus_memory_reallocate(void *ptr, uint_large new_size, const char *file, uint32 line);
 
@@ -1766,8 +1771,11 @@ Errors:
   NEXUS_PROGRAM_PANIC: ptr was already freed (double-free).
   NEXUS_PROGRAM_ASSERT_ALWAYS: the allocation's header, or a neighbor's, is corrupted, or its
     guard bytes were overrun or underrun.
-Thread-safety: not thread-safe -- the live-allocation list, quarantine ring, and stats are
-  plain static storage with no locking.
+Thread-safety: debug bookkeeping is serialized when NEXUS_THREAD_SAFE is TRUE
+  (the default); otherwise callers must serialize memory operations. Access to
+  the same allocation still requires caller synchronization. Configure tracing
+  callbacks only while memory operations are quiescent; callbacks may run
+  concurrently after the bookkeeping lock is released.
 */
 extern void _nexus_memory_deallocate(void *ptr, const char *file, uint32 line);
 
@@ -1874,7 +1882,9 @@ Errors:
     already freed.
   NEXUS_PROGRAM_ASSERT_ALWAYS: the allocation's header is corrupted, or its guard bytes were
     overrun or underrun.
-Thread-safety: not thread-safe -- the live-allocation list is plain static storage with no locking.
+Thread-safety: bookkeeping is serialized when NEXUS_THREAD_SAFE is TRUE
+  (the default); otherwise callers must serialize memory operations. Callers
+  still synchronize allocation lifetimes and access to shared output buffers.
 */
 extern void _nexus_memory_mark_persistent(void *ptr, const char *file, uint32 line);
 
@@ -1894,7 +1904,9 @@ Errors:
     already freed.
   NEXUS_PROGRAM_ASSERT_ALWAYS: the allocation's header is corrupted, or its guard bytes were
     overrun or underrun.
-Thread-safety: not thread-safe -- the live-allocation list is plain static storage with no locking.
+Thread-safety: bookkeeping is serialized when NEXUS_THREAD_SAFE is TRUE
+  (the default); otherwise callers must serialize memory operations. Callers
+  still synchronize allocation lifetimes and access to shared output buffers.
 */
 extern void _nexus_memory_comment_set(void *ptr, const char *comment, const char *file, uint32 line);
 
@@ -2096,7 +2108,9 @@ Returns: how many bytes the full, untruncated report would need -- compare again
   buffer_size to detect truncation, the same contract as stbsp_vsnprintf's return value.
 Errors:
   NEXUS_PROGRAM_PRECONDITION: buffer must not be NULL.
-Thread-safety: not thread-safe -- the live-allocation list is plain static storage with no locking.
+Thread-safety: bookkeeping is serialized when NEXUS_THREAD_SAFE is TRUE
+  (the default); otherwise callers must serialize memory operations. Callers
+  still synchronize allocation lifetimes and access to shared output buffers.
 */
 extern NEXUS_NODISCARD uint_large nexus_memory_leak_report(char *buffer, uint_large buffer_size);
 
@@ -2120,8 +2134,9 @@ Returns: how many bytes the full, untruncated report would need -- compare again
   buffer_size to detect truncation, the same contract as stbsp_vsnprintf's return value.
 Errors:
   NEXUS_PROGRAM_PRECONDITION: buffer must not be NULL.
-Thread-safety: not thread-safe -- the stats counters and hotspot table are plain static
-  storage with no locking.
+Thread-safety: reporting holds the bookkeeping lock when NEXUS_THREAD_SAFE is
+  TRUE (the default); otherwise callers must serialize memory operations.
+  Callers still synchronize access to shared output buffers.
 */
 extern NEXUS_NODISCARD uint_large nexus_memory_summary_report(char *buffer, uint_large buffer_size, uint_large hotspot_min_allocations);
 
