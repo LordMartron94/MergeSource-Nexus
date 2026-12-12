@@ -7346,7 +7346,8 @@ Description: accepts the numeric syntax of the underlying libc conversion.
       return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, NULL);                                                           \
     }                                                                                                                                                \
                                                                                                                                                      \
-    if (errno == ERANGE || !(value >= -(maximum) && value <= (maximum))) {                                                                           \
+    /* A denormal result raises ERANGE as well, and is a value: only one lost to zero or past the maximum is out of range. */                        \
+    if ((errno == ERANGE && !((value > 0 && value < 1) || (value < 0 && value > -1))) || !(value >= -(maximum) && value <= (maximum))) {             \
       return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_NUMBER_OUT_OF_RANGE, NULL);                                                      \
     }                                                                                                                                                \
                                                                                                                                                      \

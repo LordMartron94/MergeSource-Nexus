@@ -65,6 +65,10 @@ if(BUILD_TESTING AND nexus_test_sources)
     target_link_libraries(nexus_filesystem_durability_tests PRIVATE MergeSource::Options Nexus::Nexus)
     add_test(NAME nexus_filesystem_durability_tests COMMAND nexus_filesystem_durability_tests)
 
+    add_executable(nexus_strings_number_tests tests/n_strings_number_tests.c)
+    target_link_libraries(nexus_strings_number_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    add_test(NAME nexus_strings_number_tests COMMAND nexus_strings_number_tests)
+
     add_executable(nexus_memory_guard_tests tests/n_memory_guard_tests.c)
     target_link_libraries(nexus_memory_guard_tests PRIVATE MergeSource::Options Nexus::Nexus)
     add_test(NAME nexus_memory_guard_tests COMMAND nexus_memory_guard_tests)
