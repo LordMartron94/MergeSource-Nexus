@@ -4430,6 +4430,25 @@ Complexity: O(n) time (at most 8 passes) and O(n) caller-provided scratch.
 extern void nexus_data_keys_radix_sort(uint64 *keys, uint32 *values, uint_large count, uint64 *scratch_keys, uint32 *scratch_values);
 
 /*
+Summary: the key under which nexus_data_keys_radix_sort puts a real64 in numeric order.
+Description:
+  Ascending keys run from -infinity through the negatives, -0, +0 and the
+  positives to +infinity. A NaN sorts to the end its sign bit names. Complement
+  the key to sort descending.
+Thread-safety: safe.
+*/
+static NEXUS_MAYBE_UNUSED uint64 nexus_data_keys_real64_get(real64 value) {
+  union {
+    real64 value;
+    uint64 bits;
+  } view;
+
+  view.value = value;
+
+  return (view.bits >> 63U) != 0 ? ~view.bits : view.bits | ((uint64)1U << 63U);
+}
+
+/*
 Summary: a borrowed fixed-width set of bit_count bits over caller-owned 32-bit words.
 Description:
   Like NexusDataArray, a bitset never allocates, grows, owns, or destroys its storage; the

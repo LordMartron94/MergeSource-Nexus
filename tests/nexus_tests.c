@@ -2105,12 +2105,30 @@ static int nexus_test_keys_sort_case(uint64 modulus, uint64 multiplier, uint32 c
   return 0;
 }
 
+/* The keys of ascending reals ascend, and equal reals but for the sign of zero share one. */
+static int nexus_test_keys_real64(void) {
+  static const real64 ascending[] = {-1.7976931348623157e308, -2.5, -1.0, -4.9e-324, -0.0, 0.0, 4.9e-324, 1.0, 2.5, 1.7976931348623157e308};
+  uint32              index;
+
+  for (index = 1; index < (uint32)(sizeof(ascending) / sizeof(ascending[0])); index++) {
+    if (nexus_data_keys_real64_get(ascending[index - 1U]) >= nexus_data_keys_real64_get(ascending[index])) {
+      return nexus_test_fail(628);
+    }
+  }
+
+  return nexus_data_keys_real64_get(3.0) == nexus_data_keys_real64_get(6.0 / 2.0) ? 0 : nexus_test_fail(629);
+}
+
 static int nexus_test_keys_sort(void) {
   uint64 empty_keys[1];
   uint32 empty_values[1];
   int    result;
 
   nexus_data_keys_radix_sort(empty_keys, empty_values, 0U, empty_keys, empty_values);
+
+  if (nexus_test_keys_real64() != 0) {
+    return 1;
+  }
 
   result = nexus_test_keys_sort_case(0x7FFFFFFFFFFFFFULL, 1ULL, 620); /* wide keys: all eight bytes vary */
   if (result == 0) {
