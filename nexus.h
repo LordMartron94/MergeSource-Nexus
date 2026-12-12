@@ -8432,6 +8432,54 @@ Summary: flushes file_handle's buffered writes to the OS. NULL is a no-op, not a
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_flush(NexusFileHandle *file_handle);
 /*
+Summary: makes everything written to file_handle durable on the storage device.
+Description:
+  Flushes buffered writes, then waits until the operating system reports the
+  file's contents and size on stable storage. This is the barrier a journal
+  needs before it may rely on what it wrote.
+Errors:
+  NULL file_handle asserts. Returns an OS error when flushing or syncing fails;
+  what reached the device is then unknown.
+Thread-safety: caller synchronizes access to the handle.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_sync(NexusFileHandle *file_handle);
+
+/*
+Summary: writes all of length bytes at offset, independently of the stream position.
+Description:
+  Writes through the descriptor, past the stream buffer: flush before mixing
+  with nexus_filesystem_file_write on one handle. Writing beyond the end
+  extends the file.
+Errors:
+  NULL file_handle, or NULL bytes with a non-zero length, asserts. Returns
+  NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE when offset + length is not a
+  file offset, or an OS error, after which part of the range may be written.
+Thread-safety: concurrent calls on disjoint ranges are safe.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_write_at(NexusFileHandle *file_handle, const byte *bytes, uint_large length,
+                                                                  uint_large offset);
+
+/*
+Summary: takes an advisory lock on the whole file without waiting.
+Description:
+  A shared lock admits other shared locks; an exclusive lock admits none. The
+  lock belongs to this open file and ends when it is closed. Only processes
+  that also lock are held off.
+Params: out_acquired  out; FALSE when another holder prevents the lock
+Errors:
+  NULL arguments assert. Returns an OS error for any failure other than the
+  lock being held.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_lock(NexusFileHandle *file_handle, boolean exclusive, boolean *out_acquired);
+
+/*
+Summary: makes a directory's entries durable, such as a file just created or renamed in it.
+Errors:
+  NULL directory_path asserts. Returns an OS error if the directory cannot be
+  opened or synced.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_directory_sync(const NexusPath *directory_path);
+/*
 Summary: copies source_path's contents onto destination_path, creating destination_path's parent directories if needed. Overwrites destination_path if it already exists.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_copy(const NexusPath *source_path, const NexusPath *destination_path);
