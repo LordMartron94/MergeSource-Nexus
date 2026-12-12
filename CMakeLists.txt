@@ -48,6 +48,7 @@ if(BUILD_TESTING AND nexus_test_sources)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_memory_span_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_filesystem_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_filesystem_durability_tests.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_strings_number_tests.c"
     )
     add_executable(nexus_tests ${nexus_test_sources})
     target_link_libraries(nexus_tests PRIVATE MergeSource::Options Nexus::Nexus)
