@@ -1868,6 +1868,53 @@ Complexity: O(size) worst-case time, O(1) space.
 extern boolean _nexus_memory_bytes_equal(const void *left_ptr, const void *right_ptr, uint_large size, const char *file, uint32 line);
 
 /*
+Summary: tells whether two byte ranges share at least one byte.
+Params:
+  first   borrowed; compared as an address and never read
+  second  borrowed; compared as an address and never read
+Returns: false when either length is zero.
+Thread-safety: safe from any thread; touches no memory.
+Complexity: O(1).
+*/
+static NEXUS_MAYBE_UNUSED boolean nexus_memory_ranges_overlap(const void *first, size_t first_bytes, const void *second, size_t second_bytes) {
+  size_t first_address;
+  size_t second_address;
+
+  if (first_bytes == 0 || second_bytes == 0) {
+    return FALSE;
+  }
+
+  first_address  = (size_t)first;
+  second_address = (size_t)second;
+
+  return first_address <= second_address ? second_address - first_address < first_bytes : first_address - second_address < second_bytes;
+}
+
+/*
+Summary: accepts an array of count elements whose byte span is representable.
+Params:
+  elements   borrowed; compared as an address and never read
+  out_bytes  out; count times element_size
+Returns: true when count is zero or elements is non-NULL, and neither the size
+  nor the end address wraps. False leaves *out_bytes unspecified.
+Errors: NULL out_bytes or zero element_size is a programmer error (asserts).
+Thread-safety: safe from any thread; touches no memory.
+Complexity: O(1).
+*/
+static NEXUS_MAYBE_UNUSED boolean nexus_memory_span_validate(const void *elements, size_t count, size_t element_size, size_t *out_bytes) {
+  NEXUS_PROGRAM_PRECONDITION(out_bytes != NULL, "%s", "span size output is required");
+  NEXUS_PROGRAM_PRECONDITION(element_size != 0, "%s", "element size must be positive");
+
+  if ((elements == NULL && count != 0) || count > (size_t)-1 / element_size) {
+    return FALSE;
+  }
+
+  *out_bytes = count * element_size;
+
+  return *out_bytes <= (size_t)-1 - (size_t)elements;
+}
+
+/*
 Summary: excludes ptr from nexus_memory_leak_report without unlinking it from the live list.
 Description: for state deliberately kept for the program's entire lifetime (the error pool,
   program_context) that must never be reported as a leak. The block still counts toward

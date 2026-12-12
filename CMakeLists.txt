@@ -45,6 +45,7 @@ if(BUILD_TESTING AND nexus_test_sources)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_network_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_mapping_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_memory_guard_tests.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_memory_span_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_filesystem_tests.c"
     )
     add_executable(nexus_tests ${nexus_test_sources})
@@ -62,6 +63,10 @@ if(BUILD_TESTING AND nexus_test_sources)
     add_executable(nexus_memory_guard_tests tests/n_memory_guard_tests.c)
     target_link_libraries(nexus_memory_guard_tests PRIVATE MergeSource::Options Nexus::Nexus)
     add_test(NAME nexus_memory_guard_tests COMMAND nexus_memory_guard_tests)
+
+    add_executable(nexus_memory_span_tests tests/n_memory_span_tests.c)
+    target_link_libraries(nexus_memory_span_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    add_test(NAME nexus_memory_span_tests COMMAND nexus_memory_span_tests)
 
     # Filesystem behavior that differs between platforms. The second build runs the matcher Nexus carries for platforms without regex.h
     # (Windows) on every platform, so its behavior is checked wherever the tests run.
