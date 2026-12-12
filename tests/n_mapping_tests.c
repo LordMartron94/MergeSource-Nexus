@@ -59,6 +59,24 @@ int main(void) {
   N_MAPPING_TEST_OK(nexus_memory_unmap(mapping, mapped_size));
   mapping = NULL;
 
+  /* A terabyte on a 64-bit host, far more than the machine holds: only the pages written take memory. */
+  N_MAPPING_TEST_OK(
+      nexus_memory_map(NULL, (uint_large)1U << (NEXUS_SIZEOF(void *) * 5U), NMP_READ_WRITE, NMS_PRIVATE_UNRESERVED, &mapping, &mapped_size));
+  ((byte *)mapping)[0]                = 3U;
+  ((byte *)mapping)[mapped_size - 1U] = 5U;
+  N_MAPPING_TEST_CHECK(((byte *)mapping)[0] == 3U && ((byte *)mapping)[mapped_size - 1U] == 5U);
+  N_MAPPING_TEST_OK(nexus_memory_unmap(mapping, mapped_size));
+  mapping = NULL;
+
+  /* Advice about page size leaves what the mapping holds alone. */
+  N_MAPPING_TEST_OK(nexus_memory_map(NULL, (uint_large)1U << 23U, NMP_READ_WRITE, NMS_PRIVATE, &mapping, &mapped_size));
+  ((byte *)mapping)[0] = 7U;
+  nexus_memory_large_pages_advise(mapping, mapped_size);
+  ((byte *)mapping)[mapped_size - 1U] = 9U;
+  N_MAPPING_TEST_CHECK(((byte *)mapping)[0] == 7U && ((byte *)mapping)[mapped_size - 1U] == 9U);
+  N_MAPPING_TEST_OK(nexus_memory_unmap(mapping, mapped_size));
+  mapping = NULL;
+
   descriptor = mkstemp(temporary_path);
   N_MAPPING_TEST_CHECK(descriptor >= 0);
   temporary_created = TRUE;

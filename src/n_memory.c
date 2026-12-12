@@ -832,10 +832,23 @@ static int _n_memory_sharing_to_native(NexusMemorySharing sharing) {
   case NMS_SHARED:
     return MAP_SHARED;
 
+  case NMS_PRIVATE_UNRESERVED:
+    return MAP_PRIVATE | MAP_NORESERVE;
+
   case NMS_PRIVATE:
   default:
     return MAP_PRIVATE;
   }
+}
+
+void nexus_memory_large_pages_advise(void *pointer, uint_large size) {
+  NEXUS_PROGRAM_PRECONDITION(pointer != NULL, "memory_large_pages_advise: pointer must not be NULL");
+
+#  ifdef MADV_HUGEPAGE
+  (void)madvise(pointer, (size_t)size, MADV_HUGEPAGE);
+#  else
+  (void)size;
+#  endif
 }
 
 uint_large nexus_memory_page_size_get(void) {
@@ -984,6 +997,11 @@ NexusError *nexus_memory_protect(void *pointer, uint_large size, NexusMemoryProt
 }
 
 #else
+
+void nexus_memory_large_pages_advise(void *pointer, uint_large size) {
+  (void)pointer;
+  (void)size;
+}
 
 uint_large nexus_memory_page_size_get(void) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_memory_page_size_get");

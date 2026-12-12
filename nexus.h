@@ -2026,12 +2026,24 @@ Summary: whether a mapping's pages are private to this mapping (NMS_PRIVATE, cop
   shared with every other mapping of the same file_handle, in this process or another
   (NMS_SHARED -- required for a mapping meant to be handed to, or exchanged with, something else
   that maps the same underlying file, such as a Wayland compositor mapping a client's shared
-  buffer).
+  buffer). NMS_PRIVATE_UNRESERVED is private with no memory or swap set aside up front: a
+  mapping far larger than memory succeeds and only written pages take memory, but running out
+  then stops the program instead of failing the call.
 */
 typedef enum NexusMemorySharing {
   NMS_PRIVATE,
-  NMS_SHARED
+  NMS_SHARED,
+  NMS_PRIVATE_UNRESERVED
 } NexusMemorySharing;
+
+/*
+Summary: asks for large pages behind a mapping, which makes reaching far apart places in it cheaper.
+Params: pointer  the start of a mapping from nexus_memory_map; size  its usable length
+Description:
+  Advice only: where the system has no large pages to give, the mapping is
+  unchanged. Nothing is reported, as no caller can act on a refusal.
+*/
+extern void nexus_memory_large_pages_advise(void *pointer, uint_large size);
 
 /*
 Summary: the OS page size used to align mapping and protection addresses.
