@@ -9708,6 +9708,43 @@ Complexity: constant; the processor is examined once, before main.
 */
 extern NEXUS_NODISCARD boolean nexus_platform_cpu_has(NexusCpuFeature feature);
 
+/*
+Summary: how a thread treats subnormal numbers, those below the smallest normal one.
+  NDP_PRESERVE  as the thread is already set; changes nothing
+  NDP_GRADUAL   IEEE 754 gradual underflow
+  NDP_FLUSH     subnormal results become zero and subnormal operands are read as zero
+*/
+typedef enum NexusDenormalPolicy {
+  NDP_PRESERVE,
+  NDP_GRADUAL,
+  NDP_FLUSH
+} NexusDenormalPolicy;
+
+/*
+Summary: apply a denormal policy to the calling thread until the matching pop.
+Description: no library changes this setting on its own; flushing is the
+  caller's choice. On x86 arithmetic on subnormals is many times slower than on
+  other values, which shows in loops whose values decay toward zero (recursive
+  filters, some iterative solvers). Flushing removes that cost and changes
+  results: two different normal numbers can then subtract to zero, and a
+  subnormal intermediate is lost even when the final result would be normal.
+  Pairs may nest. Does nothing where the processor has no such control.
+  Thread pool jobs and loops run under the setting of the thread that
+  submitted them.
+Returns: the previous floating-point control word, for the matching pop.
+Errors: none.
+Thread-safety: per thread. A thread created inside the pair starts with its
+  creator's setting.
+*/
+extern NEXUS_NODISCARD uint32 nexus_platform_denormal_policy_push(NexusDenormalPolicy policy);
+
+/*
+Summary: sets the calling thread's denormal setting to the one in a control word
+  that nexus_platform_denormal_policy_push returned; rounding mode and exception
+  flags stay as they are.
+*/
+extern void nexus_platform_denormal_policy_pop(uint32 previous_control);
+
 /* ---------------------------------------------------------------------------- */
 /* NETWORK                                                                      */
 /* ---------------------------------------------------------------------------- */

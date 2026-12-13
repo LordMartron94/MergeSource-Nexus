@@ -8,6 +8,14 @@ platform-specific support is unavailable.
 #include <errno.h>
 #include <stdlib.h>
 
+/* MXCSR bit 15 flushes denormal results to zero, bit 6 reads denormal operands as zero. */
+#define N_PLATFORM_DENORMAL_FLUSH_BITS 0x8040U
+#if (NEXUS_ARCH == NEXUS_ARCH_X86_64 || NEXUS_ARCH == NEXUS_ARCH_X86_32) && defined(__GNUC__) && defined(__SSE2__)
+#  define N_PLATFORM_HAS_MXCSR 1
+#else
+#  define N_PLATFORM_HAS_MXCSR 0
+#endif
+
 #if NEXUS_PLATFORM_POSIX
 #  include <fcntl.h>
 #  include <pthread.h>
@@ -275,5 +283,37 @@ boolean nexus_platform_cpu_has(NexusCpuFeature feature) {
   (void)feature;
 
   return FALSE;
+#endif
+}
+
+/* The builtins rather than xmmintrin.h, which names the allocators Nexus poisons. */
+uint32 nexus_platform_denormal_policy_push(NexusDenormalPolicy policy) {
+#if N_PLATFORM_HAS_MXCSR
+  uint32 previous_control = (uint32)__builtin_ia32_stmxcsr();
+
+  if (policy == NDP_FLUSH) {
+    __builtin_ia32_ldmxcsr(previous_control | N_PLATFORM_DENORMAL_FLUSH_BITS);
+  } else if (policy == NDP_GRADUAL) {
+    __builtin_ia32_ldmxcsr(previous_control & ~N_PLATFORM_DENORMAL_FLUSH_BITS);
+  }
+
+  return previous_control;
+#else
+  (void)policy;
+
+  return 0U;
+#endif
+}
+
+void nexus_platform_denormal_policy_pop(uint32 previous_control) {
+#if N_PLATFORM_HAS_MXCSR
+  uint32 control = (uint32)__builtin_ia32_stmxcsr();
+  uint32 wanted  = (control & ~N_PLATFORM_DENORMAL_FLUSH_BITS) | (previous_control & N_PLATFORM_DENORMAL_FLUSH_BITS);
+
+  if (wanted != control) {
+    __builtin_ia32_ldmxcsr(wanted);
+  }
+#else
+  (void)previous_control;
 #endif
 }

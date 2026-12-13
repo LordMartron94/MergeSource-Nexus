@@ -49,6 +49,7 @@ if(BUILD_TESTING AND nexus_test_sources)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_filesystem_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_filesystem_durability_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_strings_number_tests.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_platform_tests.c"
     )
     add_executable(nexus_tests ${nexus_test_sources})
     target_link_libraries(nexus_tests PRIVATE MergeSource::Options Nexus::Nexus)
@@ -69,6 +70,10 @@ if(BUILD_TESTING AND nexus_test_sources)
     add_executable(nexus_strings_number_tests tests/n_strings_number_tests.c)
     target_link_libraries(nexus_strings_number_tests PRIVATE MergeSource::Options Nexus::Nexus)
     add_test(NAME nexus_strings_number_tests COMMAND nexus_strings_number_tests)
+
+    add_executable(nexus_platform_tests tests/n_platform_tests.c)
+    target_link_libraries(nexus_platform_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    add_test(NAME nexus_platform_tests COMMAND nexus_platform_tests)
 
     add_executable(nexus_memory_guard_tests tests/n_memory_guard_tests.c)
     target_link_libraries(nexus_memory_guard_tests PRIVATE MergeSource::Options Nexus::Nexus)

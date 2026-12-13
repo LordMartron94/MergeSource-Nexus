@@ -20,6 +20,7 @@ typedef struct NThreadsPoolEntry {
   void                   *user_data;
   NexusThreadsPoolGroup  *group;
   NThreadsPoolRange      *range;
+  uint32                  control; /* the submitter's floating-point control word */
 } NThreadsPoolEntry;
 
 struct NexusThreadsPool {
@@ -100,6 +101,21 @@ static void n_threads_pool_chunks_run(NThreadsPoolRange *range, uint32 participa
   }
 }
 
+/* A job or a loop runs under the denormal setting of the thread that asked for it. */
+static void n_threads_pool_entry_run(const NThreadsPoolEntry *entry, uint32 participant) {
+  uint32 previous = nexus_platform_denormal_policy_push(NDP_PRESERVE);
+
+  nexus_platform_denormal_policy_pop(entry->control);
+
+  if (entry->range != NULL) {
+    n_threads_pool_chunks_run(entry->range, participant);
+  } else {
+    entry->function(entry->user_data);
+  }
+
+  nexus_platform_denormal_policy_pop(previous);
+}
+
 static void n_threads_pool_work(void *user_data) {
   NexusThreadsPool *pool;
   NThreadsPoolEntry entry;
@@ -127,11 +143,7 @@ static void n_threads_pool_work(void *user_data) {
 
     n_threads_pool_check(nexus_threads_mutex_unlock(pool->mutex));
 
-    if (entry.range != NULL) {
-      n_threads_pool_chunks_run(entry.range, participant);
-    } else {
-      entry.function(entry.user_data);
-    }
+    n_threads_pool_entry_run(&entry, participant);
 
     n_threads_pool_check(nexus_threads_mutex_lock(pool->mutex));
 
@@ -275,6 +287,7 @@ void nexus_threads_pool_job_submit(NexusThreadsPool *pool, NexusThreadsPoolGroup
   entry.user_data = user_data;
   entry.group     = group;
   entry.range     = NULL;
+  entry.control   = nexus_platform_denormal_policy_push(NDP_PRESERVE);
 
   n_threads_pool_check(nexus_threads_mutex_lock(pool->mutex));
 
@@ -315,7 +328,7 @@ void nexus_threads_pool_group_wait(NexusThreadsPool *pool, NexusThreadsPoolGroup
 
     entry = n_threads_pool_remove(pool, position);
     n_threads_pool_check(nexus_threads_mutex_unlock(pool->mutex));
-    entry.function(entry.user_data);
+    n_threads_pool_entry_run(&entry, 0U);
     n_threads_pool_check(nexus_threads_mutex_lock(pool->mutex));
     group->pending--;
     n_threads_pool_check(nexus_threads_cond_broadcast(pool->done));
@@ -367,6 +380,7 @@ void nexus_threads_pool_range_run(NexusThreadsPool *pool, uint_large count, uint
   entry.user_data = NULL;
   entry.group     = NULL;
   entry.range     = &range;
+  entry.control   = nexus_platform_denormal_policy_push(NDP_PRESERVE);
   invitations     = chunks - 1U < (uint_large)pool->worker_count ? chunks - 1U : (uint_large)pool->worker_count;
 
   n_threads_pool_check(nexus_threads_mutex_lock(pool->mutex));
