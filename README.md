@@ -13,6 +13,40 @@ primitive types, errors and assertions, memory, containers, strings, files,
 processes, signals, threads, time, entropy, random generation, hashing, identity,
 and Internet networking.
 
+## Building outside MergeSource
+
+Requires CMake 3.20 or newer, Git, and a C compiler. Linux is the validated
+platform; some platform backends remain unsupported elsewhere.
+
+```sh
+git clone --branch public https://github.com/LordMartron94/MergeSource-Nexus.git nexus
+cmake -S nexus -B nexus/build -DCMAKE_BUILD_TYPE=Release
+cmake --build nexus/build --parallel 2
+ctest --test-dir nexus/build --output-on-failure --parallel 2
+```
+
+The first configure downloads stb and xxHash from their upstream repositories
+at fixed commits, into the build directory. No MergeSource checkout is needed.
+For offline builds, provide existing source directories:
+
+```sh
+cmake -S nexus -B nexus/build -DCMAKE_BUILD_TYPE=Release \
+  -DFETCHCONTENT_SOURCE_DIR_NEXUS_STB=/path/to/stb \
+  -DFETCHCONTENT_SOURCE_DIR_NEXUS_XXHASH=/path/to/xxHash
+```
+
+The pins are stb `31c1ad37456438565541f4919958214b6e762fb4` and
+xxHash `c0b5ea995d66691734b1a79ad89e73a0d2fd5a53`, the upstream bases of
+MergeSource's vendored copies. stb is available under MIT or public domain;
+xxHash uses BSD 2-Clause. Their source directories contain the licences.
+
+An embedding CMake project can use `add_subdirectory(path/to/nexus)` and link
+`Nexus::Nexus`. Existing `MergeSource::Options`, `External::stb`,
+`External::xxhash` and `Threads::Threads` targets are reused when provided by
+the parent, so the MergeSource build performs no new downloads. Set
+`BUILD_TESTING=OFF` to omit the tests. This is a source build; installed
+`find_package` packages are not provided.
+
 Diagnostic source locations beneath the current working directory are displayed
 relative to it. Locations outside that directory keep their original paths.
 Error capture and diagnostic observers retain the original source locations;
