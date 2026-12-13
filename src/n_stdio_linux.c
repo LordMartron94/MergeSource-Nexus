@@ -3,6 +3,7 @@
 #ifdef NEXUS_PLATFORM_LINUX
 #  include <errno.h>
 #  include <stdlib.h>
+#  include <sys/ioctl.h>
 #  include <termios.h>
 #  include <unistd.h>
 
@@ -77,5 +78,11 @@ NexusError *nexus_stdio_stdin_edit_end(void) {
   n_stdio_editing = FALSE;
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+uint32 nexus_stdio_stdout_columns_get(void) {
+  struct winsize size;
+
+  return ioctl(STDOUT_FILENO, TIOCGWINSZ, &size) == 0 ? (uint32)size.ws_col : 0U;
 }
 #endif

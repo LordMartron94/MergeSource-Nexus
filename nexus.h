@@ -8805,6 +8805,110 @@ Params: out_bytes_read  the number of bytes stored; less than byte_length only a
 Errors: NEXUS_PROGRAM_ERROR_FROM_ERRNO if the underlying stream reports a read error.
 */
 extern NEXUS_NODISCARD NexusError *nexus_stdio_stdin_read(byte *buffer, uint_large byte_length, uint_large *out_bytes_read);
+/*
+Summary: the width of the terminal behind stdout, in columns.
+Description: 0 when stdout is not a terminal or the platform does not say. Currently answered on Linux only.
+Thread-safety: independent calls are safe.
+*/
+extern NEXUS_NODISCARD uint32 nexus_stdio_stdout_columns_get(void);
+
+/* ============================================================================ */
+/* ---------------------------------------------------------------------------- */
+/* LINE EDITOR                                                                  */
+/* ---------------------------------------------------------------------------- */
+/* ============================================================================ */
+
+/*
+Summary: one line of terminal input being edited, which other threads can print above.
+Description:
+  Cursor movement, deletion, history and a single screen row that scrolls
+  sideways for long lines. Keys: arrows, Home, End, Delete, Backspace, Enter,
+  Ctrl-A/E/B/F (move), Ctrl-P/N (history), Ctrl-K/U/W (delete), Ctrl-L (clear
+  the screen), Ctrl-C (interrupt), Ctrl-D (end, on an empty line).
+  Every character counts as one column.
+*/
+typedef struct NexusLineEditor NexusLineEditor;
+
+typedef enum NexusLineEditorEvent {
+  NLEE_NONE,     /* the line is still being edited */
+  NLEE_LINE,     /* a line was entered */
+  NLEE_END,      /* the input ended */
+  NLEE_INTERRUPT /* Ctrl-C, or a captured interrupt or termination signal */
+} NexusLineEditorEvent;
+
+/*
+Summary: where the editor's screen output goes.
+Params: bytes  borrowed for the call; text and terminal control sequences
+*/
+typedef NexusError *NexusLineEditorWriteFn(const byte *bytes, uint_large length, void *user_data);
+
+typedef struct NexusLineEditorConfiguration {
+  const char             *prompt;           /* copied; may hold terminal colour sequences */
+  NexusLineEditorWriteFn *write;            /* NULL writes to stdout */
+  void                   *write_user_data;  /* borrowed until the editor is destroyed */
+  uint32                  columns;          /* 0 asks the terminal before each redraw */
+  uint32                  history_capacity; /* entered lines kept; 0 keeps none */
+} NexusLineEditorConfiguration;
+
+/*
+Summary: a "> " prompt on stdout, the terminal's own width and 200 lines of history.
+*/
+extern NEXUS_NODISCARD NexusLineEditorConfiguration nexus_line_editor_configuration_default(void);
+
+/*
+Summary: creates an editor; the terminal is not touched until a line is read.
+Params:
+  configuration  borrowed for the call
+  out_editor     out; owned by the caller, NULL on failure
+Errors: NULL arguments assert. Returns a threads error when no lock can be made.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_line_editor_create(const NexusLineEditorConfiguration *configuration, NexusLineEditor **out_editor);
+
+/*
+Summary: releases an editor nobody is using; NULL is accepted.
+*/
+extern void nexus_line_editor_destroy(NexusLineEditor *editor);
+
+/*
+Summary: shows the prompt for a new, empty line.
+Errors: returns the writer's error.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_line_editor_line_begin(NexusLineEditor *editor);
+
+/*
+Summary: applies one input byte to the line and redraws it.
+Description: for input that does not come from stdin; nexus_line_editor_read does this itself.
+Params: out_event  out; what the byte completed
+Errors: returns the writer's error.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_line_editor_byte_feed(NexusLineEditor *editor, byte value, NexusLineEditorEvent *out_event);
+
+/*
+Summary: the line as it stands, NUL-terminated.
+Params: out_length  optional; its length in bytes
+Ownership: borrowed until the next call that changes the line.
+*/
+extern NEXUS_NODISCARD const char *nexus_line_editor_line_get(const NexusLineEditor *editor, uint_large *out_length);
+
+/*
+Summary: shows the prompt and reads from the terminal on stdin until the line is done.
+Description:
+  Puts the terminal into editing mode for the call. Input that arrived after
+  the line, as when several lines are pasted, is kept for the next call.
+Errors:
+  Returns EDIT_UNAVAILABLE when stdin is not a terminal, and terminal, read or
+  writer errors. Currently implemented on Linux; other platforms raise.
+Thread-safety: one reader at a time; nexus_line_editor_print may run meanwhile.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_line_editor_read(NexusLineEditor *editor, NexusLineEditorEvent *out_event);
+
+/*
+Summary: writes text above the line being edited, which is then redrawn intact.
+Description: a newline is added when text does not end with one.
+Errors: returns the writer's error.
+Thread-safety: safe from any thread.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_line_editor_print(NexusLineEditor *editor, const char *text);
 
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */

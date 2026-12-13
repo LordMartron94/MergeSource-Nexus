@@ -221,4 +221,8 @@ NexusError *nexus_stdio_stdin_edit_begin(void) {
 NexusError *nexus_stdio_stdin_edit_end(void) {
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("stdio_stdin_edit_end");
 }
+
+uint32 nexus_stdio_stdout_columns_get(void) {
+  return 0U;
+}
 #endif
