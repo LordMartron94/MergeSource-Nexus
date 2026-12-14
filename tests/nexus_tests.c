@@ -1816,9 +1816,167 @@ static int nexus_test_strings_utf8(void) {
 }
 
 static int nexus_test_strings(void) {
+  static const struct {
+    const char *initial;
+    const char *text;
+    const char *expected;
+    uint_large  capacity;
+    boolean     succeeds;
+  } append_cases[] = {{"", "", "", 1, TRUE},         {"", "hello", "hello", 6, TRUE}, {"hello", " world", "hello world", 12, TRUE},
+                      {"full", "", "full", 5, TRUE}, {"full", "!", "full", 5, FALSE}, {"a", "long", "a", 5, FALSE}};
+  static const struct {
+    const char *initial;
+    const char *substring;
+    const char *replacement;
+    const char *expected;
+    uint_large  capacity;
+    boolean     succeeds;
+  } replace_cases[] = {{"", "a", "b", "", 1, TRUE},
+                       {"abc", "missing", "a much longer replacement", "abc", 4, TRUE},
+                       {"cat cat", "cat", "dog", "dog dog", 8, TRUE},
+                       {"aaa", "a", "aa", "aaaaaa", 7, TRUE},
+                       {"aaa", "a", "aa", "aaa", 6, FALSE},
+                       {"ab--ab--ab", "ab", "XYZ", "XYZ--XYZ--XYZ", 14, TRUE},
+                       {"ab--ab--ab", "ab", "XYZ", "ab--ab--ab", 13, FALSE},
+                       {"one two one", "one", "x", "x two x", 12, TRUE},
+                       {"aaaaa", "aa", "b", "bba", 6, TRUE},
+                       {"aaaaa", "aa", "aaa", "aaaaaaa", 8, TRUE},
+                       {"aaaa", "aa", "", "", 5, TRUE},
+                       {"abcabc", "abc", "", "", 7, TRUE},
+                       {"abc", "abc", "abc", "abc", 4, TRUE},
+                       {"a-b-a", "a", "", "-b-", 6, TRUE},
+                       {"x", "x", "longer", "longer", 7, TRUE},
+                       {"\xc3\xa9-\xc3\xa9", "\xc3\xa9", "e", "e-e", 6, TRUE}};
   NexusStringBuilder builder;
   NexusError        *error;
   uint_large         hint;
+  uint_large         index;
+  uint32             variant;
+  char               buffer[64];
+  char               before[64];
+  char               large_buffer[4096];
+  char               large_before[4096];
+  char               large_expected[4096];
+
+  for (index = 0; index < NEXUS_ARRAY_SIZE_ELEMENTS(append_cases); index++) {
+    for (variant = 0; variant < 2; variant++) {
+      nexus_memory_bytes_set(buffer, NEXUS_SIZEOF(buffer), 0x5a);
+      (void)nexus_strings_string_format_with_truncation(buffer, append_cases[index].capacity, "%s", append_cases[index].initial);
+      nexus_memory_bytes_copy(buffer, before, NEXUS_SIZEOF(buffer));
+      error = variant == 0 ? nexus_strings_string_append(buffer, append_cases[index].capacity, append_cases[index].text)
+                           : nexus_strings_string_append_formatted(buffer, append_cases[index].capacity, "%s", append_cases[index].text);
+
+      if (error->code != (append_cases[index].succeeds ? GLOBAL_NEXUS_ERROR_SUCCESS : GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED) ||
+          !nexus_strings_string_equals(buffer, append_cases[index].expected) || buffer[append_cases[index].capacity] != 0x5a ||
+          (!append_cases[index].succeeds && !nexus_memory_bytes_equal(buffer, before, NEXUS_SIZEOF(buffer)))) {
+        return nexus_test_fail(603);
+      }
+    }
+  }
+
+  (void)nexus_strings_string_format_with_truncation(buffer, NEXUS_SIZEOF(buffer), "abc");
+  error = nexus_strings_string_append(buffer, 7, buffer);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_strings_string_equals(buffer, "abcabc")) {
+    return nexus_test_fail(604);
+  }
+
+  error = nexus_strings_string_append(buffer, 12, buffer + 1);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_strings_string_equals(buffer, "abcabcbcabc")) {
+    return nexus_test_fail(605);
+  }
+
+  buffer[0] = '\0';
+  error     = nexus_strings_string_append_character(buffer, 2, 'x');
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_strings_string_equals(buffer, "x")) {
+    return nexus_test_fail(606);
+  }
+
+  nexus_memory_bytes_copy(buffer, before, NEXUS_SIZEOF(buffer));
+  error = nexus_strings_string_append_character(buffer, 2, 'y');
+
+  if (error->code != GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED || !nexus_memory_bytes_equal(buffer, before, NEXUS_SIZEOF(buffer))) {
+    return nexus_test_fail(607);
+  }
+
+  error = nexus_strings_string_append_character(buffer, 3, 'y');
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_strings_string_equals(buffer, "xy")) {
+    return nexus_test_fail(608);
+  }
+
+  for (index = 0; index < NEXUS_ARRAY_SIZE_ELEMENTS(replace_cases); index++) {
+    for (variant = 0; variant < 2; variant++) {
+      nexus_memory_bytes_set(buffer, NEXUS_SIZEOF(buffer), 0x5a);
+      (void)nexus_strings_string_format_with_truncation(buffer, replace_cases[index].capacity, "%s", replace_cases[index].initial);
+      nexus_memory_bytes_copy(buffer, before, NEXUS_SIZEOF(buffer));
+      error = variant == 0 ? nexus_strings_string_replace_all(buffer, replace_cases[index].capacity, replace_cases[index].substring,
+                                                              replace_cases[index].replacement)
+                           : nexus_strings_string_replace_all_formatted(buffer, replace_cases[index].capacity, replace_cases[index].substring, "%s",
+                                                                        replace_cases[index].replacement);
+
+      if (error->code != (replace_cases[index].succeeds ? GLOBAL_NEXUS_ERROR_SUCCESS : GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED) ||
+          !nexus_strings_string_equals(buffer, replace_cases[index].expected) || buffer[replace_cases[index].capacity] != 0x5a ||
+          (!replace_cases[index].succeeds && !nexus_memory_bytes_equal(buffer, before, NEXUS_SIZEOF(buffer)))) {
+        return nexus_test_fail(609);
+      }
+    }
+  }
+
+  (void)nexus_strings_string_format_with_truncation(buffer, NEXUS_SIZEOF(buffer), "prefix ");
+  error = nexus_strings_string_append_formatted(buffer, 21, "%s:%04u:%.2f:%%", "v", 7U, 1.25);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_strings_string_equals(buffer, "prefix v:0007:1.25:%")) {
+    return nexus_test_fail(640);
+  }
+
+  nexus_memory_bytes_copy(buffer, before, NEXUS_SIZEOF(buffer));
+  error = nexus_strings_string_append_formatted(buffer, NEXUS_SIZEOF(buffer), "%01000u", 7U);
+
+  if (error->code != GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED || !nexus_memory_bytes_equal(buffer, before, NEXUS_SIZEOF(buffer))) {
+    return nexus_test_fail(641);
+  }
+
+  (void)nexus_strings_string_format_with_truncation(buffer, NEXUS_SIZEOF(buffer), "XtailXtail");
+  error = nexus_strings_string_replace_all_formatted(buffer, 11, "X", "%c", 'Y');
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_strings_string_equals(buffer, "YtailYtail")) {
+    return nexus_test_fail(642);
+  }
+
+  (void)nexus_strings_string_format_with_truncation(buffer, NEXUS_SIZEOF(buffer), "pre-X-post");
+  error = nexus_strings_string_replace_all_formatted(buffer, NEXUS_SIZEOF(buffer), "X", "%s:%04u:%.2f:%%", "v", 7U, 1.25);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_strings_string_equals(buffer, "pre-v:0007:1.25:%-post")) {
+    return nexus_test_fail(643);
+  }
+
+  (void)nexus_strings_string_format_with_truncation(large_expected, NEXUS_SIZEOF(large_expected), "%02000u-tail-%02000u", 7U, 7U);
+  nexus_memory_bytes_set(large_buffer, NEXUS_SIZEOF(large_buffer), 0x5a);
+  (void)nexus_strings_string_format_with_truncation(large_buffer, NEXUS_SIZEOF(large_buffer), "X-tail-X");
+  nexus_memory_bytes_copy(large_buffer, large_before, NEXUS_SIZEOF(large_buffer));
+  hint  = nexus_strings_string_length_get(large_expected);
+  error = nexus_strings_string_replace_all_formatted(large_buffer, hint, "X", "%02000u", 7U);
+
+  if (error->code != GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED ||
+      !nexus_memory_bytes_equal(large_buffer, large_before, NEXUS_SIZEOF(large_buffer))) {
+    return nexus_test_fail(644);
+  }
+
+  error = nexus_strings_string_replace_all_formatted(large_buffer, hint + 1, "X", "%02000u", 7U);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_strings_string_equals(large_buffer, large_expected) || large_buffer[hint + 1] != 0x5a) {
+    return nexus_test_fail(645);
+  }
+
+  large_buffer[0] = '\0';
+  error           = nexus_strings_string_append_formatted(large_buffer, 2001, "%02000u", 7U);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || nexus_strings_string_length_get(large_buffer) != 2000 || large_buffer[1999] != '7') {
+    return nexus_test_fail(646);
+  }
 
   /* A growable builder's initial capacity is only a hint for the first allocation, so the first append must work whatever the hint is. */
   for (hint = 0; hint <= 1024U; hint += 1024U) {

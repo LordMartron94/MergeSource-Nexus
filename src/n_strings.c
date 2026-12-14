@@ -1,5 +1,279 @@
+#include <stdarg.h>
+#include <stdint.h>
 #include <string.h>
 #include "../nexus.h"
+
+NexusError *nexus_strings_string_append(char *string, uint_large capacity, const char *text) {
+  uint_large length;
+  uint_large text_length;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL && text != NULL, "string_append: NULL arguments");
+  NEXUS_PROGRAM_PRECONDITION(capacity > 0, "string_append: capacity must be positive");
+
+  for (length = 0; length < capacity && string[length] != '\0'; length++) {
+  }
+
+  NEXUS_PROGRAM_PRECONDITION(length < capacity, "string_append: destination is not terminated within capacity");
+
+  text_length = nexus_strings_string_length_get(text);
+
+  if (text_length > capacity - length - 1) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED, "string_append: capacity exceeded");
+  }
+
+  nexus_memory_bytes_move(text, string + length, text_length + 1);
+
+  return &nexus_program_errors_success;
+}
+
+NexusError *nexus_strings_string_append_formatted(char *string, uint_large capacity, const char *format, ...) {
+  uint_large length;
+
+  va_list args;
+  int     required_length;
+  int     written_length;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL && format != NULL, "string_append_formatted: NULL arguments");
+  NEXUS_PROGRAM_PRECONDITION(capacity > 0, "string_append_formatted: capacity must be positive");
+
+  for (length = 0; length < capacity && string[length] != '\0'; length++) {
+  }
+
+  NEXUS_PROGRAM_PRECONDITION(length < capacity, "string_append_formatted: destination is not terminated within capacity");
+
+  NEXUS_PROGRAM_PRECONDITION((uintptr_t)format < (uintptr_t)string ? (uintptr_t)string - (uintptr_t)format > nexus_strings_string_length_get(format)
+                                                                   : (uintptr_t)format - (uintptr_t)string >= capacity,
+                             "string_append_formatted: format overlaps destination storage");
+
+  va_start(args, format);
+  required_length = stbsp_vsnprintf(NULL, 0, format, args);
+  va_end(args);
+
+  NEXUS_PROGRAM_PRECONDITION(required_length >= 0 && required_length < INT32_MAX_VAL, "string_append_formatted: formatted length is out of range");
+
+  if ((uint_large)required_length > capacity - length - 1) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED, "string_append_formatted: capacity exceeded");
+  }
+
+  va_start(args, format);
+  written_length = stbsp_vsnprintf(string + length, required_length + 1, format, args);
+  va_end(args);
+
+  NEXUS_PROGRAM_POSTCONDITION(written_length == required_length, "string_append_formatted: formatted length changed between passes");
+  (void)written_length;
+
+  return &nexus_program_errors_success;
+}
+
+NexusError *nexus_strings_string_append_character(char *string, uint_large capacity, char character) {
+  uint_large length;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL, "string_append_character: NULL string");
+  NEXUS_PROGRAM_PRECONDITION(capacity > 0, "string_append_character: capacity must be positive");
+  NEXUS_PROGRAM_PRECONDITION(character != '\0', "string_append_character: character must not be NUL");
+
+  for (length = 0; length < capacity && string[length] != '\0'; length++) {
+  }
+
+  NEXUS_PROGRAM_PRECONDITION(length < capacity, "string_append_character: destination is not terminated within capacity");
+
+  if (capacity - length <= 1) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED, "string_append_character: capacity exceeded");
+  }
+
+  string[length]     = character;
+  string[length + 1] = '\0';
+
+  return &nexus_program_errors_success;
+}
+
+NexusError *nexus_strings_string_replace_all(char *string, uint_large capacity, const char *substring, const char *replacement) {
+  uint_large  length;
+  uint_large  substring_length;
+  uint_large  replacement_length;
+  uint_large  match_count;
+  uint_large  growth;
+  uint_large  prefix_length;
+  const char *read_cursor;
+  const char *match;
+  char       *write_cursor;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL && substring != NULL && replacement != NULL, "string_replace_all: NULL arguments");
+  NEXUS_PROGRAM_PRECONDITION(capacity > 0, "string_replace_all: capacity must be positive");
+  NEXUS_PROGRAM_PRECONDITION(substring[0] != '\0', "string_replace_all: substring must not be empty");
+
+  for (length = 0; length < capacity && string[length] != '\0'; length++) {
+  }
+
+  NEXUS_PROGRAM_PRECONDITION(length < capacity, "string_replace_all: destination is not terminated within capacity");
+
+  substring_length   = nexus_strings_string_length_get(substring);
+  replacement_length = nexus_strings_string_length_get(replacement);
+
+  NEXUS_PROGRAM_PRECONDITION((uintptr_t)substring < (uintptr_t)string ? (uintptr_t)string - (uintptr_t)substring > substring_length
+                                                                      : (uintptr_t)substring - (uintptr_t)string >= capacity,
+                             "string_replace_all: substring overlaps destination storage");
+  NEXUS_PROGRAM_PRECONDITION((uintptr_t)replacement < (uintptr_t)string ? (uintptr_t)string - (uintptr_t)replacement > replacement_length
+                                                                        : (uintptr_t)replacement - (uintptr_t)string >= capacity,
+                             "string_replace_all: replacement overlaps destination storage");
+
+  match_count = 0;
+  read_cursor = string;
+
+  while ((match = nexus_strings_string_find(read_cursor, substring)) != NULL) {
+    match_count++;
+    read_cursor = match + substring_length;
+  }
+
+  if (match_count == 0) {
+    return &nexus_program_errors_success;
+  }
+
+  growth = 0;
+
+  if (replacement_length > substring_length) {
+    growth = replacement_length - substring_length;
+
+    /* Check before multiplying so the size calculation cannot wrap. */
+    if (match_count > (capacity - length - 1) / growth) {
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED, "string_replace_all: capacity exceeded");
+    }
+
+    growth *= match_count;
+  }
+
+  /* Shift once to make room for every expansion. Forward rewriting then never
+     overtakes unread input, even when replacement contains substring itself. */
+  if (growth > 0) {
+    nexus_memory_bytes_move(string, string + growth, length + 1);
+  }
+
+  read_cursor  = string + growth;
+  write_cursor = string;
+
+  while ((match = nexus_strings_string_find(read_cursor, substring)) != NULL) {
+    prefix_length = (uint_large)(match - read_cursor);
+    nexus_memory_bytes_move(read_cursor, write_cursor, prefix_length);
+    write_cursor += prefix_length;
+    nexus_memory_bytes_copy(replacement, write_cursor, replacement_length);
+    write_cursor += replacement_length;
+    read_cursor = match + substring_length;
+  }
+
+  nexus_memory_bytes_move(read_cursor, write_cursor, nexus_strings_string_length_get(read_cursor) + 1);
+
+  return &nexus_program_errors_success;
+}
+
+NexusError *nexus_strings_string_replace_all_formatted(char *string, uint_large capacity, const char *substring, const char *format, ...) {
+  uint_large  length;
+  uint_large  substring_length;
+  uint_large  replacement_length;
+  uint_large  match_count;
+  uint_large  growth;
+  uint_large  prefix_length;
+  const char *read_cursor;
+  const char *match;
+  const char *replacement;
+  char       *write_cursor;
+  char        next_character;
+
+  va_list args;
+  int     required_length;
+  int     written_length;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL && substring != NULL && format != NULL, "string_replace_all_formatted: NULL arguments");
+  NEXUS_PROGRAM_PRECONDITION(capacity > 0, "string_replace_all_formatted: capacity must be positive");
+  NEXUS_PROGRAM_PRECONDITION(substring[0] != '\0', "string_replace_all_formatted: substring must not be empty");
+
+  for (length = 0; length < capacity && string[length] != '\0'; length++) {
+  }
+
+  NEXUS_PROGRAM_PRECONDITION(length < capacity, "string_replace_all_formatted: destination is not terminated within capacity");
+
+  substring_length = nexus_strings_string_length_get(substring);
+
+  NEXUS_PROGRAM_PRECONDITION((uintptr_t)substring < (uintptr_t)string ? (uintptr_t)string - (uintptr_t)substring > substring_length
+                                                                      : (uintptr_t)substring - (uintptr_t)string >= capacity,
+                             "string_replace_all_formatted: substring overlaps destination storage");
+  NEXUS_PROGRAM_PRECONDITION((uintptr_t)format < (uintptr_t)string ? (uintptr_t)string - (uintptr_t)format > nexus_strings_string_length_get(format)
+                                                                   : (uintptr_t)format - (uintptr_t)string >= capacity,
+                             "string_replace_all_formatted: format overlaps destination storage");
+
+  match_count = 0;
+  read_cursor = string;
+
+  while ((match = nexus_strings_string_find(read_cursor, substring)) != NULL) {
+    match_count++;
+    read_cursor = match + substring_length;
+  }
+
+  if (match_count == 0) {
+    return &nexus_program_errors_success;
+  }
+
+  va_start(args, format);
+  required_length = stbsp_vsnprintf(NULL, 0, format, args);
+  va_end(args);
+
+  NEXUS_PROGRAM_PRECONDITION(required_length >= 0 && required_length < INT32_MAX_VAL,
+                             "string_replace_all_formatted: formatted length is out of range");
+
+  replacement_length = (uint_large)required_length;
+  growth             = 0;
+
+  if (replacement_length > substring_length) {
+    growth = replacement_length - substring_length;
+
+    if (match_count > (capacity - length - 1) / growth) {
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED, "string_replace_all_formatted: capacity exceeded");
+    }
+
+    growth *= match_count;
+  }
+
+  if (growth > 0) {
+    nexus_memory_bytes_move(string, string + growth, length + 1);
+  }
+
+  read_cursor   = string + growth;
+  write_cursor  = string;
+  match         = nexus_strings_string_find(read_cursor, substring);
+  prefix_length = (uint_large)(match - read_cursor);
+  nexus_memory_bytes_move(read_cursor, write_cursor, prefix_length);
+  write_cursor += prefix_length;
+  replacement    = write_cursor;
+  read_cursor    = match + substring_length;
+  next_character = *read_cursor;
+
+  va_start(args, format);
+  written_length = stbsp_vsnprintf(write_cursor, required_length + 1, format, args);
+  va_end(args);
+
+  NEXUS_PROGRAM_POSTCONDITION(written_length == required_length, "string_replace_all_formatted: formatted length changed between passes");
+  (void)written_length;
+
+  write_cursor += replacement_length;
+
+  /* The formatter writes a terminator. Where output catches up with unread
+     input, preserve that byte so the next search still sees the original. */
+  if (write_cursor == read_cursor) {
+    *write_cursor = next_character;
+  }
+
+  while ((match = nexus_strings_string_find(read_cursor, substring)) != NULL) {
+    prefix_length = (uint_large)(match - read_cursor);
+    nexus_memory_bytes_move(read_cursor, write_cursor, prefix_length);
+    write_cursor += prefix_length;
+    nexus_memory_bytes_copy(replacement, write_cursor, replacement_length);
+    write_cursor += replacement_length;
+    read_cursor = match + substring_length;
+  }
+
+  nexus_memory_bytes_move(read_cursor, write_cursor, nexus_strings_string_length_get(read_cursor) + 1);
+
+  return &nexus_program_errors_success;
+}
 
 boolean nexus_strings_string_starts_with(const char *string, const char *prefix) {
   return strncmp(string, prefix, strlen(prefix)) == 0;
@@ -10,6 +284,7 @@ boolean nexus_strings_string_ends_with(const char *string, const char *suffix) {
   uint64 suffix_length = nexus_strings_string_length_get(suffix);
 
   if (suffix_length > string_length)
+
     return 0;
 
   return strcmp(string + (string_length - suffix_length), suffix) == 0;
@@ -79,6 +354,7 @@ const char *nexus_strings_string_find_last(const char *string, const char *subst
   const char *last_match = NULL;
 
   if (*substring == '\0')
+
     return string + nexus_strings_string_length_get(string);
 
   while ((cursor = strstr(cursor, substring)) != NULL) {
@@ -101,6 +377,7 @@ static NexusError *_nexus_strings_string_builder_ensure_capacity(NexusStringBuil
   /* A growable builder starts with no buffer and its capacity is only the hint for the first allocation, so a missing buffer always needs one. */
   if (builder->buffer != NULL && required_capacity <= builder->capacity) {
     NEXUS_PROGRAM_CONTEXT_POP();
+
     return &nexus_program_errors_success;
   }
 
@@ -108,10 +385,12 @@ static NexusError *_nexus_strings_string_builder_ensure_capacity(NexusStringBuil
     error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED, "string builder capacity exceeded: need %llu, have %llu",
                                         (unsigned long long)required_capacity, (unsigned long long)builder->capacity);
     NEXUS_PROGRAM_CONTEXT_POP();
+
     return error;
   }
 
   new_capacity = (builder->capacity == 0) ? 64 : builder->capacity;
+
   while (new_capacity < required_capacity) {
     NEXUS_PROGRAM_PRECONDITION_ALWAYS(new_capacity <= UINT_LARGE_MAX_VAL / 2, "string builder capacity growth overflowed");
     new_capacity *= 2;
@@ -126,6 +405,7 @@ static NexusError *_nexus_strings_string_builder_ensure_capacity(NexusStringBuil
   builder->capacity = new_capacity;
 
   NEXUS_PROGRAM_CONTEXT_POP();
+
   return &nexus_program_errors_success;
 }
 
@@ -138,8 +418,10 @@ NexusError *nexus_strings_string_builder_append(NexusStringBuilder *builder, con
   text_length = nexus_strings_string_length_get(text);
 
   error = _nexus_strings_string_builder_ensure_capacity(builder, text_length);
+
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     NEXUS_PROGRAM_CONTEXT_POP();
+
     return error;
   }
 
@@ -148,6 +430,7 @@ NexusError *nexus_strings_string_builder_append(NexusStringBuilder *builder, con
   builder->buffer[builder->length] = '\0';
 
   NEXUS_PROGRAM_CONTEXT_POP();
+
   return &nexus_program_errors_success;
 }
 
@@ -168,8 +451,10 @@ NexusError *nexus_strings_string_builder_append_formatted(NexusStringBuilder *bu
   NEXUS_PROGRAM_PRECONDITION(required_length >= 0, "string_builder_append_formatted: stbsp_vsnprintf reported a negative required length");
 
   error = _nexus_strings_string_builder_ensure_capacity(builder, (uint_large)required_length);
+
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     NEXUS_PROGRAM_CONTEXT_POP();
+
     return error;
   }
 
@@ -180,6 +465,7 @@ NexusError *nexus_strings_string_builder_append_formatted(NexusStringBuilder *bu
   builder->length += (uint_large)required_length;
 
   NEXUS_PROGRAM_CONTEXT_POP();
+
   return &nexus_program_errors_success;
 }
 
@@ -203,6 +489,7 @@ static NexusStringFormatResult _nexus_strings_scaled_quantity_format(char *strin
     if (value != value) {
       return nexus_strings_string_format_with_truncation(string, max_string_length, "NaN");
     }
+
     return nexus_strings_string_format_with_truncation(string, max_string_length, (value > 0) ? "Inf" : "-Inf");
   }
 
@@ -210,6 +497,7 @@ static NexusStringFormatResult _nexus_strings_scaled_quantity_format(char *strin
   magnitude   = is_negative ? -(real64)value : (real64)value;
 
   tier = 0;
+
   while (magnitude >= base && tier + 1 < unit_count) {
     magnitude /= base;
     tier++;
@@ -248,6 +536,7 @@ NexusStringFormatResult nexus_strings_percent_format_f_real(char *string, uint_l
     if (percent_value != percent_value) {
       return nexus_strings_string_format_with_truncation(string, max_string_length, "NaN%%");
     }
+
     return nexus_strings_string_format_with_truncation(string, max_string_length, (percent_value > 0) ? "Inf%%" : "-Inf%%");
   }
 

@@ -7361,6 +7361,116 @@ typedef enum NexusStringsErrorCategory {
 NEXUS_ERROR_FACILITY_DEFINE(NexusStringsError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_STRINGS_FACILITY, NEXUS_STRINGS_ERROR_LIST)
 
 /*
+Summary: appends text to an existing NUL-terminated string.
+Description: copies the complete text, including its terminator, or leaves
+  string unchanged when it does not fit. Overlapping text is supported.
+Params:
+  string    mutable destination, terminated within capacity
+  capacity  destination size in bytes, including the terminator
+  text      borrowed NUL-terminated text; may be string or a suffix of it
+Ownership: all storage remains caller-owned; nothing is allocated or retained.
+Errors: NULL arguments, zero capacity, or an unterminated destination are
+  programmer errors (assert). Returns NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED
+  when the complete result and terminator do not fit.
+Thread-safety: caller synchronizes access to shared destination storage.
+Complexity: O(destination length + text length) time, O(1) extra space.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_strings_string_append(char *string, uint_large capacity, const char *text);
+
+/*
+Summary: appends printf-style formatted text to an existing string.
+Description: measures the formatted text before writing it. The complete
+  output and terminator are appended, or string is unchanged on capacity
+  failure. Formatting inputs must remain stable across both passes.
+Params:
+  string    mutable destination, terminated within capacity
+  capacity  destination size in bytes, including the terminator
+  format    borrowed NUL-terminated printf-style format
+Ownership: all storage remains caller-owned; nothing is allocated or retained.
+  format and storage referenced by pointer arguments must not overlap the
+  destination buffer.
+Errors: NULL string/format, zero capacity, an unterminated destination, an
+  overlapping format, a negative formatted length or one at least
+  INT32_MAX_VAL, or a length change between passes are programmer errors
+  (assert). Returns NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED when the complete
+  output and terminator do not fit.
+Thread-safety: caller synchronizes shared destination and formatting inputs.
+Complexity: O(destination length + formatting work) time, O(1) extra space.
+See: nexus_strings_string_append
+*/
+extern NEXUS_NODISCARD NexusError *nexus_strings_string_append_formatted(char *string, uint_large capacity, const char *format, ...);
+
+/*
+Summary: appends one non-NUL character byte to an existing string.
+Params:
+  string     mutable destination, terminated within capacity
+  capacity   destination size in bytes, including the terminator
+  character  one byte, not a Unicode code point; must not be NUL
+Ownership: storage remains caller-owned; nothing is allocated or retained.
+Errors: a NULL string, zero capacity, an unterminated destination, or a NUL
+  character is a programmer error (assert). Returns
+  NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED without changing string when the
+  character and terminator do not fit.
+Thread-safety: caller synchronizes access to shared destination storage.
+Complexity: O(destination length) time, O(1) extra space.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_strings_string_append_character(char *string, uint_large capacity, char character);
+
+/*
+Summary: replaces all non-overlapping occurrences of substring in string.
+Description: matches case-sensitive bytes from left to right in the original
+  string. Inserted text is not searched again. An empty replacement deletes
+  matches. The complete result is written in place, or string is unchanged
+  when it does not fit. No match leaves string unchanged and succeeds.
+Params:
+  string       mutable destination, terminated within capacity
+  capacity     destination size in bytes, including the terminator
+  substring    borrowed nonempty NUL-terminated pattern
+  replacement  borrowed NUL-terminated text; may be empty
+Ownership: all storage remains caller-owned; nothing is allocated or retained.
+  substring and replacement must not overlap destination storage.
+Errors: NULL arguments, zero capacity, an unterminated destination, an empty
+  substring, or overlapping pattern/replacement storage are programmer errors
+  (assert). Returns NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED when the complete
+  result and terminator do not fit.
+Thread-safety: caller synchronizes access to shared destination storage.
+Complexity: O(n * m + output length) worst-case time for n input bytes and
+  m pattern bytes; O(1) extra space.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_strings_string_replace_all(char *string, uint_large capacity, const char *substring,
+                                                                    const char *replacement);
+
+/*
+Summary: replaces every substring match with printf-style formatted text.
+Description: uses nexus_strings_string_replace_all's matching and capacity
+  rules. Measures the replacement, renders it once into the first match's
+  final location, then copies that text into subsequent matches. A format
+  producing empty text deletes matches. No match succeeds without formatting.
+  Formatting inputs must remain stable across the measuring and writing
+  passes. The destination is unchanged on capacity failure.
+Params:
+  string     mutable destination, terminated within capacity
+  capacity   destination size in bytes, including the terminator
+  substring  borrowed nonempty NUL-terminated pattern
+  format     borrowed NUL-terminated printf-style replacement format
+Ownership: all storage remains caller-owned; nothing is allocated or retained.
+  substring, format, and storage referenced by pointer arguments must not
+  overlap the destination buffer.
+Errors: NULL arguments, zero capacity, an unterminated destination, an empty
+  substring, overlapping pattern/format storage, a negative formatted length
+  or one at least INT32_MAX_VAL, or a length change between formatting passes
+  are programmer errors (assert). Returns
+  NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED when the complete result and
+  terminator do not fit.
+Thread-safety: caller synchronizes shared destination and formatting inputs.
+Complexity: O(n * m + output length + formatting work) worst-case time for
+  n input bytes and m pattern bytes; O(1) extra space.
+See: nexus_strings_string_replace_all
+*/
+extern NEXUS_NODISCARD NexusError *nexus_strings_string_replace_all_formatted(char *string, uint_large capacity, const char *substring,
+                                                                              const char *format, ...);
+
+/*
 Summary: appends text to builder -- see NexusStringBuilderMode for what happens on overflow.
 */
 extern NEXUS_NODISCARD NexusError *nexus_strings_string_builder_append(NexusStringBuilder *builder, const char *text);
