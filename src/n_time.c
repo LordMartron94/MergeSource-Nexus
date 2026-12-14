@@ -480,36 +480,37 @@ boolean nexus_time_from_local_datetime_string(const char *string, NexusTime *out
   return TRUE;
 }
 
-static uint_large _nexus_time_duration_format_f_real_nanoseconds(char *string, uint_large max_string_length, f_real nanoseconds) {
-  f_real     absolute_nanoseconds;
-  f_real     scaled_value;
+uint_large nexus_time_duration_format_f64(char *string, uint_large max_string_length, real64 nanoseconds) {
+  real64     absolute_nanoseconds;
+  real64     scaled_value;
   uint_large written;
 
-  NEXUS_PROGRAM_CONTEXT_PUSH("_nexus_time_duration_format_f_real_nanoseconds");
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_time_duration_format_f64");
   NEXUS_PROGRAM_ASSERT(string != NULL, "duration format: string must not be NULL");
   NEXUS_PROGRAM_ASSERT(max_string_length > 0, "duration format: max_string_length must be > 0");
 
-  absolute_nanoseconds = nanoseconds >= (f_real)0 ? nanoseconds : -nanoseconds;
+  absolute_nanoseconds = nanoseconds >= 0.0 ? nanoseconds : -nanoseconds;
 
-  if (absolute_nanoseconds < (f_real)NEXUS_NANOSECONDS_PER_MICROSECOND) {
+  if (absolute_nanoseconds < (real64)NEXUS_NANOSECONDS_PER_MICROSECOND) {
     written = (uint_large)stbsp_snprintf(string, (int)max_string_length, "%.3f ns", nanoseconds);
-  } else if (absolute_nanoseconds < (f_real)NEXUS_NANOSECONDS_PER_MILLISECOND) {
-    scaled_value = nanoseconds / (f_real)NEXUS_NANOSECONDS_PER_MICROSECOND;
+  } else if (absolute_nanoseconds < (real64)NEXUS_NANOSECONDS_PER_MILLISECOND) {
+    scaled_value = nanoseconds / (real64)NEXUS_NANOSECONDS_PER_MICROSECOND;
     written      = (uint_large)stbsp_snprintf(string, (int)max_string_length, "%.3f us", scaled_value);
-  } else if (absolute_nanoseconds < (f_real)NEXUS_NANOSECONDS_PER_SECOND) {
-    scaled_value = nanoseconds / (f_real)NEXUS_NANOSECONDS_PER_MILLISECOND;
+  } else if (absolute_nanoseconds < (real64)NEXUS_NANOSECONDS_PER_SECOND) {
+    scaled_value = nanoseconds / (real64)NEXUS_NANOSECONDS_PER_MILLISECOND;
     written      = (uint_large)stbsp_snprintf(string, (int)max_string_length, "%.3f ms", scaled_value);
   } else {
-    scaled_value = nanoseconds / (f_real)NEXUS_NANOSECONDS_PER_SECOND;
+    scaled_value = nanoseconds / (real64)NEXUS_NANOSECONDS_PER_SECOND;
     written      = (uint_large)stbsp_snprintf(string, (int)max_string_length, "%.3f s", scaled_value);
   }
 
   NEXUS_PROGRAM_CONTEXT_POP();
+
   return written;
 }
 
 uint_large nexus_time_duration_format(char *string, uint_large max_string_length, NexusDuration duration) {
-  return _nexus_time_duration_format_f_real_nanoseconds(string, max_string_length, (f_real)duration.nanoseconds);
+  return nexus_time_duration_format_f64(string, max_string_length, (real64)duration.nanoseconds);
 }
 
 uint_large nexus_time_datetime_format(char *string, uint_large max_string_length, NexusDateTime date_time) {

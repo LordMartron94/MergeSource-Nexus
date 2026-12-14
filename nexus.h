@@ -7974,6 +7974,19 @@ Description: returns uint_large (the length that would have been written, snprin
 */
 extern NEXUS_NODISCARD uint_large nexus_time_duration_format(char *string, uint_large max_string_length, NexusDuration duration);
 /*
+Summary: formats real64 nanoseconds with an automatically selected duration unit.
+Description: accepts fractional nanoseconds, as produced by statistical means
+  and quantiles, without converting them to an integer duration first. Uses
+  the same three decimal places and ns/us/ms/s units as
+  nexus_time_duration_format.
+Params: string  borrowed output buffer of max_string_length bytes
+Returns: the length that would have been written, snprintf-style.
+Ownership: the output buffer remains caller-owned; nothing is retained.
+Errors: NULL string or zero max_string_length asserts.
+Thread-safety: independent output buffers may be formatted concurrently.
+*/
+extern NEXUS_NODISCARD uint_large nexus_time_duration_format_f64(char *string, uint_large max_string_length, real64 nanoseconds);
+/*
 Summary: formats date_time as "YYYY-MM-DD HH:MM:SS.nanosecond". See nexus_time_duration_format's Description re: return type.
 */
 extern NEXUS_NODISCARD uint_large nexus_time_datetime_format(char *string, uint_large max_string_length, NexusDateTime date_time);
