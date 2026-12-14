@@ -4935,6 +4935,14 @@ Errors: NULL stack/element or allocation overflow is a programmer error (asserts
 */
 extern void *nexus_data_stack_push(NexusDataStack *stack, const void *element);
 /*
+Summary: pushes one slot without initializing its bytes.
+Description: initialize all element_size bytes before the slot is read or popped.
+Returns: mutable borrowed slot, invalidated by a later push, pop, reserve, or destroy.
+Ownership: slot remains stack-owned.
+Errors: NULL stack or allocation overflow is a programmer error (asserts).
+*/
+extern void *nexus_data_stack_push_uninitialized(NexusDataStack *stack);
+/*
 Summary: pops the top element and reports whether one existed.
 Params: out_element  optional out buffer of element_size bytes
 Returns: TRUE when an element was removed.
@@ -5066,6 +5074,14 @@ Errors: NULL queue/element or allocation overflow is a programmer error (asserts
 */
 extern void *nexus_data_queue_push(NexusDataQueue *queue, const void *element);
 /*
+Summary: enqueues one slot without initializing its bytes.
+Description: initialize all element_size bytes before the slot is read or popped.
+Returns: mutable borrowed slot, invalidated by a later push, pop, reserve, linearize, or destroy.
+Ownership: slot remains queue-owned.
+Errors: NULL queue or allocation overflow is a programmer error (asserts).
+*/
+extern void *nexus_data_queue_push_uninitialized(NexusDataQueue *queue);
+/*
 Summary: dequeues the oldest element and reports whether one existed.
 Params: out_element  optional out buffer of element_size bytes
 Returns: TRUE when an element was removed.
@@ -5195,6 +5211,15 @@ Returns: TRUE when a full ring overwrote its oldest element.
 Errors: NULL ringbuffer/element is a programmer error (asserts).
 */
 extern boolean nexus_data_ringbuffer_push(NexusDataRingBuffer *ringbuffer, const void *element);
+/*
+Summary: appends one slot without initializing its bytes, overwriting the oldest element when full.
+Description: initialize all element_size bytes before the slot is read or popped.
+Params: out_overwritten  optional out; TRUE when a full ring overwrote its oldest element
+Returns: mutable borrowed slot, invalidated by a later push, pop, clear, linearize, or destroy.
+Ownership: slot remains ringbuffer-owned.
+Errors: NULL ringbuffer is a programmer error (asserts).
+*/
+extern void *nexus_data_ringbuffer_push_uninitialized(NexusDataRingBuffer *ringbuffer, boolean *out_overwritten);
 /*
 Summary: removes the oldest retained element and reports whether one existed.
 Params: out_element  optional out buffer of element_size bytes
@@ -6070,6 +6095,17 @@ Complexity: O(1) amortized; no allocation within reserved capacity.
 extern void *nexus_data_slabbed_stack_push(NexusDataSlabbedStack *stack, const void *element);
 
 /*
+Summary: pushes one slot without initializing its payload.
+Description: Caller must initialize all element bytes before the slot is read or popped.
+Returns: borrowed pointer valid until its removal/clear/destroy.
+Ownership: slot remains stack-owned; preserves all existing payload pointers.
+Errors: NULL stack or length/allocation overflow asserts.
+Thread-safety: caller synchronizes access to the container and payloads.
+Complexity: O(1) amortized; no allocation within reserved capacity.
+*/
+extern void *nexus_data_slabbed_stack_push_uninitialized(NexusDataSlabbedStack *stack);
+
+/*
 Summary: removes the last element.
 Params: out_element  optional element_size-byte output; must not overlap owned payloads
 Returns: TRUE if an element was removed; FALSE leaves output untouched.
@@ -6230,6 +6266,17 @@ Thread-safety: caller synchronizes access to the container and payloads.
 Complexity: O(1) amortized; no allocation within reserved capacity.
 */
 extern void *nexus_data_slabbed_queue_push(NexusDataSlabbedQueue *queue, const void *element);
+
+/*
+Summary: enqueues one slot without initializing its payload.
+Description: Caller must initialize all element bytes before the slot is read or popped.
+Returns: borrowed pointer valid until its removal/clear/destroy.
+Ownership: slot remains queue-owned; preserves all existing payload pointers.
+Errors: NULL queue or length/allocation overflow asserts.
+Thread-safety: caller synchronizes access to the container and payloads.
+Complexity: O(1) amortized; no allocation within reserved capacity.
+*/
+extern void *nexus_data_slabbed_queue_push_uninitialized(NexusDataSlabbedQueue *queue);
 
 /*
 Summary: removes the oldest element.

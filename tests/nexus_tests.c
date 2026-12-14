@@ -3717,6 +3717,94 @@ static int nexus_test_memory_bytes_move(void) {
   return 0;
 }
 
+static int nexus_test_data_push_uninitialized(void) {
+  NexusDataStack        *stack;
+  NexusDataQueue        *queue;
+  NexusDataRingBuffer   *ringbuffer;
+  NexusDataSlabbedStack *slabbed_stack;
+  NexusDataSlabbedQueue *slabbed_queue;
+  uint64                *first_slot;
+  uint64                 value;
+  uint64                 slabbed_value;
+  boolean                overwritten;
+  uint_large             index;
+
+  /* Zero initial capacity, so growth happens inside the uninitialized pushes. */
+  stack         = nexus_data_stack_create(NEXUS_SIZEOF(uint64), 0);
+  queue         = nexus_data_queue_create(NEXUS_SIZEOF(uint64), 0);
+  slabbed_stack = nexus_data_slabbed_stack_create(NEXUS_SIZEOF(uint64), 0, 3U);
+  slabbed_queue = nexus_data_slabbed_queue_create(NEXUS_SIZEOF(uint64), 0, 3U);
+  first_slot    = (uint64 *)nexus_data_slabbed_stack_push_uninitialized(slabbed_stack);
+  *first_slot   = 0U;
+
+  for (index = 0; index < 64U; index++) {
+    *(uint64 *)nexus_data_stack_push_uninitialized(stack)                 = (uint64)index;
+    *(uint64 *)nexus_data_queue_push_uninitialized(queue)                 = (uint64)index;
+    *(uint64 *)nexus_data_slabbed_queue_push_uninitialized(slabbed_queue) = (uint64)index;
+
+    if (index > 0U) {
+      *(uint64 *)nexus_data_slabbed_stack_push_uninitialized(slabbed_stack) = (uint64)index;
+    }
+
+    /* Popping every fourth step moves the queue heads, so later growth relocates wrapped storage. */
+    if ((index % 4U) == 3U) {
+      if (!nexus_data_queue_pop(queue, &value) || !nexus_data_slabbed_queue_pop(slabbed_queue, &slabbed_value) || value != (uint64)(index / 4U) ||
+          slabbed_value != value) {
+        return nexus_test_fail(9101);
+      }
+    }
+  }
+
+  if (nexus_data_slabbed_stack_length_get(slabbed_stack) != 64U || *first_slot != 0U) {
+    return nexus_test_fail(9102);
+  }
+
+  for (index = 64U; index > 0U; index--) {
+    if (!nexus_data_stack_pop(stack, &value) || !nexus_data_slabbed_stack_pop(slabbed_stack, &slabbed_value) || value != (uint64)(index - 1U) ||
+        slabbed_value != value) {
+      return nexus_test_fail(9103);
+    }
+  }
+
+  for (index = 16U; index < 64U; index++) {
+    if (!nexus_data_queue_pop(queue, &value) || !nexus_data_slabbed_queue_pop(slabbed_queue, &slabbed_value) || value != (uint64)index ||
+        slabbed_value != value) {
+      return nexus_test_fail(9104);
+    }
+  }
+
+  if (nexus_data_queue_length_get(queue) != 0U || nexus_data_slabbed_queue_length_get(slabbed_queue) != 0U) {
+    return nexus_test_fail(9105);
+  }
+
+  nexus_data_slabbed_queue_destroy(slabbed_queue);
+  nexus_data_slabbed_stack_destroy(slabbed_stack);
+  nexus_data_queue_destroy(queue);
+  nexus_data_stack_destroy(stack);
+
+  ringbuffer = nexus_data_ringbuffer_create(NEXUS_SIZEOF(uint64), 3U);
+
+  for (index = 0; index < 5U; index++) {
+    *(uint64 *)nexus_data_ringbuffer_push_uninitialized(ringbuffer, &overwritten) = (uint64)index;
+
+    if (overwritten != (index >= 3U)) {
+      return nexus_test_fail(9106);
+    }
+  }
+
+  *(uint64 *)nexus_data_ringbuffer_push_uninitialized(ringbuffer, NULL) = 5U;
+
+  for (index = 3U; index < 6U; index++) {
+    if (!nexus_data_ringbuffer_pop(ringbuffer, &value) || value != (uint64)index) {
+      return nexus_test_fail(9107);
+    }
+  }
+
+  nexus_data_ringbuffer_destroy(ringbuffer);
+
+  return 0;
+}
+
 static int nexus_test_data_chunked_list(void) {
   NexusDataChunkedList list;
   uint64              *saved[300];
@@ -3944,6 +4032,13 @@ int main(void) {
   if (result != 0) {
     return result;
   }
+
+  result = nexus_test_data_push_uninitialized();
+
+  if (result != 0) {
+    return result;
+  }
+
   result = nexus_test_data();
   if (result != 0) {
     return result;

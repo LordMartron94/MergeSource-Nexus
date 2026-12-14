@@ -1012,16 +1012,27 @@ const void *nexus_data_stack_data_get_const(const NexusDataStack *stack) {
   return stack->buffer.data;
 }
 
-void *nexus_data_stack_push(NexusDataStack *stack, const void *element) {
+void *nexus_data_stack_push_uninitialized(NexusDataStack *stack) {
   byte *slot;
+
+  NEXUS_PROGRAM_PRECONDITION(stack != NULL, "data_stack_push_uninitialized: stack is NULL");
+
+  n_data_buffer_reserve(&stack->buffer, stack->buffer.length + 1U);
+  slot = n_data_buffer_at(&stack->buffer, stack->buffer.length);
+  stack->buffer.length++;
+
+  return slot;
+}
+
+void *nexus_data_stack_push(NexusDataStack *stack, const void *element) {
+  void *slot;
 
   NEXUS_PROGRAM_PRECONDITION(stack != NULL, "data_stack_push: stack is NULL");
   NEXUS_PROGRAM_PRECONDITION(element != NULL, "data_stack_push: element is NULL");
 
-  n_data_buffer_reserve(&stack->buffer, stack->buffer.length + 1U);
-  slot = n_data_buffer_at(&stack->buffer, stack->buffer.length);
+  slot = nexus_data_stack_push_uninitialized(stack);
   nexus_memory_bytes_copy(element, slot, stack->buffer.element_size);
-  stack->buffer.length++;
+
   return slot;
 }
 
@@ -1149,12 +1160,11 @@ void *nexus_data_queue_linearize(NexusDataQueue *queue) {
   return n_data_buffer_linearize(&queue->buffer, &queue->head);
 }
 
-void *nexus_data_queue_push(NexusDataQueue *queue, const void *element) {
+void *nexus_data_queue_push_uninitialized(NexusDataQueue *queue) {
   uint_large index;
   byte      *slot;
 
-  NEXUS_PROGRAM_PRECONDITION(queue != NULL, "data_queue_push: queue is NULL");
-  NEXUS_PROGRAM_PRECONDITION(element != NULL, "data_queue_push: element is NULL");
+  NEXUS_PROGRAM_PRECONDITION(queue != NULL, "data_queue_push_uninitialized: queue is NULL");
 
   if (queue->buffer.length == queue->buffer.capacity) {
     uint_large minimum_capacity;
@@ -1165,8 +1175,20 @@ void *nexus_data_queue_push(NexusDataQueue *queue, const void *element) {
 
   index = (queue->head + queue->buffer.length) % queue->buffer.capacity;
   slot  = n_data_buffer_at(&queue->buffer, index);
-  nexus_memory_bytes_copy(element, slot, queue->buffer.element_size);
   queue->buffer.length++;
+
+  return slot;
+}
+
+void *nexus_data_queue_push(NexusDataQueue *queue, const void *element) {
+  void *slot;
+
+  NEXUS_PROGRAM_PRECONDITION(queue != NULL, "data_queue_push: queue is NULL");
+  NEXUS_PROGRAM_PRECONDITION(element != NULL, "data_queue_push: element is NULL");
+
+  slot = nexus_data_queue_push_uninitialized(queue);
+  nexus_memory_bytes_copy(element, slot, queue->buffer.element_size);
+
   return slot;
 }
 
@@ -1294,14 +1316,14 @@ uint_large nexus_data_ringbuffer_capacity_get(const NexusDataRingBuffer *ringbuf
   return ringbuffer->buffer.capacity;
 }
 
-boolean nexus_data_ringbuffer_push(NexusDataRingBuffer *ringbuffer, const void *element) {
+void *nexus_data_ringbuffer_push_uninitialized(NexusDataRingBuffer *ringbuffer, boolean *out_overwritten) {
   boolean    overwritten;
   uint_large index;
 
-  NEXUS_PROGRAM_PRECONDITION(ringbuffer != NULL, "data_ringbuffer_push: ringbuffer is NULL");
-  NEXUS_PROGRAM_PRECONDITION(element != NULL, "data_ringbuffer_push: element is NULL");
+  NEXUS_PROGRAM_PRECONDITION(ringbuffer != NULL, "data_ringbuffer_push_uninitialized: ringbuffer is NULL");
 
   overwritten = ringbuffer->buffer.length == ringbuffer->buffer.capacity;
+
   if (overwritten) {
     index            = ringbuffer->head;
     ringbuffer->head = (ringbuffer->head + 1U) % ringbuffer->buffer.capacity;
@@ -1310,7 +1332,23 @@ boolean nexus_data_ringbuffer_push(NexusDataRingBuffer *ringbuffer, const void *
     ringbuffer->buffer.length++;
   }
 
-  nexus_memory_bytes_copy(element, n_data_buffer_at(&ringbuffer->buffer, index), ringbuffer->buffer.element_size);
+  if (out_overwritten != NULL) {
+    *out_overwritten = overwritten;
+  }
+
+  return n_data_buffer_at(&ringbuffer->buffer, index);
+}
+
+boolean nexus_data_ringbuffer_push(NexusDataRingBuffer *ringbuffer, const void *element) {
+  boolean overwritten;
+  void   *slot;
+
+  NEXUS_PROGRAM_PRECONDITION(ringbuffer != NULL, "data_ringbuffer_push: ringbuffer is NULL");
+  NEXUS_PROGRAM_PRECONDITION(element != NULL, "data_ringbuffer_push: element is NULL");
+
+  slot = nexus_data_ringbuffer_push_uninitialized(ringbuffer, &overwritten);
+  nexus_memory_bytes_copy(element, slot, ringbuffer->buffer.element_size);
+
   return overwritten;
 }
 
@@ -2099,6 +2137,12 @@ void nexus_data_slabbed_stack_reserve(NexusDataSlabbedStack *stack, uint_large m
   nexus_data_slabbed_list_reserve(&stack->list, minimum_capacity);
 }
 
+void *nexus_data_slabbed_stack_push_uninitialized(NexusDataSlabbedStack *stack) {
+  NEXUS_PROGRAM_PRECONDITION(stack != NULL, "data_slabbed_stack_push_uninitialized: stack is NULL");
+
+  return nexus_data_slabbed_list_append_uninitialized(&stack->list);
+}
+
 void *nexus_data_slabbed_stack_push(NexusDataSlabbedStack *stack, const void *element) {
   NEXUS_PROGRAM_PRECONDITION(stack != NULL, "data_slabbed_stack_push: stack is NULL");
   return nexus_data_slabbed_list_append(&stack->list, element);
@@ -2224,21 +2268,35 @@ void nexus_data_slabbed_queue_reserve(NexusDataSlabbedQueue *queue, uint_large m
   queue->head  = 0;
 }
 
-void *nexus_data_slabbed_queue_push(NexusDataSlabbedQueue *queue, const void *element) {
+void *nexus_data_slabbed_queue_push_uninitialized(NexusDataSlabbedQueue *queue) {
   void      *slot;
   uint_large index;
-  NEXUS_PROGRAM_PRECONDITION(queue != NULL, "data_slabbed_queue_push: queue is NULL");
-  NEXUS_PROGRAM_PRECONDITION(element != NULL, "data_slabbed_queue_push: element is NULL");
+
+  NEXUS_PROGRAM_PRECONDITION(queue != NULL, "data_slabbed_queue_push_uninitialized: queue is NULL");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(queue->order.length < UINT_LARGE_MAX_VAL, "slabbed queue length overflow");
+
   if (queue->order.length == queue->order.capacity) {
     nexus_data_slabbed_queue_reserve(queue, queue->order.length + 1U);
   }
-  slot = n_data_slab_pool_take(&queue->pool);
-  nexus_memory_bytes_copy(element, slot, queue->pool.element_size);
+
+  slot  = n_data_slab_pool_take(&queue->pool);
   index = queue->order.length >= queue->order.capacity - queue->head ? queue->order.length - (queue->order.capacity - queue->head)
                                                                      : queue->head + queue->order.length;
   ((void **)queue->order.data)[index] = slot;
   queue->order.length++;
+
+  return slot;
+}
+
+void *nexus_data_slabbed_queue_push(NexusDataSlabbedQueue *queue, const void *element) {
+  void *slot;
+
+  NEXUS_PROGRAM_PRECONDITION(queue != NULL, "data_slabbed_queue_push: queue is NULL");
+  NEXUS_PROGRAM_PRECONDITION(element != NULL, "data_slabbed_queue_push: element is NULL");
+
+  slot = nexus_data_slabbed_queue_push_uninitialized(queue);
+  nexus_memory_bytes_copy(element, slot, queue->pool.element_size);
+
   return slot;
 }
 
