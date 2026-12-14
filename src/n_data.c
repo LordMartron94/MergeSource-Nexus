@@ -1945,6 +1945,26 @@ uint_large nexus_data_slabbed_list_capacity_get(const NexusDataSlabbedList *list
   return list->pool.capacity < list->order.capacity ? list->pool.capacity : list->order.capacity;
 }
 
+uint_large nexus_data_slabbed_list_storage_size_get(const NexusDataSlabbedList *list) {
+  uint_large slab_bytes;
+  uint_large order_bytes;
+  uint_large total;
+
+  NEXUS_PROGRAM_PRECONDITION(list != NULL, "slabbed list must not be NULL");
+
+  slab_bytes  = n_data_allocation_size_get(list->pool.stride, list->pool.capacity);
+  order_bytes = n_data_allocation_size_get(list->order.stride, list->order.capacity);
+  total       = NEXUS_SIZEOF(*list);
+  NEXUS_PROGRAM_ASSERT_ALWAYS(slab_bytes <= UINT_LARGE_MAX_VAL - total, "list storage size overflow");
+  total += slab_bytes;
+  slab_bytes = n_data_allocation_size_get(list->pool.capacity / list->pool.slab_capacity, NEXUS_SIZEOF(NDataSlab));
+  NEXUS_PROGRAM_ASSERT_ALWAYS(slab_bytes <= UINT_LARGE_MAX_VAL - total, "list storage size overflow");
+  total += slab_bytes;
+  NEXUS_PROGRAM_ASSERT_ALWAYS(order_bytes <= UINT_LARGE_MAX_VAL - total, "list storage size overflow");
+
+  return total + order_bytes;
+}
+
 void nexus_data_slabbed_list_reserve(NexusDataSlabbedList *list, uint_large minimum_capacity) {
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_slabbed_list_reserve: list is NULL");
   n_data_slab_pool_reserve(&list->pool, minimum_capacity);

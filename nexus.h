@@ -5842,6 +5842,15 @@ Thread-safety: caller synchronizes access to the container and payloads.
 extern uint_large nexus_data_slabbed_list_capacity_get(const NexusDataSlabbedList *list);
 
 /*
+Summary: total requested bytes owned by this list, including its handle, padded
+  slab slots, slab headers, and ordering table capacity.
+Description: excludes allocator bookkeeping, guards and quarantine; not RSS.
+Errors: NULL list asserts; an unrepresentable total size asserts.
+Thread-safety: caller synchronizes list mutations.
+*/
+extern uint_large nexus_data_slabbed_list_storage_size_get(const NexusDataSlabbedList *list);
+
+/*
 Summary: reserves space for at least minimum_capacity live elements.
 Description: Preserves every live element pointer; never shrinks storage.
 Errors: NULL list or unrepresentable allocation/capacity asserts.

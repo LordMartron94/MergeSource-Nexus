@@ -2196,6 +2196,7 @@ static int nexus_test_data_slabbed_list(void) {
   const byte           *odd_slot;
 
   list = nexus_data_slabbed_list_create(NEXUS_SIZEOF(int), 0, 3U);
+  NEXUS_PROGRAM_ASSERT_ALWAYS(nexus_data_slabbed_list_storage_size_get(list) > 0, "Empty slabbed list must account for its handle");
   if (nexus_data_slabbed_list_length_get(list) != 0 || nexus_data_slabbed_list_capacity_get(list) != 0 || nexus_data_slabbed_list_pop(list, NULL)) {
     return nexus_test_fail(700);
   }
@@ -2234,6 +2235,8 @@ static int nexus_test_data_slabbed_list(void) {
   }
   nexus_data_slabbed_list_sort(list, nexus_test_compare_ints, NULL);
   nexus_data_slabbed_list_reserve(list, 1024U);
+  NEXUS_PROGRAM_ASSERT_ALWAYS(nexus_data_slabbed_list_storage_size_get(list) > (1024U * NEXUS_SIZEOF(int)),
+                              "Slab storage omitted ordering, padding or headers");
   logical_index = 0;
   for (index = 0; index < NEXUS_TEST_SLAB_COUNT; index++) {
     if (saved[index] != NULL) {
