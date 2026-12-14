@@ -265,6 +265,64 @@ static int nexus_filesystem_test_links(const NexusPath *root) {
   return 0;
 }
 
+/* Text goes to a file whole, under folders that did not exist, and over what was there; it comes back as it went. */
+static int nexus_filesystem_test_text(const NexusPath *root) {
+  static const char first[]  = "line one\nline two\n";
+  static const char second[] = "replaced";
+  NexusPath         path;
+  NexusPath         leftover;
+  char             *text;
+  uint_large        length;
+
+  path = *root;
+  nexus_filesystem_path_join(&path, "deeper");
+  nexus_filesystem_path_join(&path, "still");
+  nexus_filesystem_path_join(&path, "note.txt");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_text_write(&path, first, sizeof(first) - 1U))) {
+    return nexus_filesystem_test_fail(40);
+  }
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_text_read_allocated(&path, &text, &length)) || length != sizeof(first) - 1U ||
+      text[length] != '\0' || !nexus_memory_bytes_equal(text, first, length)) {
+    return nexus_filesystem_test_fail(41);
+  }
+
+  nexus_memory_deallocate(text);
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_text_write(&path, second, sizeof(second) - 1U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_text_read_allocated(&path, &text, NULL)) || !nexus_strings_string_equals(text, second)) {
+    return nexus_filesystem_test_fail(42);
+  }
+
+  nexus_memory_deallocate(text);
+
+  /* The file beside it is gone once the write is complete. */
+  leftover = nexus_filesystem_path_create(path.buffer);
+  (void)nexus_strings_string_format_with_truncation(leftover.buffer, NEXUS_SIZEOF(leftover.buffer), "%s.tmp", path.buffer);
+  leftover.path_length = nexus_strings_string_length_get(leftover.buffer);
+
+  if (nexus_filesystem_test_exists(&leftover)) {
+    return nexus_filesystem_test_fail(43);
+  }
+
+  /* An empty text makes an empty file; a missing file is an error and leaves nothing to release. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_text_write(&path, "", 0U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_text_read_allocated(&path, &text, &length)) || length != 0U || text[0] != '\0') {
+    return nexus_filesystem_test_fail(44);
+  }
+
+  nexus_memory_deallocate(text);
+  path = *root;
+  nexus_filesystem_path_join(&path, "missing.txt");
+
+  if (nexus_filesystem_test_ok(nexus_filesystem_text_read_allocated(&path, &text, &length)) || text != NULL) {
+    return nexus_filesystem_test_fail(45);
+  }
+
+  return 0;
+}
+
 int main(void) {
   NexusPath root;
   int       result;
@@ -276,6 +334,7 @@ int main(void) {
   result = nexus_filesystem_test_rename_replaces(&root);
   result = result != 0 ? result : nexus_filesystem_test_patterns(&root);
   result = result != 0 ? result : nexus_filesystem_test_links(&root);
+  result = result != 0 ? result : nexus_filesystem_test_text(&root);
 
   (void)nexus_filesystem_directory_delete(&root, TRUE);
 

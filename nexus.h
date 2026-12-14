@@ -8768,6 +8768,7 @@ extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_write(NexusFileHandle *
 Summary: flushes file_handle's buffered writes to the OS. NULL is a no-op, not an error.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_flush(NexusFileHandle *file_handle);
+
 /*
 Summary: makes everything written to file_handle durable on the storage device.
 Description:
@@ -8824,6 +8825,13 @@ extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_copy(const NexusPath *s
 Summary: creates every missing ancestor directory of file_path (not file_path itself) -- see nexus_filesystem_directory_create_parents.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_ensure_parent_directory(const NexusPath *file_path);
+/*
+Summary: writes text to a file whole, creating the folders above it: into a file beside it that is renamed over path when
+  complete, so that a file that exists is never left half written.
+Params: length  bytes of text to write
+Errors: NULL arguments assert; an OS error leaves the file as it was.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_text_write(const NexusPath *path, const char *text, uint_large length);
 /*
 Summary: reads a whole file into memory, with a 0 after its last byte.
 Params: out_text  out; release with nexus_memory_deallocate

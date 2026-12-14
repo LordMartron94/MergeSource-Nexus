@@ -1994,6 +1994,56 @@ NexusError *nexus_filesystem_special_directory_get(NexusSpecialDirectory directo
 
 #endif
 
+/* These two need no more than the calls above, so every platform shares them. */
+
+NexusError *nexus_filesystem_text_write(const NexusPath *path, const char *text, uint_large length) {
+  NexusFileHandle *file;
+  NexusPath        temporary;
+  NexusError      *error;
+  char             name[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1U];
+  uint_large       written;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && (text != NULL || length == 0U), "nexus_filesystem_text_write: NULL arguments");
+
+  (void)nexus_strings_string_format_with_truncation(name, NEXUS_SIZEOF(name), "%s.tmp", path->buffer);
+  temporary = nexus_filesystem_path_create(name);
+  error     = nexus_filesystem_file_ensure_parent_directory(path);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  error = nexus_filesystem_file_open(&temporary, NFM_WRITE_BINARY, &file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  written = 0U;
+
+  while (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && written < length) {
+    uint_large taken;
+
+    error = nexus_filesystem_file_write(file, (const byte *)text + written, length - written, &taken);
+    written += error->code == GLOBAL_NEXUS_ERROR_SUCCESS ? taken : 0U;
+  }
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_filesystem_file_close(file);
+
+    return error;
+  }
+
+  error = nexus_filesystem_file_close(file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  /* The old file is replaced only by a complete one. */
+  return nexus_filesystem_path_rename(&temporary, path);
+}
+
 NexusError *nexus_filesystem_text_read_allocated(const NexusPath *path, char **out_text, uint_large *out_length) {
   NexusFileHandle *file;
   NexusError      *error;
