@@ -1567,7 +1567,9 @@ Errors:
   NEXUS_PROGRAM_PRECONDITION_ALWAYS: errno_value must fit in 0-4095 (every build, not compiled away).
   NEXUS_PROGRAM_PRECONDITION: same message-length contract as _nexus_program_errors_failure_create.
   Returns nexus_program_errors_pool_capacity_reached (not an assert) when the pool is exhausted.
-Thread-safety: not thread-safe -- neither the error pool nor strerror's static buffer are locked.
+Thread-safety: pool allocation and Nexus errno-text copying are serialized when
+  NEXUS_THREAD_SAFE is enabled. Other code must not concurrently mutate a
+  non-thread-safe libc strerror buffer outside Nexus.
 Platform: NEXUS_PLATFORM_UNSUPPORTED_RAISE outside NEXUS_PLATFORM_LINUX.
 */
 extern NEXUS_NODISCARD NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const char *format, const char *file, uint32 line, ...);

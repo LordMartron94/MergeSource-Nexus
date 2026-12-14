@@ -580,6 +580,7 @@ NexusError *_nexus_program_errors_forward(NexusError *forwarded, const char *fil
 NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const char *format, const char *file, uint32 line, ...) {
   NexusErrorCode code;
   char           user_message[NEXUS_PROGRAM_ERROR_MESSAGE_MAX_SIZE];
+  char           errno_message[NEXUS_PROGRAM_ERROR_MESSAGE_MAX_SIZE];
   va_list        args;
   NexusError    *error;
 
@@ -593,14 +594,19 @@ NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const cha
   code = ((NexusErrorCode)NEXUS_INTERNAL_ERROR_SCHEMA_VERSION << 60) | ((NexusErrorCode)NEXUS_ERROR_LIBRARY_IDENTIFIER << 40) |
          ((NexusErrorCode)NEXUS_ERROR_OS_FACILITY << 20) | (((NexusErrorCode)NPOEC_ERRNO << 12) | (NexusErrorCode)errno_value);
 
+  /* Copy libc's borrowed text before another Nexus caller can replace it. */
+  N_ERROR_POOL_LOCK();
+  (void)stbsp_snprintf(errno_message, NEXUS_PROGRAM_ERROR_MESSAGE_MAX_SIZE, "%s", strerror(errno_value));
+  N_ERROR_POOL_UNLOCK();
+
   if (format != NULL) {
     va_start(args, line);
     (void)stbsp_vsnprintf(user_message, NEXUS_PROGRAM_ERROR_MESSAGE_MAX_SIZE, format, args);
     va_end(args);
 
-    error = _nexus_program_errors_failure_create(code, "%s: %s", file, line, user_message, strerror(errno_value));
+    error = _nexus_program_errors_failure_create(code, "%s: %s", file, line, user_message, errno_message);
   } else {
-    error = _nexus_program_errors_failure_create(code, "%s", file, line, strerror(errno_value));
+    error = _nexus_program_errors_failure_create(code, "%s", file, line, errno_message);
   }
 
   NEXUS_PROGRAM_CONTEXT_POP();
