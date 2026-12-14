@@ -7943,6 +7943,19 @@ Summary: the inverse of nexus_time_to_local_datetime -- a local broken-down time
 Errors: a conversion failure (the underlying mktime call failing) yields a zeroed NexusTime.
 */
 extern NexusTime nexus_time_from_local_datetime(NexusDateTime date_time);
+/*
+Summary: converts a UTC NexusTime into its broken-down calendar time in UTC (the proleptic Gregorian calendar), the same on every machine and in every time zone.
+Description: pure arithmetic, so it needs no operating-system time zone data and is the conversion to use when a result must agree on every machine (a daily or
+  weekly boundary, a stored date). The nanosecond and precision fields are carried over, and is_dst is 0: UTC has no daylight saving.
+Errors: NEXUS_PROGRAM_ASSERT (NEXUS_DEVELOPER_MODE only): utc_time.clock_origin must be NCO_REAL.
+*/
+extern NexusDateTime nexus_time_to_utc_datetime(NexusTime utc_time);
+/*
+Summary: the inverse of nexus_time_to_utc_datetime: a broken-down UTC calendar time back to a UTC NexusTime.
+Errors: a time before 1970, after the last second a 64-bit count of nanoseconds holds (2554-07-21 23:34:33), or a field out of range (month 1 to 12, a day the month has, hour below 24, minute and second below 60,
+  nanosecond below one second) yields a zeroed NexusTime.
+*/
+extern NexusTime nexus_time_from_utc_datetime(NexusDateTime date_time);
 
 /*
 Summary: parses "YYYY-MM-DD HH:MM:SS[.nanosecond]" into out_date_time.

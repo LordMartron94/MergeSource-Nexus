@@ -341,6 +341,91 @@ static int nexus_test_hashes(void) {
   return 0;
 }
 
+/* The UTC calendar: known instants round-trip through the broken-down time, a leap day and the ends of years and centuries come out right, and bad fields
+   are refused. */
+static int nexus_test_time_utc(void) {
+  /* The instants are an epoch second, then the date and time it must be: the epoch itself, the leap day of 2000, the leap day of 2024, the last
+     second of 1999, 2026-12-07 (a Monday) at noon, and the last whole second a count of nanoseconds in 64 bits holds. */
+  static const uint64 instants[] = {0ULL, 951782400ULL, 1709208000ULL, 946684799ULL, 1796644800ULL, 18446744072ULL};
+  static const int32  years[]    = {1970, 2000, 2024, 1999, 2026, 2554};
+  static const uint8  months[]   = {1U, 2U, 2U, 12U, 12U, 7U};
+  static const uint8  days[]     = {1U, 29U, 29U, 31U, 7U, 21U};
+  static const uint8  hours[]    = {0U, 0U, 12U, 23U, 12U, 23U};
+  static const uint8  minutes[]  = {0U, 0U, 0U, 59U, 0U, 34U};
+  static const uint8  seconds[]  = {0U, 0U, 0U, 59U, 0U, 32U};
+  NexusDateTime       date_time;
+  NexusTime           instant;
+  NexusTime           back;
+  uint32              index;
+
+  for (index = 0U; index < NEXUS_ARRAY_SIZE_ELEMENTS(instants); index++) {
+    instant.time         = (instants[index] * NEXUS_NANOSECONDS_PER_SECOND) + 123U;
+    instant.precision    = NTP_NANO_SECOND;
+    instant.clock_origin = NCO_REAL;
+
+    date_time = nexus_time_to_utc_datetime(instant);
+
+    if (date_time.year != years[index] || date_time.month != months[index] || date_time.day != days[index] || date_time.hour != hours[index] ||
+        date_time.minute != minutes[index] || date_time.second != seconds[index] || date_time.nanosecond != 123U || date_time.is_dst != 0) {
+      return nexus_test_fail(300 + (int)index);
+    }
+
+    back = nexus_time_from_utc_datetime(date_time);
+
+    if (back.time != instant.time || back.clock_origin != NCO_REAL) {
+      return nexus_test_fail(310 + (int)index);
+    }
+  }
+
+  /* Every day from 1970 to 2100 comes back as itself, which covers each month length and each leap rule. */
+  for (index = 0U; index < 47482U; index++) {
+    instant.time         = ((uint64)index * 86400ULL * NEXUS_NANOSECONDS_PER_SECOND) + (3600ULL * NEXUS_NANOSECONDS_PER_SECOND);
+    instant.precision    = NTP_SECOND;
+    instant.clock_origin = NCO_REAL;
+    date_time            = nexus_time_to_utc_datetime(instant);
+    back                 = nexus_time_from_utc_datetime(date_time);
+
+    if (back.time != instant.time) {
+      return nexus_test_fail(320);
+    }
+  }
+
+  /* The ends of the range and the bad fields. */
+  instant.time         = 0ULL;
+  instant.precision    = NTP_SECOND;
+  instant.clock_origin = NCO_REAL;
+  date_time            = nexus_time_to_utc_datetime(instant);
+  date_time.year       = 2600;
+
+  if (nexus_time_from_utc_datetime(date_time).time != 0ULL) {
+    return nexus_test_fail(330);
+  }
+
+  date_time.day   = 29U;
+  date_time.month = 2U;
+  date_time.year  = 1999;
+
+  if (nexus_time_from_utc_datetime(date_time).time != 0ULL) {
+    return nexus_test_fail(331);
+  }
+
+  date_time.year = 1969;
+  date_time.day  = 1U;
+
+  if (nexus_time_from_utc_datetime(date_time).time != 0ULL) {
+    return nexus_test_fail(332);
+  }
+
+  date_time.year = 2000;
+  date_time.hour = 24U;
+
+  if (nexus_time_from_utc_datetime(date_time).time != 0ULL) {
+    return nexus_test_fail(333);
+  }
+
+  return 0;
+}
+
 static int nexus_test_strings_ignoring_case(void) {
   if (!nexus_strings_string_contains_ignoring_case("Graph.Zoom the View", "zoom") || !nexus_strings_string_contains_ignoring_case("abc", "ABC") ||
       !nexus_strings_string_contains_ignoring_case("abc", "") || !nexus_strings_string_contains_ignoring_case("", "") ||
@@ -4160,6 +4245,10 @@ int main(void) {
 #endif
 
   result = nexus_test_errors_wrap();
+  if (result != 0) {
+    return result;
+  }
+  result = nexus_test_time_utc();
   if (result != 0) {
     return result;
   }

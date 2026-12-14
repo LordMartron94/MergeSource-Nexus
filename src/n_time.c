@@ -247,12 +247,12 @@ NexusDateTime nexus_time_to_local_datetime(NexusTime utc_time) {
   }
 
   timer_seconds = (time_t)seconds;
-  #if defined(__MINGW32__)
+#  if defined(__MINGW32__)
   /* The Windows C runtime's localtime_s takes the arguments the other way round and returns an error code. */
   conversion_ok = (localtime_s(&tm_info, &timer_seconds) == 0);
-#else
+#  else
   conversion_ok = (localtime_r(&timer_seconds, &tm_info) != NULL);
-#endif
+#  endif
 
   if (!conversion_ok) {
     NEXUS_PROGRAM_CONTEXT_POP();
@@ -312,6 +312,123 @@ NexusTime nexus_time_from_local_datetime(NexusDateTime date_time) {
 }
 
 #endif
+
+/* The days from 1970-01-01 to a date of the proleptic Gregorian calendar, counted from the start of a March-first year so that the leap day ends the year. */
+static int64 _nexus_time_days_from_civil(int64 year, int64 month, int64 day) {
+  int64 era;
+  int64 year_of_era;
+  int64 day_of_year;
+  int64 day_of_era;
+
+  year -= month <= 2 ? 1 : 0;
+  era         = (year >= 0 ? year : year - 399) / 400;
+  year_of_era = year - (era * 400);
+  day_of_year = (((153 * (month + (month > 2 ? -3 : 9))) + 2) / 5) + day - 1;
+  day_of_era  = (year_of_era * 365) + (year_of_era / 4) - (year_of_era / 100) + day_of_year;
+
+  return (era * 146097) + day_of_era - 719468;
+}
+
+/* The inverse: the date of a count of days from 1970-01-01. */
+static void _nexus_time_civil_from_days(int64 days, int64 *out_year, int64 *out_month, int64 *out_day) {
+  int64 era;
+  int64 day_of_era;
+  int64 year_of_era;
+  int64 day_of_year;
+  int64 month_part;
+  int64 year;
+  int64 month;
+
+  days += 719468;
+  era         = (days >= 0 ? days : days - 146096) / 146097;
+  day_of_era  = days - (era * 146097);
+  year_of_era = (day_of_era - (day_of_era / 1460) + (day_of_era / 36524) - (day_of_era / 146096)) / 365;
+  year        = year_of_era + (era * 400);
+  day_of_year = day_of_era - ((365 * year_of_era) + (year_of_era / 4) - (year_of_era / 100));
+  month_part  = ((5 * day_of_year) + 2) / 153;
+  month       = month_part < 10 ? month_part + 3 : month_part - 9;
+
+  *out_day   = day_of_year - (((153 * month_part) + 2) / 5) + 1;
+  *out_month = month;
+  *out_year  = year + (month <= 2 ? 1 : 0);
+}
+
+NexusDateTime nexus_time_to_utc_datetime(NexusTime utc_time) {
+  NexusDateTime date_time;
+  timestamp     seconds;
+  int64         year;
+  int64         month;
+  int64         day;
+  uint32        second_of_day;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_time_to_utc_datetime");
+  NEXUS_PROGRAM_ASSERT(utc_time.clock_origin == NCO_REAL, "nexus_time_to_utc_datetime requires real clock time");
+
+  date_time.year       = 0;
+  date_time.month      = 0;
+  date_time.day        = 0;
+  date_time.hour       = 0;
+  date_time.minute     = 0;
+  date_time.second     = 0;
+  date_time.nanosecond = 0;
+  date_time.precision  = utc_time.precision;
+  date_time.is_dst     = 0;
+
+  seconds = utc_time.time / NEXUS_NANOSECONDS_PER_SECOND;
+
+  _nexus_time_civil_from_days((int64)(seconds / 86400ULL), &year, &month, &day);
+
+  second_of_day = (uint32)(seconds % 86400ULL);
+
+  date_time.year       = (int32)year;
+  date_time.month      = (uint8)month;
+  date_time.day        = (uint8)day;
+  date_time.hour       = (uint8)(second_of_day / 3600U);
+  date_time.minute     = (uint8)((second_of_day % 3600U) / 60U);
+  date_time.second     = (uint8)(second_of_day % 60U);
+  date_time.nanosecond = (uint32)(utc_time.time % NEXUS_NANOSECONDS_PER_SECOND);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+  return date_time;
+}
+
+NexusTime nexus_time_from_utc_datetime(NexusDateTime date_time) {
+  static const uint8 month_days[12] = {31U, 28U, 31U, 30U, 31U, 30U, 31U, 31U, 30U, 31U, 30U, 31U};
+  NexusTime          utc_time;
+  int64              days;
+  uint32             limit;
+  boolean            leap;
+
+  utc_time.time         = 0;
+  utc_time.clock_origin = NCO_REAL;
+  utc_time.precision    = date_time.precision;
+
+  if (date_time.year < 1970 || date_time.year > 9999 || date_time.month < 1U || date_time.month > 12U || date_time.hour > 23U ||
+      date_time.minute > 59U || date_time.second > 59U || (uint64)date_time.nanosecond >= NEXUS_NANOSECONDS_PER_SECOND) {
+    return utc_time;
+  }
+
+  leap  = (date_time.year % 4 == 0 && date_time.year % 100 != 0) || date_time.year % 400 == 0;
+  limit = month_days[date_time.month - 1U];
+  limit += date_time.month == 2U && leap ? 1U : 0U;
+
+  if (date_time.day < 1U || date_time.day > limit) {
+    return utc_time;
+  }
+
+  days = _nexus_time_days_from_civil(date_time.year, date_time.month, date_time.day);
+
+  /* A count of nanoseconds in 64 bits ends at 18446744073 seconds, which is in the year 2554. */
+  if ((uint64)days > (18446744073ULL / 86400ULL)) {
+    return utc_time;
+  }
+
+  utc_time.time = ((((uint64)days * 86400ULL) + ((uint64)date_time.hour * 3600ULL) + ((uint64)date_time.minute * 60ULL) + (uint64)date_time.second) *
+                   NEXUS_NANOSECONDS_PER_SECOND) +
+                  (uint64)date_time.nanosecond;
+
+  return utc_time;
+}
 
 boolean nexus_time_datetime_parse(const char *string, NexusDateTime *out_date_time) {
   int          parsed_fields;
