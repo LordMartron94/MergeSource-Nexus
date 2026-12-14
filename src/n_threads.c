@@ -347,6 +347,31 @@ boolean nexus_threads_cond_wait_timeout(NexusCond *cond, NexusMutex *mutex, Nexu
   return signaled;
 }
 
+NexusError *nexus_threads_cond_wait_until(NexusCond *cond, NexusMutex *mutex, NexusTime deadline, boolean *out_signaled) {
+  struct timespec absolute;
+  int             result;
+
+  NEXUS_PROGRAM_PRECONDITION(cond != NULL, "condition must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(mutex != NULL, "mutex must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_signaled != NULL, "out_signaled must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(deadline.clock_origin == NCO_MONOTONIC, "condition deadline must be monotonic");
+
+  *out_signaled    = FALSE;
+  absolute.tv_sec  = (time_t)(deadline.time / NEXUS_NANOSECONDS_PER_SECOND);
+  absolute.tv_nsec = (long)(deadline.time % NEXUS_NANOSECONDS_PER_SECOND);
+  result           = pthread_cond_timedwait(&cond->handle, &mutex->handle, &absolute);
+
+  if (result == 0) {
+    *out_signaled = TRUE;
+  } else if (result != ETIMEDOUT) {
+    errno = result;
+
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to wait until condition deadline");
+  }
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
 NexusError *nexus_threads_cond_signal(NexusCond *cond) {
   NexusError *error;
   int         result;
@@ -868,6 +893,9 @@ NexusError *nexus_threads_cond_wait(NexusCond *cond, NexusMutex *mutex) {
 boolean nexus_threads_cond_wait_timeout(NexusCond *cond, NexusMutex *mutex, NexusDuration duration) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_threads_cond_wait_timeout");
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("threads_cond_wait_timeout");
+}
+NexusError *nexus_threads_cond_wait_until(NexusCond *cond, NexusMutex *mutex, NexusTime deadline, boolean *out_signaled) {
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("threads_cond_wait_until");
 }
 NexusError *nexus_threads_cond_signal(NexusCond *cond) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_threads_cond_signal");

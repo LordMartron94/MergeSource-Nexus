@@ -9389,6 +9389,17 @@ Summary: like nexus_threads_cond_wait, but gives up after duration. Returns TRUE
 */
 extern boolean nexus_threads_cond_wait_timeout(NexusCond *cond, NexusMutex *mutex, NexusDuration duration);
 /*
+Summary: waits on a condition until an absolute monotonic deadline.
+Params:
+  mutex         borrowed; held once on entry, held again on return
+  out_signaled  out; FALSE on timeout or error, TRUE on wake (possibly spurious)
+Ownership: retains neither synchronization handle nor output storage.
+Errors: NULL arguments or a non-monotonic deadline assert. Returns an OS wait
+  error separately from timeout; callers must recheck their predicate.
+Thread-safety: follows the associated mutex and condition's lifetime.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_threads_cond_wait_until(NexusCond *cond, NexusMutex *mutex, NexusTime deadline, boolean *out_signaled);
+/*
 Summary: wakes at least one thread waiting on cond.
 */
 extern NEXUS_NODISCARD NexusError *nexus_threads_cond_signal(NexusCond *cond);
