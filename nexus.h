@@ -9347,7 +9347,11 @@ Summary: spawns a new thread running entry_func(user_data).
 */
 extern NEXUS_NODISCARD NexusError *nexus_threads_create(NexusThread **out_thread, NexusThreadFunc entry_func, void *user_data);
 /*
-Summary: blocks until thread finishes, then frees its handle. Every created thread must eventually be joined (or the OS thread and its handle both leak).
+Summary: blocks until thread finishes, then frees its handle.
+Description: every created thread must eventually be joined, or both the OS
+  thread and its handle leak.
+Ownership: success consumes thread; failure preserves it for a later join.
+Errors: NULL thread asserts; otherwise returns the OS join error.
 */
 extern NEXUS_NODISCARD NexusError *nexus_threads_join(NexusThread *thread);
 

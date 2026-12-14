@@ -141,7 +141,6 @@ NexusError *nexus_threads_join(NexusThread *thread) {
   NEXUS_PROGRAM_PRECONDITION(thread != NULL, "threads_join: thread must not be NULL");
 
   result = pthread_join(thread->handle, NULL);
-  nexus_memory_deallocate(thread);
 
   if (result != 0) {
     errno = result;
@@ -150,7 +149,9 @@ NexusError *nexus_threads_join(NexusThread *thread) {
     return error;
   }
 
+  nexus_memory_deallocate(thread);
   NEXUS_PROGRAM_CONTEXT_POP();
+
   return &nexus_program_errors_success;
 }
 
@@ -273,7 +274,17 @@ NexusError *nexus_threads_cond_create(NexusCond **out_cond) {
 
   /* CLOCK_MONOTONIC rather than the default CLOCK_REALTIME -- a timed wait's deadline must not
      be vulnerable to the wall clock being stepped (NTP sync, manual adjustment, DST) mid-wait. */
-  (void)pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
+  result = pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
+
+  if (result != 0) {
+    (void)pthread_condattr_destroy(&attributes);
+    nexus_memory_deallocate(cond);
+    errno = result;
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to select monotonic condition clock");
+    NEXUS_PROGRAM_CONTEXT_POP();
+
+    return error;
+  }
 
   result = pthread_cond_init(&cond->handle, &attributes);
   (void)pthread_condattr_destroy(&attributes);
