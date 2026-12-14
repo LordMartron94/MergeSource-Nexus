@@ -1018,7 +1018,8 @@ Description: existing slabs are never moved, resized, or invalidated by this cal
 Errors: NEXUS_PROGRAM_PANIC (not a NexusError) if the underlying allocation fails -- out of
   memory while growing the pool is treated as unrecoverable, deliberately never routed
   through the error system whose own storage it would be growing (see nexus/adr/0001).
-Thread-safety: not thread-safe -- the pool is plain static storage with no locking.
+Thread-safety: pool metadata is serialized when NEXUS_THREAD_SAFE is enabled;
+  otherwise callers must serialize pool operations.
 */
 extern void nexus_program_errors_pool_slabs_add(uint64 slabs);
 /*
@@ -1026,9 +1027,37 @@ Summary: marks every slab's slots as free again and rewinds the fill cursor to t
 Description: does not shrink the pool (slabs stay allocated) and does not zero slot contents --
   only safe to call once nothing still holds a NexusError pointer from before the reset, since
   the next _nexus_program_errors_failure_create call may hand out and overwrite that same slot.
-Thread-safety: not thread-safe -- the pool is plain static storage with no locking.
+Errors: a retained pool hold is a programmer error and asserts in all builds.
+Thread-safety: serialized when NEXUS_THREAD_SAFE is enabled. A reset still
+  requires exclusive ownership of all unheld error-pointer lifetimes.
 */
 extern void nexus_program_errors_pool_reset(void);
+
+/*
+Summary: prevents pool reset while an asynchronous owner may retain errors.
+Description: holds are reference-counted and may be released on another thread.
+Ownership: each hold requires one matching nexus_program_errors_pool_release.
+Errors: hold-count overflow asserts in all builds.
+Thread-safety: serialized when NEXUS_THREAD_SAFE is enabled.
+*/
+extern void nexus_program_errors_pool_hold(void);
+
+/*
+Summary: releases one reset-prevention hold on the error pool.
+Ownership: consumes one hold; does not release or invalidate any error pointer.
+Errors: releasing without a hold asserts in all builds.
+Thread-safety: serialized when NEXUS_THREAD_SAFE is enabled.
+*/
+extern void nexus_program_errors_pool_release(void);
+
+/*
+Summary: resets pool storage only when no reset-prevention holds remain.
+Returns: TRUE after resetting, FALSE without mutation when any hold remains.
+Ownership: a successful reset invalidates all previously pooled error pointers.
+Thread-safety: serialized when NEXUS_THREAD_SAFE is enabled; the caller must
+  still ensure no unheld error pointer is in use.
+*/
+extern boolean nexus_program_errors_pool_try_reset(void);
 
 /*
 Summary: the facility identifier for errors the error subsystem itself raises (see NexusProgramErrorError below).
@@ -1088,7 +1117,9 @@ Errors:
     programmer error (wrong format string / max size too small), not a runtime condition.
   Returns nexus_program_errors_pool_capacity_reached (not an assert) when every slab is full
     and none is linked to grow into -- see nexus_program_errors_pool_slabs_add.
-Thread-safety: not thread-safe -- the pool is plain static storage with no locking.
+Thread-safety: allocation is serialized when NEXUS_THREAD_SAFE is enabled.
+  Retain a pool hold across asynchronous error use to exclude reset; returned
+  chains must not be mutated concurrently.
 */
 extern NEXUS_NODISCARD NexusError *_nexus_program_errors_failure_create(NexusErrorCode code, const char *format, const char *file, uint32 line, ...);
 /*

@@ -402,9 +402,10 @@ typedef struct NErrorSlab {
 } NErrorSlab;
 
 static NErrorSlab  n_error_pool;
-static uint64      n_slab_count      = 1;
-static NErrorSlab *n_error_pool_head = &n_error_pool;
-static NErrorSlab *n_error_pool_tail = &n_error_pool;
+static uint64      n_slab_count       = 1;
+static uint64      n_error_pool_holds = 0;
+static NErrorSlab *n_error_pool_head  = &n_error_pool;
+static NErrorSlab *n_error_pool_tail  = &n_error_pool;
 static NErrorSlab *n_error_pool_current =
     &n_error_pool; /* the slab actively being filled -- distinct from tail, which is only where new slabs get appended */
 
@@ -463,10 +464,16 @@ void nexus_program_errors_pool_slabs_add(uint64 slabs) {
   N_ERROR_POOL_UNLOCK();
 }
 
-void nexus_program_errors_pool_reset(void) {
+boolean nexus_program_errors_pool_try_reset(void) {
   NErrorSlab *current_slab;
 
   N_ERROR_POOL_LOCK();
+
+  if (n_error_pool_holds != 0U) {
+    N_ERROR_POOL_UNLOCK();
+
+    return FALSE;
+  }
 
   current_slab                = n_error_pool_head;
   current_slab->errors_in_use = 0;
@@ -478,6 +485,43 @@ void nexus_program_errors_pool_reset(void) {
 
   n_error_pool_current = n_error_pool_head;
 
+  N_ERROR_POOL_UNLOCK();
+
+  return TRUE;
+}
+
+void nexus_program_errors_pool_reset(void) {
+  boolean reset;
+
+  reset = nexus_program_errors_pool_try_reset();
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(reset, "error pool reset while asynchronous owners retain errors");
+}
+
+void nexus_program_errors_pool_hold(void) {
+  N_ERROR_POOL_LOCK();
+
+  if (n_error_pool_holds == UINT64_MAX_VAL) {
+    N_ERROR_POOL_UNLOCK();
+    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "error pool hold count overflow");
+
+    return;
+  }
+
+  n_error_pool_holds++;
+  N_ERROR_POOL_UNLOCK();
+}
+
+void nexus_program_errors_pool_release(void) {
+  N_ERROR_POOL_LOCK();
+
+  if (n_error_pool_holds == 0U) {
+    N_ERROR_POOL_UNLOCK();
+    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "error pool release without a hold");
+
+    return;
+  }
+
+  n_error_pool_holds--;
   N_ERROR_POOL_UNLOCK();
 }
 
