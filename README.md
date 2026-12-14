@@ -145,3 +145,47 @@ ctest --test-dir build/Debug --output-on-failure -R '^nexus(_network)?_tests$'
 Consumers link the CMake target `Nexus::Nexus`. Debug builds enable developer
 assertions, memory guards, and allocation tracing consistently in the library
 and its consumers; other configurations disable those development facilities.
+
+## Structured reports
+
+Nexus reports retain copied, typed content independently of an output target.
+A builder composes sections, fields, groups, paragraphs, lists, tables, notices,
+literals, separators, and series through a small generic element descriptor.
+Finalization transfers an immutable report; resetting the builder starts another
+without altering reports already finalized. A finalized report can be inspected
+and rendered repeatedly or concurrently to independent destinations.
+
+Storage type, semantic unit, notation/scaling, and presentation style are separate
+value properties. Typed constructors avoid selecting incompatible storage kinds.
+Caller-defined units, rate denominators and custom formatters remain available.
+IEC notation scales caller-defined units by powers of 1024; SI uses powers of
+1000. Explicit scale/prefix overrides automatic selection.
+The count/size/duration/rate constructors are convenience annotations on ordinary
+values. Report composition performs no statistical computations: series retain
+supplied coordinates, values and optional bounds, with semantic tags for custom
+renderers. Blaze remains responsible for numerical analysis.
+
+Columns retain machine keys, headings, type expectations, explicit missing data,
+independent formatting and layout, optional visibility/priority, spanning group
+labels, summary rows and individual/common scaling policies. Budgets constrain
+retained elements, values, text, rows and columns; there is no fixed 16-column
+ceiling. Generic hierarchy uses stable handles, independent of list storage.
+
+The plain-text renderer controls alignment, wrapping, truncation, optional columns,
+units and depth. ANSI role themes and Unicode display-width callbacks belong to
+that renderer, not to the document. Default rendering is unstyled. The default
+width convention counts codepoints; a terminal-aware caller may supply wide and
+combining character widths. Custom renderers inspect original values through the
+public report API; HTML, JSON, Markdown and interactive graphics need not become
+foundational dependencies.
+
+Renderers write through a caller-owned callback. Writes consume every supplied
+byte or fail; nontransactional destinations can retain a partial prefix. Optional
+begin/commit/rollback hooks allow atomic destinations. The string-builder adapter
+rolls back to its original length on failure. Output is buffered before delivery
+so small layout fragments do not become individual file/network writes.
+
+`nexus_report_tests` covers retained ownership and lifecycle, original numerical
+values across different renderers, column typing/scaling, optional columns,
+Unicode widths, themes, explicit missing values, capacity failures, and atomic
+versus partial output behavior.

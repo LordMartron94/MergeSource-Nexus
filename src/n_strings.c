@@ -731,3 +731,28 @@ uint32 nexus_strings_utf8_decode(const byte *text, uint_large length, uint32 *ou
 
   return continuations + 1U;
 }
+
+NexusError *nexus_strings_string_builder_append_bytes(NexusStringBuilder *builder, const byte *bytes, uint_large size) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(builder != NULL && (bytes != NULL || size == 0U), "builder and nonempty source are required");
+
+  if (size >= UINT_LARGE_MAX_VAL - builder->length) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED, "String builder length overflow");
+  }
+
+  error = _nexus_strings_string_builder_ensure_capacity(builder, size);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return NEXUS_PROGRAM_ERRORS_FORWARD(error);
+  }
+
+  if (size != 0U) {
+    nexus_memory_bytes_copy(bytes, builder->buffer + builder->length, size);
+  }
+
+  builder->length += size;
+  builder->buffer[builder->length] = '\0';
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}

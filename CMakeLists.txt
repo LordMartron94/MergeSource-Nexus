@@ -63,6 +63,7 @@ file(GLOB nexus_test_sources CONFIGURE_DEPENDS
 )
 if(BUILD_TESTING AND nexus_test_sources)
     list(REMOVE_ITEM nexus_test_sources
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_report_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_random_range_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_shuffle_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_network_tests.c"
@@ -140,4 +141,10 @@ if(BUILD_TESTING AND nexus_test_sources)
     target_link_libraries(nexus_mapping_tests PRIVATE MergeSource::Options Nexus::Nexus)
     add_test(NAME nexus_mapping_tests COMMAND nexus_mapping_tests)
     set_tests_properties(nexus_mapping_tests PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+endif()
+
+if(BUILD_TESTING)
+    add_executable(nexus_report_tests tests/n_report_tests.c)
+    target_link_libraries(nexus_report_tests PRIVATE MergeSource::Options Nexus::Nexus)
+    add_test(NAME nexus_report_tests COMMAND nexus_report_tests)
 endif()

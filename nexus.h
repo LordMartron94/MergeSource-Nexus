@@ -7554,6 +7554,357 @@ Summary: writes percent_value (already on a 0-100 scale) with decimal_places fra
 extern NEXUS_NODISCARD NexusStringFormatResult nexus_strings_percent_format_f_real(char *string, uint_large max_string_length, f_real percent_value,
                                                                                    uint32 decimal_places);
 
+/* ---------------------------------------------------------------------------- */
+/* STRUCTURED REPORTS                                                           */
+/* ---------------------------------------------------------------------------- */
+
+#define NEXUS_ERROR_REPORT_FACILITY NEXUS_PROGRAM_ERROR_FACILITY_IDENTIFIER_CREATE('R', 'P', 'R', 'T')
+#define NEXUS_REPORT_ERROR_LIST(X, library, facility)                                                                                                \
+  X(NEXUS_REPORT_ERROR_CAPACITY_EXCEEDED, 0U, 1U, library, facility)                                                                                 \
+  X(NEXUS_REPORT_ERROR_INVALID, 0U, 2U, library, facility)                                                                                           \
+  X(NEXUS_REPORT_ERROR_STATE, 0U, 3U, library, facility)                                                                                             \
+  X(NEXUS_REPORT_ERROR_RENDER, 0U, 4U, library, facility)                                                                                            \
+  X(NEXUS_REPORT_ERROR_OUTPUT, 0U, 5U, library, facility)
+NEXUS_ERROR_FACILITY_DEFINE(NexusReportError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_REPORT_FACILITY, NEXUS_REPORT_ERROR_LIST)
+
+typedef struct NexusReport        NexusReport;
+typedef struct NexusReportBuilder NexusReportBuilder;
+typedef struct NexusReportValue   NexusReportValue;
+typedef struct NexusReportWriter  NexusReportWriter;
+typedef uint_large                NexusReportElementID; /* Zero is the document root. */
+
+typedef enum NexusReportValueType {
+  NRVT_NULL,
+  NRVT_BOOLEAN,
+  NRVT_INT64,
+  NRVT_UINT64,
+  NRVT_REAL64,
+  NRVT_STRING,
+  NRVT_ANY /* Column constraint only; never a stored value. */
+} NexusReportValueType;
+
+typedef enum NexusReportTone {
+  NRT_NORMAL,
+  NRT_TITLE,
+  NRT_MUTED,
+  NRT_POSITIVE,
+  NRT_WARNING,
+  NRT_NEGATIVE
+} NexusReportTone;
+
+typedef enum NexusReportAlignment {
+  NRA_AUTO,
+  NRA_LEFT,
+  NRA_RIGHT,
+  NRA_CENTER
+} NexusReportAlignment;
+
+typedef enum NexusReportUnitBasis {
+  NRUB_GENERIC,
+  NRUB_BYTES,
+  NRUB_SECONDS
+} NexusReportUnitBasis;
+
+/*
+Summary: semantic unit independently of storage and notation.
+Fields: symbol  base-unit spelling, e.g. "B", "s", "ops", "m" or ""
+  denominator  optional rate denominator, e.g. "s"
+  multiplier  stored value times multiplier is the base-unit quantity
+  basis  selects existing Nexus byte/time formatting primitives for AUTO
+Ownership: strings are borrowed for construction, then copied into the report.
+*/
+typedef struct NexusReportUnit {
+  const char          *symbol;
+  const char          *denominator;
+  real64               multiplier;
+  NexusReportUnitBasis basis;
+} NexusReportUnit;
+
+typedef enum NexusReportNotation {
+  NREN_INHERIT,
+  NREN_AUTO,
+  NREN_EXACT,
+  NREN_DECIMAL,
+  NREN_SCIENTIFIC,
+  NREN_HEXADECIMAL,
+  NREN_SI,
+  NREN_IEC,
+  NREN_PERCENTAGE
+} NexusReportNotation;
+
+/* Summary: custom textual formatting; write through nexus_report_writer_write. */
+typedef NexusError *NexusReportFormatFunc(const NexusReportValue *value, NexusReportWriter *writer, void *user_data);
+
+/*
+Summary: notation and scaling independently of value type and unit.
+Fields: scale  zero selects automatic scaling; positive fixes a base-unit divisor
+  prefix  explicit display prefix accompanying a fixed scale, e.g. "m" or "Mi"
+  custom  optional caller formatter; its user_data must outlive rendering
+*/
+typedef struct NexusReportFormat {
+  NexusReportNotation    notation;
+  real64                 scale;
+  const char            *prefix;
+  NexusReportFormatFunc *custom;
+  void                  *user_data;
+} NexusReportFormat;
+
+typedef struct NexusReportStyle {
+  NexusReportTone      tone;
+  NexusReportAlignment alignment;
+  uint32               precision; /* Decimal places; UINT32_MAX means inherit in columns. */
+  boolean              emphasis;
+} NexusReportStyle;
+
+/*
+Summary: one retained typed value with orthogonal semantics and presentation.
+Ownership: constructors borrow strings; report insertion copies all strings.
+  Callback user_data remains caller-owned until the report's last rendering.
+*/
+struct NexusReportValue {
+  NexusReportValueType type;
+  union {
+    boolean     boolean_value;
+    int64       signed_value;
+    uint64      unsigned_value;
+    real64      real_value;
+    const char *text;
+  } data;
+  NexusReportUnit   unit;
+  NexusReportFormat format;
+  NexusReportStyle  style;
+};
+
+/* Summary: typed constructors; storage type cannot be selected incompatibly. */
+extern NexusReportValue nexus_report_value_null(void);
+extern NexusReportValue nexus_report_value_boolean(boolean number);
+extern NexusReportValue nexus_report_value_int64(int64 number);
+extern NexusReportValue nexus_report_value_uint64(uint64 number);
+extern NexusReportValue nexus_report_value_real64(real64 number);
+extern NexusReportValue nexus_report_value_text(const char *text);
+/* Summary: conveniences that annotate ordinary typed values, without new storage kinds. */
+extern NexusReportValue nexus_report_value_count(uint64 number);
+extern NexusReportValue nexus_report_value_bytes(uint64 number);
+extern NexusReportValue nexus_report_value_duration(real64 nanoseconds);
+extern NexusReportValue nexus_report_value_byte_rate(real64 rate);
+
+typedef enum NexusReportWrap {
+  NRW_TRUNCATE,
+  NRW_WRAP,
+  NRW_PRESERVE
+} NexusReportWrap;
+
+typedef enum NexusReportScalePolicy {
+  NRSP_INDIVIDUAL,
+  NRSP_COLUMN
+} NexusReportScalePolicy;
+
+/*
+Summary: identity, typing, formatting and layout for one table column.
+Description: NULL unit.symbol and INHERIT notation retain each cell's metadata.
+  Null values are always allowed and render with missing_text. Optional columns
+  with lower priority disappear first in a narrow plain-text rendering. Group
+  labels form a shared header line. NRSP_COLUMN chooses one common scale.
+*/
+typedef struct NexusReportColumnDescriptor {
+  const char            *key;
+  const char            *heading;
+  const char            *group;
+  const char            *missing_text;
+  NexusReportValueType   expected_type;
+  NexusReportUnit        unit;
+  NexusReportFormat      format;
+  NexusReportStyle       style;
+  uint32                 minimum_width;
+  uint32                 maximum_width;
+  uint32                 priority;
+  NexusReportWrap        wrapping;
+  NexusReportScalePolicy scaling;
+  boolean                visible;
+  boolean                optional;
+} NexusReportColumnDescriptor;
+extern NexusReportColumnDescriptor nexus_report_column_make(const char *key, const char *heading, NexusReportValueType expected_type);
+
+typedef enum NexusReportElementKind {
+  NREK_SECTION,
+  NREK_PARAGRAPH,
+  NREK_FIELD,
+  NREK_FIELD_GROUP,
+  NREK_TABLE,
+  NREK_ROW,
+  NREK_LIST,
+  NREK_ITEM,
+  NREK_SERIES,
+  NREK_NOTICE,
+  NREK_LITERAL,
+  NREK_SEPARATOR
+} NexusReportElementKind;
+
+/*
+Summary: one observation, including optional coordinate and lower/upper bounds.
+Description: null values represent unavailable coordinates/bounds. A series'
+  semantic tag may identify a histogram, distribution, interval, comparison or
+  time series. Blaze supplies computations; reports retain the supplied data.
+*/
+typedef struct NexusReportPoint {
+  NexusReportValue coordinate;
+  NexusReportValue value;
+  NexusReportValue lower;
+  NexusReportValue upper;
+} NexusReportPoint;
+
+/*
+Summary: orthogonal document element; only fields relevant to kind are used.
+Fields: parent  zero is root; otherwise an earlier container element
+  key  stable caller-selected machine-readable identity
+  semantic  optional interpretation for specialized/custom renderers
+  values  field/item value or table row's cells
+  columns  a table's descriptors
+  points  a series' observations; no statistical calculations occur
+  ordered  a list uses ordinal markers when TRUE
+  summary  row is a summary, distinguished without changing its value types
+Ownership: insertion copies strings, arrays and all values into the report.
+*/
+typedef struct NexusReportElementDescriptor {
+  NexusReportElementKind             kind;
+  NexusReportElementID               parent;
+  const char                        *key;
+  const char                        *text;
+  const char                        *semantic;
+  NexusReportStyle                   style;
+  const NexusReportValue            *values;
+  uint_large                         value_count;
+  const NexusReportColumnDescriptor *columns;
+  uint32                             column_count;
+  const NexusReportPoint            *points;
+  uint_large                         point_count;
+  boolean                            ordered;
+  boolean                            summary;
+} NexusReportElementDescriptor;
+
+typedef struct NexusReportElementView {
+  NexusReportElementDescriptor content;
+  NexusReportElementID         id;
+  NexusReportElementID         first_child;
+  NexusReportElementID         next_sibling;
+} NexusReportElementView;
+
+/* Summary: configurable retained-model budgets; no fixed column ceiling. */
+typedef struct NexusReportConfiguration {
+  uint_large element_limit;
+  uint_large value_limit;
+  uint_large text_byte_limit;
+  uint32     column_limit;
+  uint32     row_limit;
+} NexusReportConfiguration;
+extern NexusReportConfiguration nexus_report_configuration_default(void);
+/*
+Summary: creates an independent retained report builder; no output destination.
+Ownership: owns the unfinished report until finalize transfers it to the caller.
+Errors: invalid limits assert; Nexus allocation aborts on exhaustion.
+Thread-safety: externally serialize mutation. Finalized reports are immutable.
+*/
+extern NexusReportBuilder *nexus_report_builder_create(const NexusReportConfiguration *configuration);
+extern void                nexus_report_builder_destroy(NexusReportBuilder *builder);
+/* Summary: discards unfinished content and starts an empty report under the same budgets. */
+extern void nexus_report_builder_reset(NexusReportBuilder *builder);
+/*
+Summary: adds a copied element, returning a stable report-local handle.
+Params: out_id  optional out, unchanged on failure
+Errors: invalid content/type/hierarchy returns REPORT_ERROR_INVALID, exhausted
+  budgets return CAPACITY_EXCEEDED, finalized builders return STATE.
+  NULL builder/descriptor asserts. A failed insertion publishes no element.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_report_element_add(NexusReportBuilder *builder, const NexusReportElementDescriptor *descriptor,
+                                                            NexusReportElementID *out_id);
+/*
+Summary: validates scopes and transfers an immutable report for repeated rendering.
+Ownership: caller destroys report; builder may then reset and construct another.
+Errors: open scopes/tables or an already finalized builder return STATE.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_report_builder_finalize(NexusReportBuilder *builder, NexusReport **out_report);
+extern void                        nexus_report_destroy(NexusReport *report);
+extern uint_large                  nexus_report_element_count_get(const NexusReport *report);
+/* Summary: borrows original typed content by stable ID; FALSE when absent. */
+extern boolean nexus_report_element_get(const NexusReport *report, NexusReportElementID id, NexusReportElementView *out_element);
+
+/* Summary: scoped convenience composition atop the generic element model. */
+extern NEXUS_NODISCARD NexusError *nexus_report_section_begin(NexusReportBuilder *builder, const char *key, const char *title);
+extern NEXUS_NODISCARD NexusError *nexus_report_section_end(NexusReportBuilder *builder);
+extern NEXUS_NODISCARD NexusError *nexus_report_title(NexusReportBuilder *builder, uint32 level, const char *text);
+extern NEXUS_NODISCARD NexusError *nexus_report_description(NexusReportBuilder *builder, const char *text);
+extern NEXUS_NODISCARD NexusError *nexus_report_field(NexusReportBuilder *builder, const char *label, NexusReportValue value);
+extern NEXUS_NODISCARD NexusError *nexus_report_literal(NexusReportBuilder *builder, const char *text);
+extern NEXUS_NODISCARD NexusError *nexus_report_table_begin_columns(NexusReportBuilder *builder, const NexusReportColumnDescriptor *columns,
+                                                                    uint32 count);
+extern NEXUS_NODISCARD NexusError *nexus_report_table_begin(NexusReportBuilder *builder, const char *const *headings, uint32 count);
+extern NEXUS_NODISCARD NexusError *nexus_report_table_row(NexusReportBuilder *builder, const NexusReportValue *values, uint32 count);
+extern NEXUS_NODISCARD NexusError *nexus_report_table_end(NexusReportBuilder *builder);
+
+/*
+Summary: a write callback consumes all bytes or returns an error.
+Description: without a transaction callback, failures can leave a written prefix.
+  A transaction callback must implement begin/commit/rollback for atomic output;
+  commit failure must remain rollback-capable. No output destination is owned.
+*/
+typedef NexusError *NexusReportWriteFunc(const byte *bytes, uint_large size, void *user_data);
+typedef enum NexusReportTransactionAction {
+  NRTA_BEGIN,
+  NRTA_COMMIT,
+  NRTA_ROLLBACK
+} NexusReportTransactionAction;
+typedef NexusError *NexusReportTransactionFunc(NexusReportTransactionAction action, void *user_data);
+struct NexusReportWriter {
+  NexusReportWriteFunc       *write;
+  NexusReportTransactionFunc *transaction;
+  void                       *user_data;
+};
+extern NEXUS_NODISCARD NexusError *nexus_report_writer_write(NexusReportWriter *writer, const byte *bytes, uint_large size);
+
+/* Summary: renderer-owned role mapping; ANSI is explicit, never inferred from data. */
+typedef struct NexusReportTheme {
+  const char *emphasis; /* Optional renderer-specific emphasis prefix. */
+  const char *roles[6]; /* Indexed by NexusReportTone; NORMAL is also the reset. */
+} NexusReportTheme;
+/* Summary: terminal-specific width of one Unicode codepoint; default is one. */
+typedef uint32 NexusReportDisplayWidthFunc(uint32 codepoint, void *user_data);
+
+typedef struct NexusReportTextOptions {
+  uint32                       width;
+  uint32                       column_width;
+  uint32                       depth_limit;
+  const NexusReportTheme      *theme; /* NULL is unstyled plain text. */
+  NexusReportDisplayWidthFunc *display_width;
+  void                        *display_width_data;
+} NexusReportTextOptions;
+extern NexusReportTextOptions nexus_report_text_options_default(void);
+extern NexusReportTheme       nexus_report_theme_ansi(void);
+/* Summary: custom renderers inspect original values through the immutable report API. */
+typedef NexusError *NexusReportRenderFunc(const NexusReport *report, const void *renderer_context, NexusReportWriter *writer);
+/*
+Summary: renders through a selected renderer, with optional transactional output.
+Description: NULL renderer selects plain text; its context is TextOptions or NULL.
+Errors: invalid/unfinalized reports return STATE. Renderer, output and rollback
+  failures have distinct REPORT_ERROR_RENDER/OUTPUT chains with original causes.
+Thread-safety: finalized reports may render concurrently to independent writers;
+  callback contexts must also support that use.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_report_render(const NexusReport *report, NexusReportRenderFunc *renderer, const void *renderer_context,
+                                                       NexusReportWriter *writer);
+extern NEXUS_NODISCARD NexusError *nexus_report_render_plain(const NexusReport *report, const void *text_options, NexusReportWriter *writer);
+/*
+Summary: atomic string-builder adapter; preserves the existing prefix on failure.
+Ownership: borrows destination only during rendering; grows it under its policy.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_report_render_to_string(const NexusReport *report, NexusReportRenderFunc *renderer,
+                                                                 const void *renderer_context, NexusStringBuilder *destination);
+/*
+Summary: binary-safe string-builder append; source must not alias builder storage.
+Errors: NULL/invalid arguments assert; capacity/length overflow returns a string
+  capacity error, without changing length or existing text.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_strings_string_builder_append_bytes(NexusStringBuilder *builder, const byte *bytes, uint_large size);
+
 #include <ctype.h>
 
 /*
