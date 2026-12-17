@@ -13,6 +13,23 @@ primitive types, errors and assertions, memory, containers, strings, files,
 processes, signals, threads, time, entropy, random generation, hashing, identity,
 and Internet networking.
 
+For byte decoding with a byte order selected once, initialize a
+`NexusByteReader` with `NBO_LSB` (little-endian) or `NBO_MSB` (big-endian):
+
+```c
+NexusByteReader reader;
+uint32 value;
+
+nexus_bits_reader_initialize(&reader, NBO_MSB);
+value = nexus_bits_reader_uint32_read(&reader, bytes + offset);
+```
+
+The reader stores only the byte order. Each call accepts a byte pointer;
+the caller supplies enough readable bytes and controls offsets. Reads
+allocate nothing and leave the reader unchanged. The typed read functions
+cover uint16/32/64, int16/32/64, and real32/64, alongside the existing
+explicit `_lsb` and `_msb` decoders.
+
 ## Building outside MergeSource
 
 Requires CMake 3.20 or newer, Git, and a C compiler. Linux is the validated
@@ -189,3 +206,29 @@ so small layout fragments do not become individual file/network writes.
 values across different renderers, column typing/scaling, optional columns,
 Unicode widths, themes, explicit missing values, capacity failures, and atomic
 versus partial output behavior.
+
+## Cryptographic hashes
+
+`nexus_hash_digest` and its named SHA-256, SHA-512, BLAKE2b-512, BLAKE2s-256,
+and BLAKE3 entry points produce canonical digest bytes. For streaming input,
+create a `NexusHashContext`, update it, finalize into caller storage, and
+always destroy it, including after an error. HMAC-SHA-256 and HMAC-SHA-512
+produce full-length authentication tags; `nexus_hash_equal_constant_time`
+compares validated equal-length tags. Existing XXH3 remains noncryptographic.
+
+Argon2id v1.3 derives 32 bytes with a 16-byte salt. Generate a fresh salt
+with `nexus_entropy_system_fill`, persist the salt, costs, version and digest,
+and bound stored costs against your resource policy before verification.
+The default costs are 64 MiB total memory, three passes and four lanes.
+
+Builds require OpenSSL 3 development files. CMake fetches pinned BLAKE3 1.8.2
+and Argon2 20190702 backends; BLAKE3's build also requires a C++ compiler.
+`-DNEXUS_HASH_ENABLE_BLAKE3=OFF` and `-DNEXUS_HASH_ENABLE_ARGON2ID=OFF` disable
+those dependencies explicitly. Disabled entry points return
+`GLOBAL_NEXUS_HASH_ERROR_UNSUPPORTED`; no other algorithm is substituted.
+Backend headers and types are private. See the proposed decision
+[0015-cryptographic-hash-backends](adr/0015-cryptographic-hash-backends.md).
+
+Build target `nexus_hash_crypto_tests` and run
+`ctest --test-dir <build-directory> -R '^nexus_hash_crypto_tests$' --output-on-failure`
+for the focused crypto regression suite.

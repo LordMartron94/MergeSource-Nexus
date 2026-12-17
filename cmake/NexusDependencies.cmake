@@ -42,3 +42,49 @@ if(NOT TARGET External::xxhash)
     target_include_directories(nexus_xxhash SYSTEM PUBLIC "${nexus_xxhash_SOURCE_DIR}")
     set_target_properties(nexus_xxhash PROPERTIES C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 endif()
+
+# Backend types remain private to n_hash_crypto.c. OpenSSL 3 supplies EVP_Q_mac.
+find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
+option(NEXUS_HASH_ENABLE_BLAKE3 "Enable the BLAKE3 backend" ON)
+option(NEXUS_HASH_ENABLE_ARGON2ID "Enable the Argon2id backend" ON)
+add_library(nexus_crypto_dependencies INTERFACE)
+target_link_libraries(nexus_crypto_dependencies INTERFACE OpenSSL::Crypto)
+target_compile_definitions(nexus_crypto_dependencies INTERFACE
+    NEXUS_HASH_ENABLE_BLAKE3=$<BOOL:${NEXUS_HASH_ENABLE_BLAKE3}>
+    NEXUS_HASH_ENABLE_ARGON2ID=$<BOOL:${NEXUS_HASH_ENABLE_ARGON2ID}>
+)
+if(NEXUS_HASH_ENABLE_BLAKE3)
+    include(FetchContent)
+    FetchContent_Declare(nexus_blake3
+        GIT_REPOSITORY https://github.com/BLAKE3-team/BLAKE3.git
+        GIT_TAG df610ddc3b93841ffc59a87e3da659a15910eb46
+        SOURCE_SUBDIR c
+    )
+    FetchContent_MakeAvailable(nexus_blake3)
+    set_target_properties(blake3 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    # The backend uses C99 internally; its C89-compatible header does not
+    # require upgrading Nexus or its clients to the backend's dialect.
+    target_link_libraries(nexus_crypto_dependencies INTERFACE $<LINK_ONLY:BLAKE3::blake3>)
+    target_include_directories(nexus_crypto_dependencies SYSTEM INTERFACE
+        $<TARGET_PROPERTY:BLAKE3::blake3,INTERFACE_INCLUDE_DIRECTORIES>)
+endif()
+if(NEXUS_HASH_ENABLE_ARGON2ID)
+    include(FetchContent)
+    FetchContent_Declare(nexus_argon2_source
+        GIT_REPOSITORY https://github.com/P-H-C/phc-winner-argon2.git
+        GIT_TAG 62358ba2123abd17fccf2a108a301d4b52c01a7c
+    )
+    FetchContent_MakeAvailable(nexus_argon2_source)
+    add_library(nexus_argon2 STATIC
+        ${nexus_argon2_source_SOURCE_DIR}/src/argon2.c
+        ${nexus_argon2_source_SOURCE_DIR}/src/core.c
+        ${nexus_argon2_source_SOURCE_DIR}/src/blake2/blake2b.c
+        ${nexus_argon2_source_SOURCE_DIR}/src/thread.c
+        ${nexus_argon2_source_SOURCE_DIR}/src/encoding.c
+        ${nexus_argon2_source_SOURCE_DIR}/src/ref.c
+    )
+    target_include_directories(nexus_argon2 SYSTEM PUBLIC ${nexus_argon2_source_SOURCE_DIR}/include)
+    target_link_libraries(nexus_argon2 PRIVATE Threads::Threads)
+    set_target_properties(nexus_argon2 PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(nexus_crypto_dependencies INTERFACE nexus_argon2)
+endif()

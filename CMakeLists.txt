@@ -38,7 +38,7 @@ add_library(nexus SHARED ${nexus_sources})
 add_library(Nexus::Nexus ALIAS nexus)
 target_include_directories(nexus PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(nexus
-    PRIVATE ${nexus_project_options} Threads::Threads ${CMAKE_DL_LIBS}
+    PRIVATE ${nexus_project_options} Threads::Threads ${CMAKE_DL_LIBS} nexus_crypto_dependencies
     PUBLIC nexus_c89_extensions External::stb External::xxhash
 )
 if(UNIX)
@@ -69,6 +69,7 @@ file(GLOB nexus_test_sources CONFIGURE_DEPENDS
 )
 if(BUILD_TESTING AND nexus_test_sources)
     list(REMOVE_ITEM nexus_test_sources
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_hash_crypto_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_report_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_random_range_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_shuffle_tests.c"
@@ -85,6 +86,13 @@ if(BUILD_TESTING AND nexus_test_sources)
     add_executable(nexus_tests ${nexus_test_sources})
     target_link_libraries(nexus_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
     add_test(NAME nexus_tests COMMAND nexus_tests)
+
+    add_executable(nexus_hash_crypto_tests tests/n_hash_crypto_tests.c)
+    target_compile_definitions(nexus_hash_crypto_tests PRIVATE
+        NEXUS_HASH_ENABLE_BLAKE3=$<BOOL:${NEXUS_HASH_ENABLE_BLAKE3}>
+        NEXUS_HASH_ENABLE_ARGON2ID=$<BOOL:${NEXUS_HASH_ENABLE_ARGON2ID}>)
+    target_link_libraries(nexus_hash_crypto_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
+    add_test(NAME nexus_hash_crypto_tests COMMAND nexus_hash_crypto_tests)
 
     add_executable(nexus_random_range_tests tests/n_random_range_tests.c)
     target_link_libraries(nexus_random_range_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
@@ -129,7 +137,7 @@ if(BUILD_TESTING AND nexus_test_sources)
     target_compile_definitions(nexus_filesystem_builtin_regex_tests PRIVATE
         NEXUS_FILESYSTEM_BUILTIN_REGEX=1 $<TARGET_PROPERTY:nexus,INTERFACE_COMPILE_DEFINITIONS>)
     target_link_libraries(nexus_filesystem_builtin_regex_tests PRIVATE
-        ${nexus_project_options} Threads::Threads ${CMAKE_DL_LIBS} nexus_c89_extensions External::stb External::xxhash)
+        ${nexus_project_options} Threads::Threads ${CMAKE_DL_LIBS} nexus_crypto_dependencies nexus_c89_extensions External::stb External::xxhash)
     if(UNIX)
         target_link_libraries(nexus_filesystem_builtin_regex_tests PRIVATE m)
     endif()

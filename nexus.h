@@ -3157,6 +3157,207 @@ Errors: NULL data with nonzero byte_count is a programmer error (asserts).
 */
 extern uint128 nexus_hash_xxh3_128_seeded(const void *data, uint_large byte_count, uint64 seed);
 
+/* Cryptographic hashes. Digests are canonical byte strings, not native integers. */
+#define NEXUS_ERROR_HASH_FACILITY NEXUS_PROGRAM_ERROR_FACILITY_IDENTIFIER_CREATE('H', 'A', 'S', 'H')
+
+typedef enum NexusHashErrorCategory {
+  NHEC_BACKEND,
+  NHEC_INPUT,
+  NHEC_COUNT
+} NexusHashErrorCategory;
+
+#define NEXUS_HASH_ERROR_LIST(X, library, facility)                                                                                                  \
+  X(NEXUS_HASH_ERROR_BACKEND_FAILED, NHEC_BACKEND, 1, library, facility)                                                                             \
+  X(NEXUS_HASH_ERROR_UNSUPPORTED, NHEC_BACKEND, 2, library, facility)                                                                                \
+  X(NEXUS_HASH_ERROR_INPUT_TOO_LARGE, NHEC_INPUT, 1, library, facility)                                                                              \
+  X(NEXUS_HASH_ERROR_PARAMETERS_INVALID, NHEC_INPUT, 2, library, facility)
+NEXUS_ERROR_FACILITY_DEFINE(NexusHashError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_HASH_FACILITY, NEXUS_HASH_ERROR_LIST)
+
+#define NEXUS_HASH_SHA256_SIZE        32U
+#define NEXUS_HASH_SHA512_SIZE        64U
+#define NEXUS_HASH_BLAKE2B512_SIZE    64U
+#define NEXUS_HASH_BLAKE2S256_SIZE    32U
+#define NEXUS_HASH_BLAKE3_SIZE        32U
+#define NEXUS_HASH_DIGEST_SIZE_MAX    64U
+#define NEXUS_HASH_ARGON2ID_SALT_SIZE 16U
+#define NEXUS_HASH_ARGON2ID_SIZE      32U
+#define NEXUS_HASH_ARGON2ID_VERSION   0x13U
+
+typedef enum NexusHashAlgorithm {
+  NHA_SHA256,
+  NHA_SHA512,
+  NHA_BLAKE2B512,
+  NHA_BLAKE2S256,
+  NHA_BLAKE3,
+  NHA_COUNT
+} NexusHashAlgorithm;
+
+/*
+Summary: one owned streaming digest, independent of the backend representation.
+Ownership: release with nexus_hash_context_destroy, even after an error.
+Thread-safety: exclusive access per context. Synchronize fallible operations
+  with Nexus's shared error pool and allocator, which are not thread-safe.
+*/
+typedef struct NexusHashContext NexusHashContext;
+
+/*
+Summary: returns the canonical digest size in bytes, even if a backend is disabled.
+Errors: an unknown algorithm asserts in every build.
+*/
+extern uint32 nexus_hash_digest_size_get(NexusHashAlgorithm algorithm);
+
+/*
+Summary: creates an active digest context; out_context is NULL on failure.
+Errors: NULL out_context or unknown algorithm asserts in every build. Returns
+  GLOBAL_NEXUS_HASH_ERROR_UNSUPPORTED for an explicitly disabled backend,
+  GLOBAL_NEXUS_HASH_ERROR_BACKEND_FAILED on backend allocation or initialization
+  failure. Nexus context allocation itself aborts on exhaustion.
+Ownership: caller destroys the returned context.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_hash_context_create(NexusHashAlgorithm algorithm, NexusHashContext **out_context);
+
+/*
+Summary: appends bytes to an active digest. NULL data is allowed for zero bytes.
+Errors: NULL/inactive context or NULL data with nonzero count asserts in every
+  build. Returns GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE if the cumulative byte
+  limit is exceeded, or GLOBAL_NEXUS_HASH_ERROR_BACKEND_FAILED. On error the
+  context becomes inactive and must be destroyed.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_hash_context_update(NexusHashContext *context, const void *data, uint_large byte_count);
+
+/*
+Summary: writes exactly the algorithm's digest size; makes the context inactive.
+Params: out_digest  caller storage of at least capacity bytes
+Errors: NULL/inactive context, NULL output or insufficient capacity asserts in
+  every build. Returns GLOBAL_NEXUS_HASH_ERROR_BACKEND_FAILED; output unchanged
+  on failure. Destroy the context after either outcome.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_hash_context_finalize(NexusHashContext *context, byte *out_digest, uint_large capacity);
+
+/*
+Summary: releases an active, completed or failed context.
+Errors: NULL context asserts in every build.
+*/
+extern void nexus_hash_context_destroy(NexusHashContext *context);
+
+/*
+Summary: computes a complete digest in one call, with canonical byte order.
+Params: data  borrowed; NULL only with zero count
+        out_digest  caller-owned buffer of at least capacity bytes
+Errors: unknown algorithm, NULL data with nonzero count, NULL output or short
+  capacity asserts in every build. Returns the same errors as context create,
+  update and finalize. Output unchanged on failure.
+Thread-safety: synchronize with the shared Nexus error pool and allocator.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_hash_digest(NexusHashAlgorithm algorithm, const void *data, uint_large byte_count, byte *out_digest,
+                                                     uint_large capacity);
+
+/*
+Summary: named one-shot digest operations; identical contract to nexus_hash_digest.
+Params: out_digest  at least the named digest size in writable bytes
+Errors: as nexus_hash_digest; caller supplies the full fixed-size output buffer.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_hash_sha256(const void *data, uint_large byte_count, byte out_digest[NEXUS_HASH_SHA256_SIZE]);
+extern NEXUS_NODISCARD NexusError *nexus_hash_sha512(const void *data, uint_large byte_count, byte out_digest[NEXUS_HASH_SHA512_SIZE]);
+extern NEXUS_NODISCARD NexusError *nexus_hash_blake2b512(const void *data, uint_large byte_count, byte out_digest[NEXUS_HASH_BLAKE2B512_SIZE]);
+extern NEXUS_NODISCARD NexusError *nexus_hash_blake2s256(const void *data, uint_large byte_count, byte out_digest[NEXUS_HASH_BLAKE2S256_SIZE]);
+extern NEXUS_NODISCARD NexusError *nexus_hash_blake3(const void *data, uint_large byte_count, byte out_digest[NEXUS_HASH_BLAKE3_SIZE]);
+
+/*
+Summary: computes HMAC using SHA-256 or SHA-512 (full-length tag).
+Params: key, data  borrowed; either may be NULL only if its length is zero
+        out_tag    writable buffer of the named digest size
+Errors: NULL nonempty input/key or NULL output asserts in every build. Returns
+  GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE or GLOBAL_NEXUS_HASH_ERROR_BACKEND_FAILED.
+  Output unchanged on failure. Use a high-entropy secret key for authentication.
+Thread-safety: synchronize with the shared Nexus error pool and allocator.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_hash_hmac_sha256(const void *key, uint_large key_size, const void *data, uint_large byte_count,
+                                                          byte out_tag[NEXUS_HASH_SHA256_SIZE]);
+extern NEXUS_NODISCARD NexusError *nexus_hash_hmac_sha512(const void *key, uint_large key_size, const void *data, uint_large byte_count,
+                                                          byte out_tag[NEXUS_HASH_SHA512_SIZE]);
+
+/*
+Summary: compares equally sized byte strings in time independent of their contents.
+Errors: NULL input with nonzero byte_count asserts in every build. Zero bytes
+  compare equal. A count not representable as size_t asserts. Intended for comparing already validated full-length tags.
+Thread-safety: safe to call concurrently.
+*/
+extern boolean nexus_hash_equal_constant_time(const void *left, const void *right, uint_large byte_count);
+
+/*
+Summary: explicit Argon2id v1.3 costs. Memory is total KiB, not KiB per lane.
+Description: callers must bound all three costs against their resource policy
+  before hashing data from an untrusted credential record.
+*/
+typedef struct NexusHashArgon2idConfiguration {
+  uint32 memory_kib;
+  uint32 iterations;
+  uint32 parallelism;
+} NexusHashArgon2idConfiguration;
+
+/* Summary: RFC 9106 memory-constrained recommendation: 64 MiB, 3 passes, 4 lanes. */
+extern NexusHashArgon2idConfiguration nexus_hash_argon2id_configuration_default(void);
+
+/*
+Summary: derives a 32-byte Argon2id v1.3 digest with a 16-byte salt.
+Description: generate a fresh unpredictable salt with nexus_entropy_system_fill
+  for each new password. Persist salt, costs, version and digest together.
+  The caller owns resource-policy validation and password-buffer erasure.
+Params: password  borrowed bytes; NULL only if password_size is zero
+        salt      16 readable bytes; out_digest 32 writable bytes
+Errors: NULL configuration/salt/output or NULL nonempty password asserts in
+  every build. Returns GLOBAL_NEXUS_HASH_ERROR_PARAMETERS_INVALID for invalid
+  costs, GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE for oversized passwords,
+  GLOBAL_NEXUS_HASH_ERROR_UNSUPPORTED if disabled, or
+  GLOBAL_NEXUS_HASH_ERROR_BACKEND_FAILED. Output unchanged on failure.
+Thread-safety: synchronize with the shared Nexus error pool and allocator.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_hash_argon2id(const void *password, uint_large password_size, const byte salt[NEXUS_HASH_ARGON2ID_SALT_SIZE],
+                                                       const NexusHashArgon2idConfiguration *configuration,
+                                                       byte                                  out_digest[NEXUS_HASH_ARGON2ID_SIZE]);
+
+/*
+Summary: recomputes Argon2id and compares the full stored digest in constant time.
+Description: FALSE in out_matches on mismatch or failure. Mismatch is success,
+  not an error. Apply resource-policy bounds before calling with stored costs.
+Errors: as nexus_hash_argon2id; NULL expected_digest or out_matches also asserts
+  in every build.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_hash_argon2id_verify(const void *password, uint_large password_size,
+                                                              const byte                            salt[NEXUS_HASH_ARGON2ID_SALT_SIZE],
+                                                              const NexusHashArgon2idConfiguration *configuration,
+                                                              const byte expected_digest[NEXUS_HASH_ARGON2ID_SIZE], boolean *out_matches);
+
+#define NEXUS_HASH_HEX_STRING_LENGTH(digest_size) ((digest_size) * 2U)
+#define NEXUS_HASH_HEX_BUFFER_SIZE(digest_size)   (NEXUS_HASH_HEX_STRING_LENGTH(digest_size) + 1U)
+
+/*
+Summary: formats a binary digest as a lowercase hexadecimal string.
+Description: produces exactly two hexadecimal characters per digest byte,
+  preserving byte order and leading zeros, followed by a NUL terminator.
+Params:
+  digest        borrowed; may be NULL only when digest_size is zero
+  digest_size   length of the binary digest in bytes
+  out_string    caller-owned destination buffer; must not overlap digest
+  out_capacity  destination capacity in bytes, including the NUL terminator
+Errors: invalid pointers or insufficient destination capacity assert
+  in every build configuration.
+Thread-safety: reentrant; no shared mutable state.
+*/
+extern void nexus_hash_digest_format(const void *digest, uint_large digest_size, char *out_string, uint_large out_capacity);
+
+/*
+Summary: parses a hexadecimal string into a binary digest.
+Description: accepts uppercase and lowercase hexadecimal characters.
+  Requires exactly two characters per digest byte.
+  Prefixes, separators and whitespace are not accepted.
+Returns: TRUE on success, FALSE for malformed input.
+  Destination contents are unspecified on failure.
+Thread-safety: reentrant; no shared mutable state.
+*/
+extern NEXUS_NODISCARD boolean nexus_hash_digest_parse(const char *string, void *out_digest, uint_large digest_size);
+
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */
 /* IDENTITY                                                                     */
@@ -3623,6 +3824,129 @@ static NEXUS_MAYBE_UNUSED real32 nexus_bits_real32_from_bytes_msb(const byte *by
 
 static NEXUS_MAYBE_UNUSED real64 nexus_bits_real64_from_bytes_msb(const byte *bytes) /* NOLINT */ {
   return nexus_bits_real64_from_uint64(nexus_bits_uint64_from_bytes_msb(bytes));
+}
+
+/* ---------------------------------------------------------------------------- */
+/* CONFIGURED BYTE READER                                                       */
+/* ---------------------------------------------------------------------------- */
+
+/*
+Summary: byte order used to decode packed binary data.
+*/
+typedef enum NexusByteOrder {
+  NBO_LSB, /* Least significant byte first (little-endian). */
+  NBO_MSB  /* Most significant byte first (big-endian). */
+} NexusByteOrder;
+
+/*
+Summary: caller-owned byte-reader configuration without a buffer or cursor.
+Description:
+  Initialize with nexus_bits_reader_initialize before reading. Each read
+  borrows a new byte pointer and reads exactly sizeof(result type) bytes;
+  the caller supplies enough readable bytes, with no alignment requirement.
+  Reads never modify the reader or advance the byte pointer. NULL reader
+  or bytes pointers and an invalid byte order are programmer errors (asserts).
+  Fields are private by convention; use initialization to set the order.
+Ownership: no allocation or retained byte storage; copying the reader is safe.
+Thread-safety: initialized readers may be shared for concurrent reads;
+  initialization requires exclusive access. Byte storage must remain stable.
+Example:
+  NexusByteReader reader;
+  nexus_bits_reader_initialize(&reader, NBO_MSB);
+  value = nexus_bits_reader_uint32_read(&reader, bytes + offset);
+*/
+typedef struct NexusByteReader {
+  NexusByteOrder _byte_order;
+} NexusByteReader;
+
+/*
+Summary: initialize a byte reader with the byte order used by all its reads.
+*/
+static NEXUS_MAYBE_UNUSED void nexus_bits_reader_initialize(NexusByteReader *reader, NexusByteOrder byte_order) {
+  NEXUS_PROGRAM_PRECONDITION(reader != NULL, "bits reader: reader != NULL");
+  NEXUS_PROGRAM_PRECONDITION(byte_order == NBO_LSB || byte_order == NBO_MSB, "bits reader: invalid byte order");
+
+  reader->_byte_order = byte_order;
+}
+
+/*
+Summary: read a uint16 using the reader's configured byte order.
+*/
+static NEXUS_MAYBE_UNUSED uint16 nexus_bits_reader_uint16_read(const NexusByteReader *reader, const byte *bytes) {
+  NEXUS_PROGRAM_PRECONDITION(reader != NULL, "bits reader: reader != NULL");
+  NEXUS_PROGRAM_PRECONDITION(reader->_byte_order == NBO_LSB || reader->_byte_order == NBO_MSB, "bits reader: invalid byte order");
+
+  return reader->_byte_order == NBO_MSB ? nexus_bits_uint16_from_bytes_msb(bytes) : nexus_bits_uint16_from_bytes_lsb(bytes);
+}
+
+/*
+Summary: read a uint32 using the reader's configured byte order.
+*/
+static NEXUS_MAYBE_UNUSED uint32 nexus_bits_reader_uint32_read(const NexusByteReader *reader, const byte *bytes) {
+  NEXUS_PROGRAM_PRECONDITION(reader != NULL, "bits reader: reader != NULL");
+  NEXUS_PROGRAM_PRECONDITION(reader->_byte_order == NBO_LSB || reader->_byte_order == NBO_MSB, "bits reader: invalid byte order");
+
+  return reader->_byte_order == NBO_MSB ? nexus_bits_uint32_from_bytes_msb(bytes) : nexus_bits_uint32_from_bytes_lsb(bytes);
+}
+
+/*
+Summary: read a uint64 using the reader's configured byte order.
+*/
+static NEXUS_MAYBE_UNUSED uint64 nexus_bits_reader_uint64_read(const NexusByteReader *reader, const byte *bytes) {
+  NEXUS_PROGRAM_PRECONDITION(reader != NULL, "bits reader: reader != NULL");
+  NEXUS_PROGRAM_PRECONDITION(reader->_byte_order == NBO_LSB || reader->_byte_order == NBO_MSB, "bits reader: invalid byte order");
+
+  return reader->_byte_order == NBO_MSB ? nexus_bits_uint64_from_bytes_msb(bytes) : nexus_bits_uint64_from_bytes_lsb(bytes);
+}
+
+/*
+Summary: read a int16 using the reader's configured byte order.
+*/
+static NEXUS_MAYBE_UNUSED int16 nexus_bits_reader_int16_read(const NexusByteReader *reader, const byte *bytes) {
+  NEXUS_PROGRAM_PRECONDITION(reader != NULL, "bits reader: reader != NULL");
+  NEXUS_PROGRAM_PRECONDITION(reader->_byte_order == NBO_LSB || reader->_byte_order == NBO_MSB, "bits reader: invalid byte order");
+
+  return reader->_byte_order == NBO_MSB ? nexus_bits_int16_from_bytes_msb(bytes) : nexus_bits_int16_from_bytes_lsb(bytes);
+}
+
+/*
+Summary: read a int32 using the reader's configured byte order.
+*/
+static NEXUS_MAYBE_UNUSED int32 nexus_bits_reader_int32_read(const NexusByteReader *reader, const byte *bytes) {
+  NEXUS_PROGRAM_PRECONDITION(reader != NULL, "bits reader: reader != NULL");
+  NEXUS_PROGRAM_PRECONDITION(reader->_byte_order == NBO_LSB || reader->_byte_order == NBO_MSB, "bits reader: invalid byte order");
+
+  return reader->_byte_order == NBO_MSB ? nexus_bits_int32_from_bytes_msb(bytes) : nexus_bits_int32_from_bytes_lsb(bytes);
+}
+
+/*
+Summary: read a int64 using the reader's configured byte order.
+*/
+static NEXUS_MAYBE_UNUSED int64 nexus_bits_reader_int64_read(const NexusByteReader *reader, const byte *bytes) {
+  NEXUS_PROGRAM_PRECONDITION(reader != NULL, "bits reader: reader != NULL");
+  NEXUS_PROGRAM_PRECONDITION(reader->_byte_order == NBO_LSB || reader->_byte_order == NBO_MSB, "bits reader: invalid byte order");
+
+  return reader->_byte_order == NBO_MSB ? nexus_bits_int64_from_bytes_msb(bytes) : nexus_bits_int64_from_bytes_lsb(bytes);
+}
+
+/*
+Summary: read a real32 using the reader's configured byte order.
+*/
+static NEXUS_MAYBE_UNUSED real32 nexus_bits_reader_real32_read(const NexusByteReader *reader, const byte *bytes) {
+  NEXUS_PROGRAM_PRECONDITION(reader != NULL, "bits reader: reader != NULL");
+  NEXUS_PROGRAM_PRECONDITION(reader->_byte_order == NBO_LSB || reader->_byte_order == NBO_MSB, "bits reader: invalid byte order");
+
+  return reader->_byte_order == NBO_MSB ? nexus_bits_real32_from_bytes_msb(bytes) : nexus_bits_real32_from_bytes_lsb(bytes);
+}
+
+/*
+Summary: read a real64 using the reader's configured byte order.
+*/
+static NEXUS_MAYBE_UNUSED real64 nexus_bits_reader_real64_read(const NexusByteReader *reader, const byte *bytes) {
+  NEXUS_PROGRAM_PRECONDITION(reader != NULL, "bits reader: reader != NULL");
+  NEXUS_PROGRAM_PRECONDITION(reader->_byte_order == NBO_LSB || reader->_byte_order == NBO_MSB, "bits reader: invalid byte order");
+
+  return reader->_byte_order == NBO_MSB ? nexus_bits_real64_from_bytes_msb(bytes) : nexus_bits_real64_from_bytes_lsb(bytes);
 }
 
 /* --- Bitfield Manipulation Operations --- */

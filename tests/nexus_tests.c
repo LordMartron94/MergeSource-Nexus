@@ -1436,6 +1436,79 @@ static int nexus_test_data_contiguous(void) {
   return 0;
 }
 
+static int nexus_test_bits_reader(void) {
+  static const byte   bytes[]      = {0xAA, 0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF};
+  static const byte   ones[]       = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+  static const uint32 patterns32[] = {0U, 0x80000000U, 0x3F800000U, 0xBF800000U, 0x7F800000U, 0xFF800000U, 0x7FC12345U};
+  static const byte   lsb32[][4]   = {{0, 0, 0, 0},       {0, 0, 0, 0x80},    {0, 0, 0x80, 0x3F},      {0, 0, 0x80, 0xBF},
+                                      {0, 0, 0x80, 0x7F}, {0, 0, 0x80, 0xFF}, {0x45, 0x23, 0xC1, 0x7F}};
+  static const uint64 patterns64[] = {
+      0ULL, 0x8000000000000000ULL, 0x3FF0000000000000ULL, 0xBFF0000000000000ULL, 0x7FF0000000000000ULL, 0xFFF0000000000000ULL, 0x7FF8123456789ABCULL};
+  static const byte lsb64[][8] = {{0, 0, 0, 0, 0, 0, 0, 0},
+                                  {0, 0, 0, 0, 0, 0, 0, 0x80},
+                                  {0, 0, 0, 0, 0, 0, 0xF0, 0x3F},
+                                  {0, 0, 0, 0, 0, 0, 0xF0, 0xBF},
+                                  {0, 0, 0, 0, 0, 0, 0xF0, 0x7F},
+                                  {0, 0, 0, 0, 0, 0, 0xF0, 0xFF},
+                                  {0xBC, 0x9A, 0x78, 0x56, 0x34, 0x12, 0xF8, 0x7F}};
+  NexusByteReader   little;
+  NexusByteReader   big;
+  NexusByteReader   copy;
+  uint32            index;
+  uint32            byte_index;
+  byte              reversed32[4];
+  byte              reversed64[8];
+
+  nexus_bits_reader_initialize(&little, NBO_LSB);
+  nexus_bits_reader_initialize(&big, NBO_MSB);
+  copy = big;
+
+  /* Known wire bytes at an unaligned address, with two readers interleaved. */
+  if (nexus_bits_reader_uint16_read(&little, bytes + 1) != 0x2301U || nexus_bits_reader_uint16_read(&big, bytes + 1) != 0x0123U ||
+      nexus_bits_reader_uint32_read(&little, bytes + 1) != 0x67452301U || nexus_bits_reader_uint32_read(&big, bytes + 1) != 0x01234567U ||
+      nexus_bits_reader_uint64_read(&little, bytes + 1) != 0xEFCDAB8967452301ULL ||
+      nexus_bits_reader_uint64_read(&big, bytes + 1) != 0x0123456789ABCDEFULL || nexus_bits_reader_uint32_read(&copy, bytes + 2) != 0x23456789U ||
+      nexus_bits_reader_uint32_read(&little, bytes + 1) != 0x67452301U) {
+    return nexus_test_fail(1400);
+  }
+
+  if (nexus_bits_reader_int16_read(&little, ones) != -1 || nexus_bits_reader_int16_read(&big, ones) != -1 ||
+      nexus_bits_reader_int32_read(&little, ones) != -1 || nexus_bits_reader_int32_read(&big, ones) != -1 ||
+      nexus_bits_reader_int64_read(&little, ones) != -1 || nexus_bits_reader_int64_read(&big, ones) != -1 ||
+      nexus_bits_reader_int16_read(&little, bytes + 1) != 0x2301 || nexus_bits_reader_int16_read(&big, bytes + 1) != 0x0123 ||
+      nexus_bits_reader_int32_read(&little, bytes + 1) != 0x67452301 || nexus_bits_reader_int32_read(&big, bytes + 1) != 0x01234567 ||
+      nexus_bits_reader_int64_read(&little, bytes + 1) != -0x1032547698BADCFFLL ||
+      nexus_bits_reader_int64_read(&big, bytes + 1) != 0x0123456789ABCDEFLL) {
+    return nexus_test_fail(1401);
+  }
+
+  /* Positive/negative zero, one, infinities and a quiet NaN retain their bits. */
+  for (index = 0; index < NEXUS_SIZEOF(patterns32) / NEXUS_SIZEOF(patterns32[0]); ++index) {
+    for (byte_index = 0; byte_index < 4U; ++byte_index) {
+      reversed32[byte_index] = lsb32[index][3U - byte_index];
+    }
+
+    for (byte_index = 0; byte_index < 8U; ++byte_index) {
+      reversed64[byte_index] = lsb64[index][7U - byte_index];
+    }
+
+    if (nexus_bits_uint32_from_real32(nexus_bits_reader_real32_read(&little, lsb32[index])) != patterns32[index] ||
+        nexus_bits_uint32_from_real32(nexus_bits_reader_real32_read(&big, reversed32)) != patterns32[index] ||
+        nexus_bits_uint64_from_real64(nexus_bits_reader_real64_read(&little, lsb64[index])) != patterns64[index] ||
+        nexus_bits_uint64_from_real64(nexus_bits_reader_real64_read(&big, reversed64)) != patterns64[index]) {
+      return nexus_test_fail(1402);
+    }
+  }
+
+  nexus_bits_reader_initialize(&big, NBO_LSB);
+
+  if (nexus_bits_reader_uint32_read(&big, bytes + 1) != 0x67452301U || nexus_bits_reader_uint32_read(&copy, bytes + 1) != 0x01234567U) {
+    return nexus_test_fail(1403);
+  }
+
+  return 0;
+}
+
 static int nexus_test_bits(void) {
   byte   bytes[8];
   uint8  b[8];
@@ -4339,6 +4412,12 @@ int main(void) {
   if (result != 0) {
     return result;
   }
+  result = nexus_test_bits_reader();
+
+  if (result != 0) {
+    return result;
+  }
+
   result = nexus_test_bits();
   if (result != 0) {
     return result;
