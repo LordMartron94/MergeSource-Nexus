@@ -11244,3 +11244,58 @@ static NEXUS_MAYBE_UNUSED void nexus_version_format(NexusSemanticVersion version
   nexus_version_unpack(version, &variant, &major, &minor, &patch);
   nexus_strings_string_format_with_truncation(out_buffer, out_buffer_size, "%u.%u.%u (variant=%u)", major, minor, patch, variant);
 }
+
+/* ============================================================================ */
+/* SIGNATURES                                                                   */
+/* ============================================================================ */
+
+#define NEXUS_ERROR_SIGNATURE_FACILITY NEXUS_PROGRAM_ERROR_FACILITY_IDENTIFIER_CREATE('S', 'I', 'G', 'N')
+#define NEXUS_SIGNATURE_ERROR_LIST(X, library, facility)                                                                                             \
+  X(NEXUS_SIGNATURE_ERROR_BACKEND_FAILED, 0U, 1U, library, facility)                                                                                 \
+  X(NEXUS_SIGNATURE_ERROR_INPUT_TOO_LARGE, 0U, 2U, library, facility)
+NEXUS_ERROR_FACILITY_DEFINE(NexusSignatureError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_SIGNATURE_FACILITY, NEXUS_SIGNATURE_ERROR_LIST)
+
+#define NEXUS_SIGNATURE_ED25519_PRIVATE_KEY_SIZE 32U /* RFC 8032 seed, not a 64-byte expanded key. */
+#define NEXUS_SIGNATURE_ED25519_PUBLIC_KEY_SIZE  32U
+#define NEXUS_SIGNATURE_ED25519_SIZE             64U
+
+/*
+Summary: securely erase caller-owned secret storage; not optimized away.
+Description: does not erase other copies, registers, swap or crash dumps.
+Errors: NULL with nonzero size or a size not representable as size_t asserts.
+*/
+extern void nexus_memory_bytes_clear_secure(void *data, uint_large size);
+
+/*
+Summary: generate a fresh Ed25519 seed and its corresponding raw public key.
+Ownership: caller owns both fixed-width, nonoverlapping output buffers.
+Errors: NULL outputs assert; on error both outputs are unchanged.
+Thread-safety: follows Nexus entropy/error-pool synchronization contracts.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_signature_ed25519_keypair_generate(byte out_private_key[NEXUS_SIGNATURE_ED25519_PRIVATE_KEY_SIZE],
+                                                                            byte out_public_key[NEXUS_SIGNATURE_ED25519_PUBLIC_KEY_SIZE]);
+
+/* Summary: derive the raw public key from a 32-byte seed; output unchanged on error. */
+extern NEXUS_NODISCARD NexusError *nexus_signature_ed25519_public_key_get(const byte private_key[NEXUS_SIGNATURE_ED25519_PRIVATE_KEY_SIZE],
+                                                                          byte       out_public_key[NEXUS_SIGNATURE_ED25519_PUBLIC_KEY_SIZE]);
+
+/*
+Summary: sign a complete message using pure Ed25519 (not Ed25519ph).
+Params: data may be NULL only if size is zero; output is 64 writable bytes.
+Ownership: inputs are borrowed; all input/output buffers must be disjoint.
+Errors: invalid pointers assert; output unchanged on error.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_signature_ed25519_sign(const byte private_key[NEXUS_SIGNATURE_ED25519_PRIVATE_KEY_SIZE], const void *data,
+                                                                uint_large size, byte out_signature[NEXUS_SIGNATURE_ED25519_SIZE]);
+
+/*
+Summary: verify pure Ed25519; mismatch is not a backend error.
+Returns: success with *out_valid TRUE only on successful verification.
+  *out_valid is FALSE on mismatch or error. Never use a key as a trust anchor
+  merely because a signature under that key verifies.
+Params: data may be NULL only for zero bytes; key/signature are fixed-width.
+Errors: invalid pointers assert; backend errors are returned.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_signature_ed25519_verify(const byte public_key[NEXUS_SIGNATURE_ED25519_PUBLIC_KEY_SIZE], const void *data,
+                                                                  uint_large size, const byte signature[NEXUS_SIGNATURE_ED25519_SIZE],
+                                                                  boolean *out_valid);
