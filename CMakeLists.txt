@@ -30,9 +30,9 @@ include(cmake/NexusDependencies.cmake)
 file(GLOB_RECURSE nexus_sources CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c"
 )
-# accept4 and pipe2 are Linux extensions; expose them only in the networking and platform backends.
+# GNU declarations are private to the Linux backends that require them.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set_source_files_properties(src/n_network.c src/n_platform.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE=1)
+    set_source_files_properties(src/n_network.c src/n_platform.c src/n_filesystem.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE=1)
 endif()
 add_library(nexus SHARED ${nexus_sources})
 add_library(Nexus::Nexus ALIAS nexus)
@@ -82,6 +82,7 @@ if(BUILD_TESTING AND nexus_test_sources)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_strings_number_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_platform_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_line_editor_tests.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_executable_snapshot_tests.c"
     )
     add_executable(nexus_tests ${nexus_test_sources})
     target_link_libraries(nexus_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
@@ -155,6 +156,35 @@ if(BUILD_TESTING AND nexus_test_sources)
     target_link_libraries(nexus_mapping_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
     add_test(NAME nexus_mapping_tests COMMAND nexus_mapping_tests)
     set_tests_properties(nexus_mapping_tests PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # A separate backend object redirects native operations only in tests.
+        # Production Nexus contains no hooks or alternative capture path.
+        add_library(nexus_executable_snapshot_test_backend OBJECT src/n_filesystem.c)
+        target_link_libraries(nexus_executable_snapshot_test_backend PRIVATE ${nexus_project_options} Nexus::Nexus)
+        target_compile_definitions(nexus_executable_snapshot_test_backend PRIVATE
+            open=n_executable_snapshot_tests_open
+            fstat=n_executable_snapshot_tests_fstat
+            memfd_create=n_executable_snapshot_tests_memfd_create
+            read=n_executable_snapshot_tests_read
+            write=n_executable_snapshot_tests_write
+            close=n_executable_snapshot_tests_close
+            fcntl=n_executable_snapshot_tests_fcntl
+            lseek=n_executable_snapshot_tests_lseek
+            fdopen=n_executable_snapshot_tests_fdopen
+        )
+        add_executable(nexus_executable_snapshot_tests tests/n_executable_snapshot_tests.c
+            $<TARGET_OBJECTS:nexus_executable_snapshot_test_backend>)
+        target_compile_definitions(nexus_executable_snapshot_tests PRIVATE _GNU_SOURCE=1 NEXUS_EXECUTABLE_SNAPSHOT_INSTRUMENTED=1)
+        target_link_libraries(nexus_executable_snapshot_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
+        add_test(NAME nexus_executable_snapshot COMMAND nexus_executable_snapshot_tests)
+
+        add_executable(nexus_executable_snapshot_client tests/n_executable_snapshot_tests.c)
+        target_compile_definitions(nexus_executable_snapshot_client PRIVATE _GNU_SOURCE=1)
+        target_link_libraries(nexus_executable_snapshot_client PRIVATE ${nexus_project_options} Nexus::Nexus)
+        add_test(NAME nexus_executable_snapshot_client COMMAND nexus_executable_snapshot_client)
+        set_tests_properties(nexus_executable_snapshot nexus_executable_snapshot_client PROPERTIES TIMEOUT 30)
+    endif()
 endif()
 
 if(BUILD_TESTING)

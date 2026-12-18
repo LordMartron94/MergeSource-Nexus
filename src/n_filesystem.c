@@ -23,6 +23,14 @@ matcher for the same extended syntax; defining NEXUS_FILESYSTEM_BUILTIN_REGEX se
 #  include <sys/stat.h>
 #  include <sys/types.h>
 #  include <unistd.h>
+#  if NEXUS_PLATFORM_LINUX
+#    include <fcntl.h>
+#    include <linux/memfd.h>
+#    ifndef MFD_EXEC
+/* Linux's stable flag value, for toolchains predating the 6.3 UAPI header. */
+#      define MFD_EXEC 0x0010U
+#    endif
+#  endif
 #  if NEXUS_PLATFORM_POSIX
 #    include <pwd.h>
 #  endif
@@ -2140,6 +2148,188 @@ NexusError *nexus_filesystem_executable_path_get(NexusPath *out_path) {
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 #else
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_executable_path_get");
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+#endif
+}
+
+NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *source_path, NexusFileHandle **out_snapshot) {
+#if NEXUS_PLATFORM_LINUX
+  struct stat initial;
+  struct stat final;
+  byte        buffer[NEXUS_FILESYSTEM_COPY_CHUNK_SIZE];
+  uint_large  remaining;
+  uint_large  written;
+  size_t      requested;
+
+  ssize_t     taken;
+  ssize_t     given;
+  int         source_descriptor   = -1;
+  int         snapshot_descriptor = -1;
+  int         seals               = F_SEAL_WRITE | F_SEAL_GROW | F_SEAL_SHRINK | F_SEAL_SEAL;
+  int         actual_seals;
+  int         close_result;
+  FILE       *snapshot;
+  NexusError *error;
+#endif
+
+  NEXUS_PROGRAM_PRECONDITION(source_path != NULL, "executable_snapshot_create: source_path must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_snapshot != NULL, "executable_snapshot_create: out_snapshot must not be NULL");
+  *out_snapshot = NULL;
+
+#if NEXUS_PLATFORM_LINUX
+  /* Nonblocking open prevents a raced FIFO from waiting for a writer. Type
+     validation applies to the opened object, never to an earlier path stat. */
+  source_descriptor = open(source_path->buffer, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+
+  if (source_descriptor < 0) {
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot open executable snapshot source '%s'", source_path->buffer);
+  }
+
+  if (fstat(source_descriptor, &initial) != 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot inspect executable snapshot source");
+    goto failure;
+  }
+
+  if (!S_ISREG(initial.st_mode)) {
+    error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_NOT_REGULAR_FILE, "Executable snapshot source is not a regular file");
+    goto failure;
+  }
+
+  if (initial.st_size == 0) {
+    error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_TOO_SMALL, "Executable snapshot source is empty");
+    goto failure;
+  }
+
+  if (initial.st_size < 0 || (uint64)initial.st_size > (uint64)UINT_LARGE_MAX_VAL) {
+    error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE, "Executable snapshot length is not representable");
+    goto failure;
+  }
+
+  remaining = (uint_large)initial.st_size;
+
+  snapshot_descriptor = memfd_create("nexus-executable-snapshot", MFD_CLOEXEC | MFD_ALLOW_SEALING | MFD_EXEC);
+  /* Only the newly introduced EXEC flag can be unsupported in this fixed flag
+     combination. Policy denial (EACCES/EPERM) must never take this fallback. */
+  if (snapshot_descriptor < 0 && errno == EINVAL) {
+    snapshot_descriptor = memfd_create("nexus-executable-snapshot", MFD_CLOEXEC | MFD_ALLOW_SEALING);
+  }
+
+  if (snapshot_descriptor < 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot create executable snapshot backing file");
+    goto failure;
+  }
+
+  while (remaining != 0U) {
+    requested = remaining < NEXUS_SIZEOF(buffer) ? (size_t)remaining : sizeof(buffer);
+    taken     = read(source_descriptor, buffer, requested);
+
+    if (taken < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+
+      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot read executable snapshot source");
+      goto failure;
+    }
+
+    if (taken == 0) {
+      error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_CHANGED, "Executable snapshot source ended before its captured length");
+      goto failure;
+    }
+
+    written = 0U;
+
+    while (written < (uint_large)taken) {
+      given = write(snapshot_descriptor, buffer + written, (size_t)((uint_large)taken - written));
+
+      if (given < 0) {
+        if (errno == EINTR) {
+          continue;
+        }
+
+        error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot write executable snapshot backing file");
+        goto failure;
+      }
+
+      if (given == 0) {
+        error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_SNAPSHOT_COPY_FAILURE, "Executable snapshot write made no progress");
+        goto failure;
+      }
+
+      written += (uint_large)given;
+    }
+
+    remaining -= (uint_large)taken;
+  }
+
+  if (fstat(source_descriptor, &final) != 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot recheck executable snapshot source length");
+    goto failure;
+  }
+
+  if (final.st_size != initial.st_size) {
+    error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_CHANGED, "Executable snapshot source changed length during capture");
+    goto failure;
+  }
+
+  close_result      = close(source_descriptor);
+  source_descriptor = -1;
+
+  if (close_result != 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot close executable snapshot source");
+    goto failure;
+  }
+
+  /* Raw writes are complete: there is no stream output to flush and no shared
+     writable mapping. Seal the backing inode before creating the reader. */
+  if (fcntl(snapshot_descriptor, F_ADD_SEALS, seals) != 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot seal executable snapshot");
+    goto failure;
+  }
+
+  actual_seals = fcntl(snapshot_descriptor, F_GET_SEALS);
+
+  if (actual_seals < 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot verify executable snapshot seals");
+    goto failure;
+  }
+
+  if ((actual_seals & seals) != seals) {
+    error =
+        NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_NOT_SEALED, "Executable snapshot is missing required content or size seals");
+    goto failure;
+  }
+
+  if (lseek(snapshot_descriptor, 0, SEEK_SET) < 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot rewind executable snapshot");
+    goto failure;
+  }
+
+  snapshot = fdopen(snapshot_descriptor, "rb");
+
+  if (snapshot == NULL) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot create executable snapshot reader");
+    goto failure;
+  }
+
+  *out_snapshot = (NexusFileHandle *)snapshot;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+
+failure:
+  /* Linux consumes an fd on close failure as well; never retry its number. */
+  if (source_descriptor >= 0 && close(source_descriptor) != 0) {
+    error = NEXUS_PROGRAM_ERRORS_WRAP(error, error->code, "Snapshot source cleanup also failed (errno %d)", errno);
+  }
+
+  if (snapshot_descriptor >= 0 && close(snapshot_descriptor) != 0) {
+    error = NEXUS_PROGRAM_ERRORS_WRAP(error, error->code, "Snapshot backing cleanup also failed (errno %d)", errno);
+  }
+
+  return error;
+#else
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_file_executable_snapshot_create");
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 #endif

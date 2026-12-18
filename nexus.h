@@ -9323,6 +9323,10 @@ Summary: the filesystem subsystem's own synthetic error list, defining NexusFile
 #define NEXUS_FILESYSTEM_ERROR_LIST(X, library, facility)                                                                                            \
   X(NEXUS_FILESYSTEM_ERROR_REGEX_PATTERN_INVALID, NFSEC_GENERIC, 1, library, facility)                                                               \
   X(NEXUS_FILESYSTEM_ERROR_FILE_TOO_SMALL, NFSEC_GENERIC, 2, library, facility)                                                                      \
+  X(NEXUS_FILESYSTEM_ERROR_NOT_REGULAR_FILE, NFSEC_GENERIC, 4, library, facility)                                                                    \
+  X(NEXUS_FILESYSTEM_ERROR_FILE_CHANGED, NFSEC_GENERIC, 5, library, facility)                                                                        \
+  X(NEXUS_FILESYSTEM_ERROR_FILE_NOT_SEALED, NFSEC_GENERIC, 6, library, facility)                                                                     \
+  X(NEXUS_FILESYSTEM_ERROR_SNAPSHOT_COPY_FAILURE, NFSEC_GENERIC, 7, library, facility)                                                               \
   X(NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE, NFSEC_GENERIC, 3, library, facility)
 
 NEXUS_ERROR_FACILITY_DEFINE(NexusFilesystemError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_FILESYSTEM_FACILITY, NEXUS_FILESYSTEM_ERROR_LIST)
@@ -9391,6 +9395,42 @@ Errors: NEXUS_PROGRAM_PRECONDITION: initial_size must be greater than 0; out_fil
   exceeds off_t, or an OS error on creation, sizing, or fdopen failure.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_anonymous_create(uint_large initial_size, NexusFileHandle **out_file_handle);
+/*
+Summary: captures a nonempty regular file in an immutable executable snapshot.
+Description:
+  Opens the source once without following its final symlink, then copies its
+  initially observed length into a private memory-backed file. Seals its bytes
+  and length before publishing a read-only stream positioned at zero. The
+  descriptor is close-on-exec. Other aliases cannot write, grow or truncate it.
+  Does not map or execute source bytes. Intermediate directory symlinks are
+  permitted; this is not a path-confinement API.
+  Concurrent source edits may produce a mixed copy; this is not an atomic
+  filesystem-version capture. Callers must authenticate the frozen result.
+  Linux-only; other platforms raise unsupported. Executable-memfd policy denial
+  is an error, never a request to weaken policy. The source mount's noexec flag
+  is not an execution boundary for the copied object.
+Params:
+  source_path   borrowed source pathname; not retained
+  out_snapshot  out; owned sealed handle on success, NULL on returned failure
+Ownership:
+  Caller closes *out_snapshot with nexus_filesystem_file_close. A native loader
+  consuming its descriptor must keep the handle alive until it retires that
+  descriptor's identity, including any retained native-loader aliases.
+Errors:
+  NULL source_path or out_snapshot assert. Returns NOT_REGULAR_FILE for other
+  source types, FILE_TOO_SMALL for empty input, FILE_SIZE_OUT_OF_RANGE for an
+  unrepresentable length, FILE_CHANGED for observed length changes or early
+  EOF, SNAPSHOT_COPY_FAILURE for a write making no progress, FILE_NOT_SEALED
+  when seal verification fails, or an OS error on acquisition/copy/seal failure.
+  All synthetic reasons belong to NexusFilesystemError. Failure publishes no
+  handle and releases construction resources; secondary close failures are
+  reported without discarding the primary diagnostic.
+Thread-safety:
+  Independent captures are concurrent. Synchronize handle use against close;
+  bytes and length remain immutable even when the source changes afterward.
+See: adr/0016-executable-file-snapshots, nexus_memory_map
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *source_path, NexusFileHandle **out_snapshot);
 /*
 Summary: returns file_handle's raw platform file descriptor.
 Description: the one deliberate crack in NexusFileHandle's opacity (see its own Summary) -- for
