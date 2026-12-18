@@ -10,7 +10,7 @@ maintained backends, canonical byte outputs, and repeatable build integration
 both in MergeSource and in a standalone Nexus checkout.
 
 ## Decision Drivers
-- Keep backend types and includes inside `src/n_hash_crypto.c`.
+- Keep backend types and includes inside `src/n_hash.c`.
 - Verify wrapper behavior against known digests and independent implementations.
 - Preserve C90 for Nexus and its consumers, and upstream SIMD dispatch for BLAKE3.
 - Make unavailable optional algorithms explicit rather than substituting a hash.

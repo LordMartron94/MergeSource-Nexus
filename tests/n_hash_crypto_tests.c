@@ -3,8 +3,11 @@
 #define CHECK(condition)                                                                                                                             \
   do {                                                                                                                                               \
     if (!(condition)) {                                                                                                                              \
-      nexus_stdio_error_printf("crypto check failed at line %d\n", __LINE__);                                                                        \
-      return 1;                                                                                                                                      \
+      NexusError *write_error;                                                                                                                       \
+                                                                                                                                                     \
+      write_error = nexus_stdio_stderr_write_formatted("crypto check failed at line %d\n", __LINE__);                                                \
+                                                                                                                                                     \
+      return write_error->code == GLOBAL_NEXUS_ERROR_SUCCESS ? 1 : 2;                                                                                \
     }                                                                                                                                                \
   } while (0)
 
@@ -169,12 +172,12 @@ static const struct {
 #endif
 };
 
-static boolean n_hash_test_hex_matches(const byte *digest, uint32 size, const char *hex) {
+static boolean n_hash_test_hex_matches(const byte *digest, uint_large size, const char *hex) {
   static const char digits[] = "0123456789abcdef";
-  uint32            index;
+  uint_large        index;
 
   for (index = 0; index < size; ++index) {
-    if (hex[index * 2U] != digits[digest[index] >> 4U] || hex[index * 2U + 1U] != digits[digest[index] & 15U]) {
+    if (hex[index * 2U] != digits[digest[index] >> 4U] || hex[(index * 2U) + 1U] != digits[digest[index] & 15U]) {
       return FALSE;
     }
   }
@@ -207,7 +210,7 @@ static int n_hash_test_digests(void) {
     count     = n_hash_test_vectors[vector].length;
     size      = nexus_hash_digest_size_get(algorithm);
     CHECK(count < NEXUS_SIZEOF(input));
-    nexus_memory_bytes_fill(digest, 0xA5, NEXUS_SIZEOF(digest));
+    nexus_memory_bytes_set(digest, NEXUS_SIZEOF(digest), 0xA5);
     error = nexus_hash_digest(algorithm, count == 0 ? NULL : input + 1, count, digest + 1, size);
     CHECK(error->code == GLOBAL_NEXUS_ERROR_SUCCESS);
     CHECK(digest[0] == 0xA5 && digest[size + 1U] == 0xA5);
@@ -282,15 +285,19 @@ static int n_hash_test_digests(void) {
   nexus_hash_context_destroy(context);
   nexus_hash_context_destroy(other);
 
+#if NEXUS_ARCHITECTURE_IS_64_BIT
   /* Cumulative overflow is rejected before touching the supplied input. */
   CHECK(nexus_hash_context_create(NHA_SHA256, &context)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   CHECK(nexus_hash_context_update(context, "a", 1U)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   CHECK(nexus_hash_context_update(context, input, (uint_large)(UINT64_MAX_VAL / 8U))->code == GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE);
   nexus_hash_context_destroy(context);
+#endif
   CHECK(nexus_hash_context_create(NHA_SHA512, &context)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   nexus_hash_context_destroy(context);
-  nexus_memory_bytes_fill(digest, 0xA5, NEXUS_SIZEOF(digest));
-  CHECK(nexus_hash_sha256(input, (uint_large)(UINT64_MAX_VAL / 8U + 1U), digest)->code == GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE);
+  nexus_memory_bytes_set(digest, NEXUS_SIZEOF(digest), 0xA5);
+#if NEXUS_ARCHITECTURE_IS_64_BIT
+  CHECK(nexus_hash_sha256(input, (uint_large)((UINT64_MAX_VAL / 8U) + 1U), digest)->code == GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE);
+#endif
 
   for (index = 0; index < NEXUS_SIZEOF(digest); ++index) {
     CHECK(digest[index] == 0xA5);
@@ -313,60 +320,62 @@ static int n_hash_test_hmac(void) {
   byte   tag[NEXUS_HASH_DIGEST_SIZE_MAX + 2U];
   uint32 index;
 
-  nexus_memory_bytes_fill(key, 0x0B, NEXUS_SIZEOF(key));
-  nexus_memory_bytes_fill(tag, 0xA5, NEXUS_SIZEOF(tag));
-  CHECK(nexus_hash_hmac_sha256(key, 20U, "\110\151\040\124\150\145\162\145", 8U, tag + 1)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
+  nexus_memory_bytes_set(key, NEXUS_SIZEOF(key), 0x0B);
+  nexus_memory_bytes_set(tag, NEXUS_SIZEOF(tag), 0xA5);
+  CHECK(nexus_hash_hmac_sha256(key, 20U, "Hi There", 8U, tag + 1)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   CHECK(n_hash_test_hex_matches(tag + 1, 32U, "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"));
   CHECK(tag[0] == 0xA5 && tag[33U] == 0xA5);
-  nexus_memory_bytes_fill(tag, 0xA5, NEXUS_SIZEOF(tag));
-  CHECK(nexus_hash_hmac_sha512(key, 20U, "\110\151\040\124\150\145\162\145", 8U, tag + 1)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
+  nexus_memory_bytes_set(tag, NEXUS_SIZEOF(tag), 0xA5);
+  CHECK(nexus_hash_hmac_sha512(key, 20U, "Hi There", 8U, tag + 1)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   CHECK(n_hash_test_hex_matches(
       tag + 1, 64U,
       "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854"));
   CHECK(tag[0] == 0xA5 && tag[65U] == 0xA5);
-  nexus_memory_bytes_fill(tag, 0xA5, NEXUS_SIZEOF(tag));
-  nexus_memory_bytes_fill(key, 0xAA, NEXUS_SIZEOF(key));
+  nexus_memory_bytes_set(tag, NEXUS_SIZEOF(tag), 0xA5);
+  nexus_memory_bytes_set(key, NEXUS_SIZEOF(key), 0xAA);
   CHECK(nexus_hash_hmac_sha256(key, 131U,
-                               "\124\145\163\164\040\125\163\151\156\147\040\114\141\162\147\145\162\040\124\150\141\156\040\102\154\157\143\153\055"
-                               "\123\151\172\145\040\113\145\171\040\055\040\110\141\163\150\040\113\145\171\040\106\151\162\163\164",
+                               "Test Using Larger Than Block-"
+                               "Size Key - Hash Key First",
                                54U, tag + 1)
             ->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   CHECK(n_hash_test_hex_matches(tag + 1, 32U, "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"));
   CHECK(tag[0] == 0xA5 && tag[33U] == 0xA5);
-  nexus_memory_bytes_fill(tag, 0xA5, NEXUS_SIZEOF(tag));
+  nexus_memory_bytes_set(tag, NEXUS_SIZEOF(tag), 0xA5);
   CHECK(nexus_hash_hmac_sha512(key, 131U,
-                               "\124\145\163\164\040\125\163\151\156\147\040\114\141\162\147\145\162\040\124\150\141\156\040\102\154\157\143\153\055"
-                               "\123\151\172\145\040\113\145\171\040\055\040\110\141\163\150\040\113\145\171\040\106\151\162\163\164",
+                               "Test Using Larger Than Block-"
+                               "Size Key - Hash Key First",
                                54U, tag + 1)
             ->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   CHECK(n_hash_test_hex_matches(
       tag + 1, 64U,
       "80b24263c7c1a3ebb71493c1dd7be8b49b46d1f41b4aeec1121b013783f8f3526b56d037e05f2598bd0fd2215d6a1e5295e64f73f63f0aec8b915a985d786598"));
   CHECK(tag[0] == 0xA5 && tag[65U] == 0xA5);
-  nexus_memory_bytes_fill(tag, 0xA5, NEXUS_SIZEOF(tag));
+  nexus_memory_bytes_set(tag, NEXUS_SIZEOF(tag), 0xA5);
   CHECK(nexus_hash_hmac_sha256(NULL, 0U, NULL, 0U, tag + 1)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   CHECK(n_hash_test_hex_matches(tag + 1, 32U, "b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad"));
   CHECK(tag[0] == 0xA5 && tag[33U] == 0xA5);
-  nexus_memory_bytes_fill(tag, 0xA5, NEXUS_SIZEOF(tag));
+  nexus_memory_bytes_set(tag, NEXUS_SIZEOF(tag), 0xA5);
   CHECK(nexus_hash_hmac_sha512(NULL, 0U, NULL, 0U, tag + 1)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   CHECK(n_hash_test_hex_matches(
       tag + 1, 64U,
       "b936cee86c9f87aa5d3c6f2e84cb5a4239a5fe50480a6ec66b70ab5b1f4ac6730c6c515421b327ec1d69402e53dfb49ad7381eb067b338fd7b0cb22247225d47"));
   CHECK(tag[0] == 0xA5 && tag[65U] == 0xA5);
-  nexus_memory_bytes_fill(tag, 0xA5, NEXUS_SIZEOF(tag));
+  nexus_memory_bytes_set(tag, NEXUS_SIZEOF(tag), 0xA5);
   CHECK(nexus_hash_hmac_sha256(key, 131U, "\000\001\000\377", 4U, tag + 1)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   CHECK(n_hash_test_hex_matches(tag + 1, 32U, "7e25e85cc6c44ec2ce43e759abcc1cdc3e13aed6b5073826e2a7e9136524f771"));
   CHECK(tag[0] == 0xA5 && tag[33U] == 0xA5);
-  nexus_memory_bytes_fill(tag, 0xA5, NEXUS_SIZEOF(tag));
+  nexus_memory_bytes_set(tag, NEXUS_SIZEOF(tag), 0xA5);
   CHECK(nexus_hash_hmac_sha512(key, 131U, "\000\001\000\377", 4U, tag + 1)->code == GLOBAL_NEXUS_ERROR_SUCCESS);
   CHECK(n_hash_test_hex_matches(
       tag + 1, 64U,
       "227a8b55a985ce529b8402209b9e4ed61ca17fd89b37d18033bbdb3845e83ee9cbf1820773055e46db0661606733453f9882d2a383d3b10aef4c9e8a291c76ea"));
   CHECK(tag[0] == 0xA5 && tag[65U] == 0xA5);
-  nexus_memory_bytes_fill(tag, 0xA5, NEXUS_SIZEOF(tag));
+  nexus_memory_bytes_set(tag, NEXUS_SIZEOF(tag), 0xA5);
 
-  CHECK(nexus_hash_hmac_sha256(key, (uint_large)(UINT64_MAX_VAL / 8U + 1U), NULL, 0, tag)->code == GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE);
+#if NEXUS_ARCHITECTURE_IS_64_BIT
+  CHECK(nexus_hash_hmac_sha256(key, (uint_large)((UINT64_MAX_VAL / 8U) + 1U), NULL, 0, tag)->code == GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE);
   CHECK(nexus_hash_hmac_sha512(NULL, 0, key, (uint_large)(UINT64_MAX_VAL / 8U), tag)->code == GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE);
+#endif
 
   for (index = 0; index < NEXUS_SIZEOF(tag); ++index) {
     CHECK(tag[index] == 0xA5);
@@ -397,9 +406,9 @@ static int n_hash_test_argon2id(void) {
   configuration = nexus_hash_argon2id_configuration_default();
   CHECK(configuration.memory_kib == 65536U && configuration.iterations == 3U && configuration.parallelism == 4U);
   CHECK(NEXUS_HASH_ARGON2ID_VERSION == 0x13U);
-  nexus_memory_bytes_fill(password, 1, NEXUS_SIZEOF(password));
-  nexus_memory_bytes_fill(salt, 2, NEXUS_SIZEOF(salt));
-  nexus_memory_bytes_fill(digest, 0xA5, NEXUS_SIZEOF(digest));
+  nexus_memory_bytes_set(password, NEXUS_SIZEOF(password), 1);
+  nexus_memory_bytes_set(salt, NEXUS_SIZEOF(salt), 2);
+  nexus_memory_bytes_set(digest, NEXUS_SIZEOF(digest), 0xA5);
   configuration.memory_kib  = 32U;
   configuration.iterations  = 3U;
   configuration.parallelism = 4U;
@@ -446,7 +455,7 @@ static int n_hash_test_argon2id(void) {
   CHECK(!matches);
 #endif
 
-  nexus_memory_bytes_fill(digest, 0xA5, NEXUS_SIZEOF(digest));
+  nexus_memory_bytes_set(digest, NEXUS_SIZEOF(digest), 0xA5);
   configuration.iterations = 0;
   matches                  = TRUE;
   CHECK(nexus_hash_argon2id_verify(password, NEXUS_SIZEOF(password), salt, &configuration, digest + 1, &matches)->code ==
@@ -460,8 +469,10 @@ static int n_hash_test_argon2id(void) {
   configuration.parallelism = 4U;
   configuration.memory_kib  = 31U;
   CHECK(nexus_hash_argon2id(password, NEXUS_SIZEOF(password), salt, &configuration, digest + 1)->code == GLOBAL_NEXUS_HASH_ERROR_PARAMETERS_INVALID);
+#if NEXUS_ARCHITECTURE_IS_64_BIT
   CHECK(nexus_hash_argon2id(password, (uint_large)UINT32_MAX_VAL + 1U, salt, &configuration, digest + 1)->code ==
         GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE);
+#endif
 
   for (index = 0; index < NEXUS_SIZEOF(digest); ++index) {
     CHECK(digest[index] == 0xA5);

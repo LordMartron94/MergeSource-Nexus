@@ -43,7 +43,7 @@ if(NOT TARGET External::xxhash)
     set_target_properties(nexus_xxhash PROPERTIES C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 endif()
 
-# Backend types remain private to n_hash_crypto.c. OpenSSL 3 supplies EVP_Q_mac.
+# Backend types remain private to n_hash.c. OpenSSL 3 supplies EVP_Q_mac.
 find_package(OpenSSL 3.0 REQUIRED COMPONENTS Crypto)
 option(NEXUS_HASH_ENABLE_BLAKE3 "Enable the BLAKE3 backend" ON)
 option(NEXUS_HASH_ENABLE_ARGON2ID "Enable the Argon2id backend" ON)

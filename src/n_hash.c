@@ -1,6 +1,22 @@
 #include "../nexus.h"
 
 #include <xxhash.h>
+#include <openssl/crypto.h>
+#include <openssl/evp.h>
+
+#ifndef NEXUS_HASH_ENABLE_BLAKE3
+#  define NEXUS_HASH_ENABLE_BLAKE3 1
+#endif
+#ifndef NEXUS_HASH_ENABLE_ARGON2ID
+#  define NEXUS_HASH_ENABLE_ARGON2ID 1
+#endif
+
+#if NEXUS_HASH_ENABLE_BLAKE3
+#  include <blake3.h>
+#endif
+#if NEXUS_HASH_ENABLE_ARGON2ID
+#  include <argon2.h>
+#endif
 
 #define N_HASH_FNV1A32_OFFSET_BASIS 2166136261U
 #define N_HASH_FNV1A32_PRIME        16777619U
@@ -17,9 +33,11 @@ static uint64 n_hash_uint64_little_endian_read(const byte *bytes) {
   uint32 index;
 
   value = 0;
+
   for (index = 0; index < 8U; index++) {
     value |= (uint64)bytes[index] << (index * 8U);
   }
+
   return value;
 }
 
@@ -34,10 +52,12 @@ uint32 nexus_hash_fnv1a32_update(uint32 hash, const void *data, uint_large byte_
   NEXUS_PROGRAM_PRECONDITION(data != NULL || byte_count == 0, "hash_fnv1a32_update: data is NULL for nonzero byte_count");
 
   bytes = (const byte *)data;
+
   for (index = 0; index < byte_count; index++) {
     hash ^= (uint32)bytes[index];
     hash *= N_HASH_FNV1A32_PRIME;
   }
+
   return hash;
 }
 
@@ -56,10 +76,12 @@ uint64 nexus_hash_fnv1a64_update(uint64 hash, const void *data, uint_large byte_
   NEXUS_PROGRAM_PRECONDITION(data != NULL || byte_count == 0, "hash_fnv1a64_update: data is NULL for nonzero byte_count");
 
   bytes = (const byte *)data;
+
   for (index = 0; index < byte_count; index++) {
     hash ^= (uint64)bytes[index];
     hash *= N_HASH_FNV1A64_PRIME;
   }
+
   return hash;
 }
 
@@ -85,6 +107,7 @@ uint128 nexus_hash_fnv1a128_update(uint128 hash, const void *data, uint_large by
     hash.lo ^= (uint64)bytes[index];
     hash = nexus_uint128_mul(hash, prime);
   }
+
   return hash;
 }
 
@@ -129,6 +152,7 @@ uint64 nexus_hash_siphash24(const void *data, uint_large byte_count, uint128 key
   v3    = 0x7465646279746573ULL ^ key.hi;
 
   offset = 0;
+
   while (byte_count - offset >= 8U) {
     message = n_hash_uint64_little_endian_read(bytes + offset);
     v3 ^= message;
@@ -139,6 +163,7 @@ uint64 nexus_hash_siphash24(const void *data, uint_large byte_count, uint128 key
   }
 
   final_block = (uint64)byte_count << 56U;
+
   switch (byte_count - offset) {
   case 7:
     final_block |= (uint64)bytes[offset + 6U] << 48U;
@@ -177,6 +202,7 @@ uint64 nexus_hash_xxh3_64(const void *data, uint_large byte_count) {
   static const byte empty = 0;
 
   NEXUS_PROGRAM_PRECONDITION(data != NULL || byte_count == 0, "hash_xxh3_64: data is NULL for nonzero byte_count");
+
   return (uint64)XXH3_64bits(data != NULL ? data : &empty, (size_t)byte_count);
 }
 
@@ -184,6 +210,7 @@ uint64 nexus_hash_xxh3_64_seeded(const void *data, uint_large byte_count, uint64
   static const byte empty = 0;
 
   NEXUS_PROGRAM_PRECONDITION(data != NULL || byte_count == 0, "hash_xxh3_64_seeded: data is NULL for nonzero byte_count");
+
   return (uint64)XXH3_64bits_withSeed(data != NULL ? data : &empty, (size_t)byte_count, (XXH64_hash_t)seed);
 }
 
@@ -194,6 +221,7 @@ uint128 nexus_hash_xxh3_128(const void *data, uint_large byte_count) {
   NEXUS_PROGRAM_PRECONDITION(data != NULL || byte_count == 0, "hash_xxh3_128: data is NULL for nonzero byte_count");
 
   hash = XXH3_128bits(data != NULL ? data : &empty, (size_t)byte_count);
+
   return nexus_uint128_make((uint64)hash.low64, (uint64)hash.high64);
 }
 
@@ -204,25 +232,9 @@ uint128 nexus_hash_xxh3_128_seeded(const void *data, uint_large byte_count, uint
   NEXUS_PROGRAM_PRECONDITION(data != NULL || byte_count == 0, "hash_xxh3_128_seeded: data is NULL for nonzero byte_count");
 
   hash = XXH3_128bits_withSeed(data != NULL ? data : &empty, (size_t)byte_count, (XXH64_hash_t)seed);
+
   return nexus_uint128_make((uint64)hash.low64, (uint64)hash.high64);
 }
-
-#include <openssl/crypto.h>
-#include <openssl/evp.h>
-
-#ifndef NEXUS_HASH_ENABLE_BLAKE3
-#  define NEXUS_HASH_ENABLE_BLAKE3 1
-#endif
-#ifndef NEXUS_HASH_ENABLE_ARGON2ID
-#  define NEXUS_HASH_ENABLE_ARGON2ID 1
-#endif
-
-#if NEXUS_HASH_ENABLE_BLAKE3
-#  include <blake3.h>
-#endif
-#if NEXUS_HASH_ENABLE_ARGON2ID
-#  include <argon2.h>
-#endif
 
 struct NexusHashContext {
   NexusHashAlgorithm algorithm;
@@ -260,22 +272,12 @@ static const EVP_MD *n_hash_evp_digest_get(NexusHashAlgorithm algorithm) {
 }
 
 uint32 nexus_hash_digest_size_get(NexusHashAlgorithm algorithm) {
+  static const uint32 sizes[NHA_COUNT] = {NEXUS_HASH_SHA256_SIZE, NEXUS_HASH_SHA512_SIZE, NEXUS_HASH_BLAKE2B512_SIZE, NEXUS_HASH_BLAKE2S256_SIZE,
+                                          NEXUS_HASH_BLAKE3_SIZE};
+
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(algorithm >= NHA_SHA256 && algorithm < NHA_COUNT, "Unknown hash algorithm");
 
-  switch (algorithm) {
-  case NHA_SHA256:
-    return NEXUS_HASH_SHA256_SIZE;
-  case NHA_SHA512:
-    return NEXUS_HASH_SHA512_SIZE;
-  case NHA_BLAKE2B512:
-    return NEXUS_HASH_BLAKE2B512_SIZE;
-  case NHA_BLAKE2S256:
-    return NEXUS_HASH_BLAKE2S256_SIZE;
-  case NHA_BLAKE3:
-    return NEXUS_HASH_BLAKE3_SIZE;
-  default:
-    return 0;
-  }
+  return sizes[algorithm];
 }
 
 void nexus_hash_context_destroy(NexusHashContext *context) {
@@ -293,9 +295,10 @@ NexusError *nexus_hash_context_create(NexusHashAlgorithm algorithm, NexusHashCon
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(algorithm >= NHA_SHA256 && algorithm < NHA_COUNT, "Unknown hash algorithm");
   *out_context = NULL;
 #if !NEXUS_HASH_ENABLE_BLAKE3
-  if (algorithm == NHA_BLAKE3)
-
+  if (algorithm == NHA_BLAKE3) {
     return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_HASH_ERROR_UNSUPPORTED, "BLAKE3 disabled at build time");
+  }
+
 #endif
   context             = (NexusHashContext *)nexus_memory_allocate(NEXUS_SIZEOF(*context));
   context->evp        = NULL;
@@ -338,18 +341,21 @@ NexusError *nexus_hash_context_update(NexusHashContext *context, const void *dat
     return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE, "Hash input exceeds byte limit");
   }
 
-  if (byte_count == 0)
-
+  if (byte_count == 0) {
     return NEXUS_PROGRAM_ERROR_SUCCESS();
+  }
+
 #if NEXUS_HASH_ENABLE_BLAKE3
   if (context->algorithm == NHA_BLAKE3) {
     blake3_hasher_update(&context->blake3, data, (size_t)byte_count);
   } else
 #endif
-      if (EVP_DigestUpdate(context->evp, data, (size_t)byte_count) != 1) {
-    context->active = FALSE;
+  {
+    if (EVP_DigestUpdate(context->evp, data, (size_t)byte_count) != 1) {
+      context->active = FALSE;
 
-    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_HASH_ERROR_BACKEND_FAILED, "Digest update failed");
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_HASH_ERROR_BACKEND_FAILED, "Digest update failed");
+    }
   }
 
   context->byte_count += (uint64)byte_count;
@@ -398,13 +404,16 @@ NexusError *nexus_hash_digest(NexusHashAlgorithm algorithm, const void *data, ui
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_digest != NULL && capacity >= size, "Invalid digest output buffer");
   error = nexus_hash_context_create(algorithm, &context);
 
-  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code)
-
+  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
     return error;
+  }
+
   error = nexus_hash_context_update(context, data, byte_count);
 
-  if (error->code == NEXUS_PROGRAM_ERROR_SUCCESS()->code)
+  if (error->code == NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
     error = nexus_hash_context_finalize(context, out_digest, capacity);
+  }
+
   nexus_hash_context_destroy(context);
 
   return error;
@@ -440,9 +449,10 @@ static NexusError *n_hash_hmac(const char *algorithm, uint32 size, const void *k
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_tag != NULL, "NULL HMAC output");
 
   if (!n_hash_size_fits(key_size) || !n_hash_size_fits(byte_count) || !n_hash_count_within(key_size, UINT64_MAX_VAL / 8U) ||
-      !n_hash_count_within(byte_count, (UINT64_MAX_VAL / 8U) - 128U))
-
+      !n_hash_count_within(byte_count, (UINT64_MAX_VAL / 8U) - 128U)) {
     return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE, "HMAC input exceeds byte limit");
+  }
+
   written = 0;
 
   if (EVP_Q_mac(NULL, "HMAC", NULL, algorithm, NULL, key_size == 0 ? &n_hash_empty : key, (size_t)key_size,
@@ -473,9 +483,9 @@ boolean nexus_hash_equal_constant_time(const void *left, const void *right, uint
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(byte_count == 0 || (left != NULL && right != NULL), "NULL nonempty comparison input");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(n_hash_size_fits(byte_count), "Comparison size exceeds size_t");
 
-  if (byte_count == 0)
-
+  if (byte_count == 0) {
     return TRUE;
+  }
 
   return CRYPTO_memcmp(left, right, (size_t)byte_count) == 0 ? TRUE : FALSE;
 }
@@ -500,20 +510,21 @@ NexusError *nexus_hash_argon2id(const void *password, uint_large password_size, 
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(configuration != NULL && salt != NULL && out_digest != NULL, "NULL Argon2id argument");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(password != NULL || password_size == 0, "NULL nonempty password");
 
-  if (!n_hash_size_fits(password_size) || !n_hash_count_within(password_size, UINT32_MAX_VAL))
-
+  if (!n_hash_size_fits(password_size) || !n_hash_count_within(password_size, UINT32_MAX_VAL)) {
     return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE, "Argon2id password exceeds byte limit");
+  }
 
   if (configuration->iterations == 0 || configuration->parallelism == 0 || configuration->parallelism > 0xFFFFFFU ||
-      (uint64)configuration->memory_kib < (uint64)configuration->parallelism * 8U)
-
+      (uint64)configuration->memory_kib < (uint64)configuration->parallelism * 8U) {
     return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_HASH_ERROR_PARAMETERS_INVALID, "Invalid Argon2id costs");
+  }
+
 #if NEXUS_HASH_ENABLE_ARGON2ID
   maximum_memory_kib = (uint64)ARGON2_MAX_MEMORY;
 
-  if ((uint64)configuration->memory_kib > maximum_memory_kib)
-
+  if ((uint64)configuration->memory_kib > maximum_memory_kib) {
     return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_HASH_ERROR_PARAMETERS_INVALID, "Argon2id memory exceeds backend limit");
+  }
 
   /* Explicit version, independent of the library's future default. */
   result = argon2_hash(configuration->iterations, configuration->memory_kib, configuration->parallelism,
@@ -545,8 +556,10 @@ NexusError *nexus_hash_argon2id_verify(const void *password, uint_large password
   *out_matches = FALSE;
   error        = nexus_hash_argon2id(password, password_size, salt, configuration, digest);
 
-  if (error->code == NEXUS_PROGRAM_ERROR_SUCCESS()->code)
+  if (error->code == NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
     *out_matches = nexus_hash_equal_constant_time(digest, expected_digest, NEXUS_SIZEOF(digest));
+  }
+
   OPENSSL_cleanse(digest, NEXUS_SIZEOF(digest));
 
   return error;
