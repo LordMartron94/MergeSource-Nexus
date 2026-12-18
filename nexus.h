@@ -437,6 +437,132 @@ static NEXUS_MAYBE_UNUSED boolean nexus_uint128_compare(uint128 value_a, uint128
   return value_a.hi == value_b.hi && value_a.lo == value_b.lo;
 }
 
+/* --- Exact Signed 128-bit Integers --- */
+
+/*
+Summary: a signed 128-bit integer stored as two's complement in two 64-bit words.
+Description:
+  The range is -2^127 through 2^127 - 1. lo is the least significant 64 bits,
+  hi the most significant, and the top bit of hi is the sign. Unlike uint128,
+  nothing wraps: every nexus_int128 operation whose exact result lies outside
+  the range reports failure and leaves its output untouched, so a caller that
+  needs exact arithmetic can treat a failure as "not representable".
+*/
+typedef struct NexusInt128 {
+  uint64 lo; /* least significant 64 bits of the two's complement value */
+  uint64 hi; /* most significant 64 bits; the top bit is the sign */
+} NexusInt128;
+
+/*
+Summary: bytes that hold any NexusInt128 as text in base 10 or base 16, with its NUL.
+Description: base 10 needs up to 40 characters ("-170141183460469231731687303715884105728").
+*/
+#define NEXUS_INT128_TEXT_CAPACITY 41U
+
+/*
+Summary: construct a value from its two's complement words, or from a 64-bit integer.
+Description: from_int64 sign-extends; from_uint64 zero-extends. Neither can fail.
+*/
+extern NexusInt128 nexus_int128_make(uint64 lo, uint64 hi);
+extern NexusInt128 nexus_int128_from_int64(int64 value);
+extern NexusInt128 nexus_int128_from_uint64(uint64 value);
+
+/*
+Summary: convert to a 64-bit integer when the value fits it exactly.
+Params: out_value  out; written only on success
+Returns: TRUE when value is within the target type's range, otherwise FALSE.
+Errors: a NULL out_value is a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD boolean nexus_int128_to_int64(NexusInt128 value, int64 *out_value);
+extern NEXUS_NODISCARD boolean nexus_int128_to_uint64(NexusInt128 value, uint64 *out_value);
+
+/*
+Summary: exact add, subtract, multiply and negate.
+Params: out_result  out; written only on success
+Returns: TRUE with the exact result, FALSE when it lies outside the range.
+Errors: a NULL out_result is a programmer error (asserts). Negating -2^127 is
+  the one failing negation.
+*/
+extern NEXUS_NODISCARD boolean nexus_int128_add(NexusInt128 left, NexusInt128 right, NexusInt128 *out_result);
+extern NEXUS_NODISCARD boolean nexus_int128_subtract(NexusInt128 left, NexusInt128 right, NexusInt128 *out_result);
+extern NEXUS_NODISCARD boolean nexus_int128_multiply(NexusInt128 left, NexusInt128 right, NexusInt128 *out_result);
+extern NEXUS_NODISCARD boolean nexus_int128_negate(NexusInt128 value, NexusInt128 *out_result);
+
+/*
+Summary: exact division and remainder, truncating toward zero as C does.
+Description:
+  The quotient is rounded toward zero and the remainder takes the sign of the
+  dividend, so left == quotient * right + remainder. divide_modulo computes both;
+  divide and modulo return one of them.
+Params: out_quotient, out_remainder, out_result  out; written only on success
+Returns:
+  FALSE when right is zero, and for divide and divide_modulo when the quotient
+  is not representable (-2^127 / -1). modulo of -2^127 by -1 is the exact
+  remainder zero and succeeds.
+Errors: a NULL out parameter is a programmer error (asserts).
+Complexity: O(1); at most 64 shift-and-subtract steps when right needs more than 64 bits.
+*/
+extern NEXUS_NODISCARD boolean nexus_int128_divide_modulo(NexusInt128 left, NexusInt128 right, NexusInt128 *out_quotient, NexusInt128 *out_remainder);
+extern NEXUS_NODISCARD boolean nexus_int128_divide(NexusInt128 left, NexusInt128 right, NexusInt128 *out_result);
+extern NEXUS_NODISCARD boolean nexus_int128_modulo(NexusInt128 left, NexusInt128 right, NexusInt128 *out_result);
+
+/*
+Summary: shift by a bit count from 0 to 127.
+Description:
+  shift_left multiplies by 2^shift exactly and fails when the product leaves the
+  range. shift_right is arithmetic: it divides by 2^shift rounding toward
+  negative infinity, so -1 >> n is -1.
+Returns: FALSE for a shift of 128 or more, and for shift_left when the product is not representable.
+Errors: a NULL out_result is a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD boolean nexus_int128_shift_left(NexusInt128 value, uint32 shift, NexusInt128 *out_result);
+extern NEXUS_NODISCARD boolean nexus_int128_shift_right(NexusInt128 value, uint32 shift, NexusInt128 *out_result);
+
+/*
+Summary: bitwise and, or and exclusive or over the 128-bit two's complement patterns.
+Description: always representable, so these cannot fail.
+*/
+extern NexusInt128 nexus_int128_and(NexusInt128 left, NexusInt128 right);
+extern NexusInt128 nexus_int128_or(NexusInt128 left, NexusInt128 right);
+extern NexusInt128 nexus_int128_xor(NexusInt128 left, NexusInt128 right);
+
+/*
+Summary: signed three-way comparison.
+Returns: -1 when left is less than right, 0 when equal, 1 when greater.
+*/
+extern int32 nexus_int128_compare(NexusInt128 left, NexusInt128 right);
+
+/*
+Summary: parse text in base 10 or 16 into an exact value.
+Description:
+  Accepts an optional leading '-' or '+' followed by at least one digit. Base
+  16 digits are 0-9 and a-f in either case; there is no "0x" prefix. Anything
+  else, including spaces, separators, a prefix, an embedded NUL or an empty
+  digit sequence, fails, as does a value outside the range. Leading zeros are
+  allowed and unbounded.
+Params:
+  text  borrowed, length bytes, not required to be NUL terminated
+  out_value  out; written only on success
+Returns: TRUE on success, FALSE for malformed text or an unrepresentable value.
+Errors: a NULL text with a nonzero length, a NULL out_value, or a base other
+  than 10 or 16 is a programmer error (asserts).
+Complexity: O(length).
+*/
+extern NEXUS_NODISCARD boolean nexus_int128_parse(const char *text, uint_large length, uint32 base, NexusInt128 *out_value);
+
+/*
+Summary: write a value as NUL-terminated text in base 10 or 16.
+Description:
+  Negative values start with '-'; base 16 uses lower-case digits and no prefix.
+  The text is the shortest that reads back through nexus_int128_parse.
+Params:
+  out_text  caller-owned; capacity bytes; written only on success
+  out_length  out, may be NULL; the text length without the NUL
+Returns: TRUE on success, FALSE when capacity is too small; NEXUS_INT128_TEXT_CAPACITY always suffices.
+Errors: a NULL out_text or a base other than 10 or 16 is a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD boolean nexus_int128_write(NexusInt128 value, uint32 base, char *out_text, uint_large capacity, uint_large *out_length);
+
 /* PRECISIONS */
 
 #ifndef NEXUS_FLOAT_DOUBLE_PRECISION

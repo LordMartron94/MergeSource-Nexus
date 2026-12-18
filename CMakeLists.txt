@@ -80,6 +80,7 @@ if(BUILD_TESTING AND nexus_test_sources)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_filesystem_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_filesystem_durability_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_strings_number_tests.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_int128_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_platform_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_line_editor_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_executable_snapshot_tests.c"
@@ -110,6 +111,10 @@ if(BUILD_TESTING AND nexus_test_sources)
     add_executable(nexus_strings_number_tests tests/n_strings_number_tests.c)
     target_link_libraries(nexus_strings_number_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
     add_test(NAME nexus_strings_number_tests COMMAND nexus_strings_number_tests)
+
+    add_executable(nexus_int128_tests tests/n_int128_tests.c)
+    target_link_libraries(nexus_int128_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
+    add_test(NAME nexus_int128_tests COMMAND nexus_int128_tests)
 
     add_executable(nexus_platform_tests tests/n_platform_tests.c)
     target_link_libraries(nexus_platform_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
