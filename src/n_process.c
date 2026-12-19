@@ -1,4 +1,289 @@
+#include <stdarg.h>
+
 #include "../nexus.h"
+
+/* ---------------------------------------------------------------------------- */
+/* ARGUMENT AND ENVIRONMENT BUILDERS                                             */
+/* ---------------------------------------------------------------------------- */
+
+/* Both builders keep their strings in a NexusDataList of pointers that always ends in one NULL
+   element. The list's own storage is then already the NULL-terminated array execve wants, so
+   array_get is O(1) and never builds anything. Each string is its own allocation: a spawn is a
+   fork and an exec, not a hot path, and a replaced or removed environment entry can be freed at
+   once instead of lingering in a shared buffer. */
+struct NexusProcessArguments {
+  NexusDataList *entries;
+};
+
+struct NexusProcessEnvironment {
+  NexusDataList *entries;
+};
+
+static NexusDataList *n_process_entries_create(void) {
+  NexusDataList *entries;
+
+  entries = nexus_data_list_create(NEXUS_EFFECTIVE_POINTER_SIZE_BYTES, 8U);
+  (void)nexus_data_list_append_pointer(entries, NULL);
+
+  return entries;
+}
+
+static void n_process_entries_destroy(NexusDataList *entries) {
+  uint_large index;
+  uint_large count;
+
+  /* The last element is the NULL terminator, never an allocation. */
+  count = nexus_data_list_length_get(entries) - 1U;
+
+  for (index = 0U; index < count; index++) {
+    nexus_memory_deallocate(nexus_data_list_pointer_at(entries, index));
+  }
+
+  nexus_data_list_destroy(entries);
+}
+
+/* Inserting just before the terminator keeps the NULL last. */
+static void n_process_entries_append(NexusDataList *entries, char *entry) {
+  nexus_data_list_insert_pointer(entries, nexus_data_list_length_get(entries) - 1U, entry);
+}
+
+static char *n_process_text_copy(const char *text, uint_large length) {
+  char *copy;
+
+  copy = (char *)nexus_memory_allocate(length + 1U);
+
+  if (length > 0U) {
+    nexus_memory_bytes_copy(text, copy, length);
+  }
+
+  copy[length] = '\0';
+
+  return copy;
+}
+
+/*
+Summary: makes entry, a complete NAME=value string, the one entry for name -- or, with a NULL
+  entry, removes every entry for name.
+Description: the first existing entry for name is replaced in place so the order of an inherited
+  environment survives; any later entry for the same name is removed, since getenv reports the
+  first and a duplicate would otherwise reach the child. Without an existing entry, entry is
+  appended. Takes ownership of entry.
+*/
+static void n_process_environment_entry_place(NexusDataList *entries, const char *name, uint_large name_length, char *entry) {
+  uint_large index;
+  boolean    placed;
+  char      *existing;
+  char     **slot;
+
+  placed = FALSE;
+  index  = 0U;
+
+  /* The final element is the NULL terminator, so the entries are [0, length - 1). */
+  while (index + 1U < nexus_data_list_length_get(entries)) {
+    existing = (char *)nexus_data_list_pointer_at(entries, index);
+
+    if (nexus_strings_string_starts_with(existing, name) && existing[name_length] == '=') {
+      nexus_memory_deallocate(existing);
+
+      if (entry != NULL && !placed) {
+        slot   = (char **)nexus_data_list_at(entries, index);
+        *slot  = entry;
+        placed = TRUE;
+        index++;
+      } else {
+        nexus_data_list_remove_pointer(entries, index, NULL);
+      }
+    } else {
+      index++;
+    }
+  }
+
+  if (entry != NULL && !placed) {
+    n_process_entries_append(entries, entry);
+  }
+}
+
+NexusProcessArguments *nexus_process_arguments_create(void) {
+  NexusProcessArguments *arguments;
+
+  arguments          = (NexusProcessArguments *)nexus_memory_allocate(NEXUS_SIZEOF(*arguments));
+  arguments->entries = n_process_entries_create();
+
+  return arguments;
+}
+
+void nexus_process_arguments_append(NexusProcessArguments *arguments, const char *argument) {
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_arguments_append");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(arguments != NULL, "process_arguments_append: arguments must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(argument != NULL, "process_arguments_append: argument must not be NULL");
+
+  n_process_entries_append(arguments->entries, n_process_text_copy(argument, (uint_large)nexus_strings_string_length_get(argument)));
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+}
+
+void nexus_process_arguments_append_formatted(NexusProcessArguments *arguments, const char *format, ...) {
+  va_list args;
+  int     required_length;
+  char   *argument;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_arguments_append_formatted");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(arguments != NULL, "process_arguments_append_formatted: arguments must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(format != NULL, "process_arguments_append_formatted: format must not be NULL");
+
+  /* Two independent va_start/va_end pairs, one to measure and one to write: -std=c89 has no
+     va_copy, and a va_list cannot be walked twice (see nexus_strings_string_builder_append_formatted). */
+  va_start(args, format);
+  required_length = stbsp_vsnprintf(NULL, 0, format, args);
+  va_end(args);
+
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(required_length >= 0, "process_arguments_append_formatted: formatting reported a negative length");
+
+  argument = (char *)nexus_memory_allocate((uint_large)required_length + 1U);
+
+  va_start(args, format);
+  (void)stbsp_vsnprintf(argument, required_length + 1, format, args);
+  va_end(args);
+
+  n_process_entries_append(arguments->entries, argument);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+}
+
+const char *const *nexus_process_arguments_array_get(const NexusProcessArguments *arguments) {
+  const char *const *array;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_arguments_array_get");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(arguments != NULL, "process_arguments_array_get: arguments must not be NULL");
+
+  array = (const char *const *)nexus_data_list_data_get_const(arguments->entries);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+
+  return array;
+}
+
+void nexus_process_arguments_destroy(NexusProcessArguments *arguments) {
+  if (arguments == NULL) {
+    return;
+  }
+
+  n_process_entries_destroy(arguments->entries);
+  nexus_memory_deallocate(arguments);
+}
+
+NexusProcessEnvironment *nexus_process_environment_create(void) {
+  NexusProcessEnvironment *environment;
+
+  environment          = (NexusProcessEnvironment *)nexus_memory_allocate(NEXUS_SIZEOF(*environment));
+  environment->entries = n_process_entries_create();
+
+  return environment;
+}
+
+void nexus_process_environment_set(NexusProcessEnvironment *environment, const char *name, const char *value) {
+  uint_large name_length;
+  uint_large value_length;
+  char      *entry;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_set");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_set: environment must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name != NULL, "process_environment_set: name must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(value != NULL, "process_environment_set: value must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name[0] != '\0', "process_environment_set: name must not be empty");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(!nexus_strings_string_contains(name, "="), "process_environment_set: name '%s' must not contain '='", name);
+
+  name_length  = (uint_large)nexus_strings_string_length_get(name);
+  value_length = (uint_large)nexus_strings_string_length_get(value);
+
+  entry = (char *)nexus_memory_allocate(name_length + 1U + value_length + 1U);
+  nexus_memory_bytes_copy(name, entry, name_length);
+  entry[name_length] = '=';
+
+  if (value_length > 0U) {
+    nexus_memory_bytes_copy(value, entry + name_length + 1U, value_length);
+  }
+
+  entry[name_length + 1U + value_length] = '\0';
+
+  n_process_environment_entry_place(environment->entries, name, name_length, entry);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+}
+
+void nexus_process_environment_set_formatted(NexusProcessEnvironment *environment, const char *name, const char *format, ...) {
+  va_list    args;
+  int        required_length;
+  uint_large name_length;
+  char      *entry;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_set_formatted");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_set_formatted: environment must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name != NULL, "process_environment_set_formatted: name must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(format != NULL, "process_environment_set_formatted: format must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name[0] != '\0', "process_environment_set_formatted: name must not be empty");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(!nexus_strings_string_contains(name, "="), "process_environment_set_formatted: name '%s' must not contain '='",
+                                    name);
+
+  name_length = (uint_large)nexus_strings_string_length_get(name);
+
+  /* Measure, then write: see nexus_process_arguments_append_formatted for the two va_start pairs. */
+  va_start(args, format);
+  required_length = stbsp_vsnprintf(NULL, 0, format, args);
+  va_end(args);
+
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(required_length >= 0, "process_environment_set_formatted: formatting reported a negative length");
+
+  entry = (char *)nexus_memory_allocate(name_length + 1U + (uint_large)required_length + 1U);
+  nexus_memory_bytes_copy(name, entry, name_length);
+  entry[name_length] = '=';
+
+  va_start(args, format);
+  (void)stbsp_vsnprintf(entry + name_length + 1U, required_length + 1, format, args);
+  va_end(args);
+
+  n_process_environment_entry_place(environment->entries, name, name_length, entry);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+}
+
+void nexus_process_environment_unset(NexusProcessEnvironment *environment, const char *name) {
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_unset");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_unset: environment must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name != NULL, "process_environment_unset: name must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name[0] != '\0', "process_environment_unset: name must not be empty");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(!nexus_strings_string_contains(name, "="), "process_environment_unset: name '%s' must not contain '='", name);
+
+  n_process_environment_entry_place(environment->entries, name, (uint_large)nexus_strings_string_length_get(name), NULL);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+}
+
+const char *const *nexus_process_environment_array_get(const NexusProcessEnvironment *environment) {
+  const char *const *array;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_array_get");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_array_get: environment must not be NULL");
+
+  array = (const char *const *)nexus_data_list_data_get_const(environment->entries);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+
+  return array;
+}
+
+void nexus_process_environment_destroy(NexusProcessEnvironment *environment) {
+  if (environment == NULL) {
+    return;
+  }
+
+  n_process_entries_destroy(environment->entries);
+  nexus_memory_deallocate(environment);
+}
+
+/* ---------------------------------------------------------------------------- */
+/* SPAWN, WAIT AND COMMUNICATE                                                   */
+/* ---------------------------------------------------------------------------- */
 
 #if NEXUS_PLATFORM_LINUX
 
@@ -6,7 +291,9 @@
 #  include <fcntl.h>
 #  include <signal.h>
 #  include <stddef.h>
+#  include <stdlib.h>
 #  include <sys/poll.h>
+#  include <sys/stat.h>
 #  include <sys/syscall.h>
 #  include <sys/types.h>
 #  include <sys/wait.h>
@@ -16,6 +303,9 @@
    narrower _DEFAULT_SOURCE (see its GLOBAL DEFINES section), so this one symbol is declared by
    hand rather than widening every translation unit's feature-macro exposure for it alone. */
 extern char **environ; /* NOLINT(readability-redundant-declaration) */
+
+/* Room for confstr(_CS_PATH), the search path used when the child's environment has no PATH; the POSIX value is a few dozen bytes. */
+#  define N_PROCESS_DEFAULT_PATH_MAX_LENGTH 256U
 
 struct NexusProcess {
   pid_t                  pid;
@@ -70,16 +360,114 @@ static char *const *n_process_exec_argv_get(const char *const *argv) {
 }
 
 /*
+Summary: finds the file a program name stands for the way execvp does, but in the parent before
+  fork: the child must stay async-signal-safe, and here a failure can still become a NexusError.
+Description: a name containing '/' is used as given. Any other name is looked up in the PATH of the
+  environment the child receives -- envp's PATH, or this process's own when envp is NULL, the same
+  lookup `env PATH=... name` makes. An unset PATH falls back to confstr(_CS_PATH), as execvp does.
+  A relative or empty entry means this process's working directory and is made absolute here, so
+  the chdir to working_directory the child performs before execve cannot change which file was
+  checked. A match is a regular file this process may execute: a directory with the execute bit is
+  not a program.
+Params:
+  name         borrowed; argv[0]
+  envp         borrowed; NULL-terminated environment the child receives, or NULL for this process's own
+  buffer       receives the resolved path when name contains no '/'; untouched otherwise
+  out_program  the path to execve: name itself, or buffer
+Returns: 0 when a program was found, otherwise the errno to report: EACCES when a candidate existed
+  but is not an executable regular file, else ENOENT. A candidate too long for buffer is skipped.
+Thread-safety: with envp NULL this reads this process's environment, so it must not race with
+  nexus_environment_variable_set or unset.
+*/
+static int n_process_program_resolve(const char *name, const char *const *envp, char *buffer, uint_large buffer_max_length,
+                                     const char **out_program) {
+  static const char       path_assignment[] = "PATH=";
+  char                    default_path[N_PROCESS_DEFAULT_PATH_MAX_LENGTH];
+  const char             *search_path;
+  const char             *entry;
+  const char             *entry_end;
+  uint_large              entry_length;
+  uint_large              prefix_length;
+  uint_large              index;
+  size_t                  default_path_length;
+  struct stat             info;
+  NexusStringFormatResult formatted;
+  boolean                 entry_is_relative;
+  boolean                 access_denied;
+
+  if (nexus_strings_string_find(name, "/") != NULL) {
+    *out_program = name;
+    return 0;
+  }
+  if (name[0] == '\0') {
+    return ENOENT;
+  }
+
+  search_path = NULL;
+  if (envp == NULL) {
+    search_path = getenv("PATH");
+  } else {
+    for (index = 0; envp[index] != NULL && search_path == NULL; ++index) {
+      if (nexus_strings_string_starts_with(envp[index], path_assignment)) {
+        search_path = envp[index] + nexus_strings_string_length_get(path_assignment);
+      }
+    }
+  }
+  if (search_path == NULL) {
+    default_path_length = confstr(_CS_PATH, default_path, NEXUS_SIZEOF(default_path));
+    if (default_path_length == 0 || default_path_length > NEXUS_SIZEOF(default_path)) {
+      return ENOENT;
+    }
+    search_path = default_path;
+  }
+
+  access_denied = FALSE;
+  entry         = search_path;
+  while (entry != NULL) {
+    entry_end         = nexus_strings_string_find(entry, ":");
+    entry_length      = entry_end != NULL ? (uint_large)(entry_end - entry) : (uint_large)nexus_strings_string_length_get(entry);
+    entry_is_relative = (boolean)(entry_length == 0 || entry[0] != '/');
+
+    if (entry_is_relative) {
+      if (getcwd(buffer, (size_t)buffer_max_length) != NULL) {
+        prefix_length = (uint_large)nexus_strings_string_length_get(buffer);
+        formatted     = nexus_strings_string_format_with_truncation(&buffer[prefix_length], buffer_max_length - prefix_length, "/%.*s/%s",
+                                                                    (int)entry_length, entry, name);
+      } else {
+        formatted.truncated = TRUE; /* no usable working directory, so no usable candidate for this entry */
+      }
+    } else {
+      formatted = nexus_strings_string_format_with_truncation(buffer, buffer_max_length, "%.*s/%s", (int)entry_length, entry, name);
+    }
+
+    if (!formatted.truncated && stat(buffer, &info) == 0) {
+      if (S_ISREG(info.st_mode) && access(buffer, X_OK) == 0) {
+        *out_program = buffer;
+        return 0;
+      }
+      access_denied = TRUE;
+    }
+
+    entry = entry_end != NULL ? entry_end + 1 : NULL;
+  }
+
+  return access_denied ? EACCES : ENOENT;
+}
+
+/*
 Summary: runs entirely between fork() and either execve() succeeding or _exit(127) -- every
   operation here (dup2, close, chdir, open, write, execve, _exit) is async-signal-safe, and
   nothing from Nexus's own error/context/allocation machinery may be touched on this path: the
   parent may be mid-mutation of that shared static state at the instant of fork, and the child
   starts with a frozen, possibly-inconsistent copy of it.
-Params: error_pipe_write_fd  close-on-exec; closes itself on a successful execve, otherwise this
-  function writes errno to it before _exit(127)
+Params:
+  program              the file to execve, already resolved by n_process_program_resolve in the parent;
+                         execve never searches PATH, so options->argv[0] alone cannot be trusted for a bare name
+  error_pipe_write_fd  close-on-exec; closes itself on a successful execve, otherwise this
+                         function writes errno to it before _exit(127)
 */
-static void n_process_child_run(const NexusProcessSpawnOptions *options, int error_pipe_write_fd, int stdin_child_fd, int stdout_child_fd,
-                                int stderr_child_fd) {
+static void n_process_child_run(const NexusProcessSpawnOptions *options, const char *program, int error_pipe_write_fd, int stdin_child_fd,
+                                int stdout_child_fd, int stderr_child_fd) {
   int failure_errno;
 
   if ((stdin_child_fd >= 0 && dup2(stdin_child_fd, STDIN_FILENO) < 0) || (stdout_child_fd >= 0 && dup2(stdout_child_fd, STDOUT_FILENO) < 0) ||
@@ -95,7 +483,7 @@ static void n_process_child_run(const NexusProcessSpawnOptions *options, int err
     _exit(127);
   }
 
-  execve(options->argv[0], n_process_exec_argv_get(options->argv), options->envp != NULL ? n_process_exec_argv_get(options->envp) : environ);
+  execve(program, n_process_exec_argv_get(options->argv), options->envp != NULL ? n_process_exec_argv_get(options->envp) : environ);
 
   /* execve only returns on failure. */
   failure_errno = errno;
@@ -162,6 +550,9 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
   int           pidfd;
   ssize_t       bytes_read;
   int           child_errno;
+  int           resolve_errno;
+  const char   *program;
+  char          program_path[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1];
   NexusError   *error;
   NexusProcess *process;
 
@@ -170,6 +561,14 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_process != NULL, "process_spawn: out_process must not be NULL");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(options->argv != NULL && options->argv[0] != NULL,
                                     "process_spawn: options->argv must be non-NULL with a non-NULL argv[0]");
+
+  /* Before any descriptor is opened, so a program that cannot be found has nothing to clean up. */
+  resolve_errno = n_process_program_resolve(options->argv[0], options->envp, program_path, NEXUS_SIZEOF(program_path), &program);
+  if (resolve_errno != 0) {
+    error = _nexus_program_errors_from_errno_create(resolve_errno, "process_spawn: no executable '%s' found", __FILE__, __LINE__, options->argv[0]);
+    NEXUS_PROGRAM_CONTEXT_POP();
+    return error;
+  }
 
   if (!n_process_stream_open(options->stdin_mode, TRUE, &stdin_child_fd, &stdin_parent_fd)) {
     error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("process_spawn: failed to set up the child's stdin");
@@ -267,7 +666,7 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
     if (stderr_parent_fd >= 0) {
       (void)close(stderr_parent_fd);
     }
-    n_process_child_run(options, error_pipe_fds[1], stdin_child_fd, stdout_child_fd, stderr_child_fd);
+    n_process_child_run(options, program, error_pipe_fds[1], stdin_child_fd, stdout_child_fd, stderr_child_fd);
     /* n_process_child_run never returns -- it always execve's or _exit(127)'s. */
   }
 
@@ -679,6 +1078,22 @@ void nexus_process_destroy(NexusProcess *process) {
   nexus_memory_deallocate(process);
 }
 
+NexusProcessEnvironment *nexus_process_environment_create_inherited(void) {
+  NexusProcessEnvironment *environment;
+  char                   **variable;
+
+  environment = nexus_process_environment_create();
+
+  /* environ is NULL after clearenv(), which is an empty environment, not an error. */
+  if (environ != NULL) {
+    for (variable = environ; *variable != NULL; variable++) {
+      n_process_entries_append(environment->entries, n_process_text_copy(*variable, (uint_large)nexus_strings_string_length_get(*variable)));
+    }
+  }
+
+  return environment;
+}
+
 #else
 
 NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusProcess **out_process) {
@@ -718,6 +1133,10 @@ NexusError *nexus_process_signal(NexusProcess *process, NexusProcessSignal signa
 void nexus_process_destroy(NexusProcess *process) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_destroy");
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("process_destroy");
+}
+NexusProcessEnvironment *nexus_process_environment_create_inherited(void) {
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_create_inherited");
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("process_environment_create_inherited");
 }
 
 #endif

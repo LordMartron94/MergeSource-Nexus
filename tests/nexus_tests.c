@@ -5,7 +5,10 @@
 #include <stdio.h>
 
 #if NEXUS_PLATFORM_LINUX
+#  include <fcntl.h>
 #  include <signal.h>
+#  include <stdlib.h>
+#  include <sys/stat.h>
 #  include <sys/types.h>
 #  include <sys/wait.h>
 #  include <unistd.h>
@@ -1827,6 +1830,336 @@ static int nexus_test_recovery(void) {
   return 0;
 }
 
+/* TRUE when two NULL-terminated string arrays hold the same strings in the same order. */
+static boolean nexus_test_string_arrays_equal(const char *const *actual, const char *const *expected) {
+  uint_large index;
+
+  for (index = 0U; expected[index] != NULL; index++) {
+    if (actual[index] == NULL || !nexus_strings_string_equals(actual[index], expected[index])) {
+      return FALSE;
+    }
+  }
+
+  return actual[index] == NULL;
+}
+
+#if NEXUS_PLATFORM_LINUX
+/* A parent-visible name for environ, which <unistd.h> only declares under _GNU_SOURCE. */
+extern char **environ; /* NOLINT(readability-redundant-declaration) */
+
+/*
+Spawns options with stdout piped, destroys the builders right away -- spawn must not retain them -- then waits for a
+clean exit and copies stdout, NUL-terminated and truncated to capacity, into buffer. Returns 0, or a step number.
+*/
+static int nexus_test_process_run_captured(const NexusProcessSpawnOptions *options, NexusProcessArguments *arguments,
+                                           NexusProcessEnvironment *environment, char *buffer, uint_large capacity) {
+  NexusProcess          *process;
+  NexusProcessExitStatus status;
+  boolean                has_exited;
+  NexusDataList         *capture;
+  NexusError            *error;
+  uint_large             length;
+  uint_large             index;
+
+  error = nexus_process_spawn(options, &process);
+  nexus_process_arguments_destroy(arguments);
+  nexus_process_environment_destroy(environment);
+
+  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return 1;
+  }
+
+  capture = nexus_data_list_create(sizeof(byte), 0U);
+  error   = nexus_process_communicate(process, NULL, 0U, capture, NULL, -1, &status, &has_exited);
+
+  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code || !has_exited || status.kind != NEXUS_PROCESS_EXIT_NORMAL || status.detail != 0) {
+    nexus_data_list_destroy(capture);
+    nexus_process_destroy(process);
+
+    return 2;
+  }
+
+  length = nexus_data_list_length_get(capture);
+
+  if (length > capacity - 1U) {
+    length = capacity - 1U;
+  }
+
+  for (index = 0U; index < length; index++) {
+    buffer[index] = (char)*(const byte *)nexus_data_list_at_const(capture, index);
+  }
+
+  buffer[length] = '\0';
+
+  nexus_data_list_destroy(capture);
+  nexus_process_destroy(process);
+
+  return 0;
+}
+#endif
+
+/* Builds argv and envp with the builders -- the whole API, with every list checked after each change. */
+static int nexus_test_process_configuration(void) {
+  static const char *const empty_expected[]     = {NULL};
+  static const char *const arguments_expected[] = {"alpha", "--beta=7", "two words 'quoted'", "", "tail", NULL};
+  static const char *const environment_first[]  = {"A=1", "B=2", NULL};
+  static const char *const environment_second[] = {"A=3", "B=2", "P=x:y", "E=", "AB=9", "Q=a=b", NULL};
+  static const char *const environment_third[]  = {"P=x:y", "E=", "AB=9", "Q=a=b", NULL};
+#if NEXUS_PLATFORM_LINUX
+  static const char *const inherited_expected[] = {"D=1", "X=2", "D=3", NULL};
+  static const char *const replaced_expected[]  = {"D=9", "X=2", NULL};
+#endif
+
+  NexusProcessArguments   *arguments;
+  NexusProcessEnvironment *environment;
+  const char *const       *array;
+  char                     buffer[32];
+  char                     long_text[5001];
+  uint_large               index;
+
+#if NEXUS_PLATFORM_LINUX
+  char                     crafted_first[]  = "D=1";
+  char                     crafted_second[] = "X=2";
+  char                     crafted_third[]  = "D=3";
+  char                    *crafted[4];
+  char                   **saved_environ;
+  NexusProcessSpawnOptions options;
+  NexusProcess            *process;
+  NexusError              *error;
+  char                     output[128];
+  int                      step;
+#endif
+
+  /* Arguments: an empty list is just the terminator; text is copied, formatted in full, kept whole. */
+  arguments = nexus_process_arguments_create();
+
+  if (!nexus_test_string_arrays_equal(nexus_process_arguments_array_get(arguments), empty_expected)) {
+    return nexus_test_fail(2200);
+  }
+
+  (void)nexus_strings_string_format_with_truncation(buffer, sizeof(buffer), "%s", "alpha");
+  nexus_process_arguments_append(arguments, buffer);
+  buffer[0] = 'Z'; /* a later change to the caller's buffer must not reach the copy */
+  nexus_process_arguments_append_formatted(arguments, "--%s=%u", "beta", 7U);
+  nexus_process_arguments_append_formatted(arguments, "%s", "two words 'quoted'");
+  nexus_process_arguments_append(arguments, "");
+  nexus_process_arguments_append(arguments, "tail");
+
+  if (!nexus_test_string_arrays_equal(nexus_process_arguments_array_get(arguments), arguments_expected)) {
+    return nexus_test_fail(2201);
+  }
+
+  for (index = 0U; index < sizeof(long_text) - 1U; index++) {
+    long_text[index] = (char)('a' + (index % 26U));
+  }
+
+  long_text[sizeof(long_text) - 1U] = '\0';
+  nexus_process_arguments_append_formatted(arguments, "%s", long_text);
+  array = nexus_process_arguments_array_get(arguments);
+
+  if (array[5] == NULL || nexus_strings_string_length_get(array[5]) != sizeof(long_text) - 1U || !nexus_strings_string_equals(array[5], long_text) ||
+      array[6] != NULL) {
+    return nexus_test_fail(2202);
+  }
+
+  nexus_process_arguments_destroy(arguments);
+
+  /* Arguments: growth past any initial capacity keeps order and the terminator. */
+  arguments = nexus_process_arguments_create();
+
+  for (index = 0U; index < 200U; index++) {
+    nexus_process_arguments_append_formatted(arguments, "argument-%u", (uint32)index);
+  }
+
+  array = nexus_process_arguments_array_get(arguments);
+
+  for (index = 0U; index < 200U; index++) {
+    (void)nexus_strings_string_format_with_truncation(buffer, sizeof(buffer), "argument-%u", (uint32)index);
+
+    if (array[index] == NULL || !nexus_strings_string_equals(array[index], buffer)) {
+      return nexus_test_fail(2203);
+    }
+  }
+
+  if (array[200] != NULL) {
+    return nexus_test_fail(2204);
+  }
+
+  nexus_process_arguments_destroy(arguments);
+  nexus_process_arguments_destroy(NULL);
+
+  /* Environment: set replaces in place, appends otherwise; names match whole, not by prefix. */
+  environment = nexus_process_environment_create();
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), empty_expected)) {
+    return nexus_test_fail(2210);
+  }
+
+  nexus_process_environment_set(environment, "A", "1");
+  nexus_process_environment_set(environment, "B", "2");
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), environment_first)) {
+    return nexus_test_fail(2211);
+  }
+
+  nexus_process_environment_set(environment, "A", "3");
+  nexus_process_environment_set_formatted(environment, "P", "%s:%s", "x", "y");
+  nexus_process_environment_set(environment, "E", "");
+  nexus_process_environment_set(environment, "AB", "9");
+  nexus_process_environment_set(environment, "Q", "a=b");
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), environment_second)) {
+    return nexus_test_fail(2212);
+  }
+
+  nexus_process_environment_unset(environment, "B");
+  nexus_process_environment_unset(environment, "MISSING");
+  nexus_process_environment_unset(environment, "A");
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), environment_third)) {
+    return nexus_test_fail(2213);
+  }
+
+  nexus_process_environment_destroy(environment);
+  nexus_process_environment_destroy(NULL);
+
+#if NEXUS_PLATFORM_LINUX
+  /* Inherited: a snapshot of this process's variables -- a later change here stays out of it. */
+  if (nexus_environment_variable_set("NEXUS_TEST_PROCESS_INHERITED", "yes")->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return nexus_test_fail(2220);
+  }
+
+  environment = nexus_process_environment_create_inherited();
+
+  if (nexus_environment_variable_set("NEXUS_TEST_PROCESS_INHERITED", "later")->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return nexus_test_fail(2221);
+  }
+
+  array = nexus_process_environment_array_get(environment);
+
+  for (index = 0U; array[index] != NULL && !nexus_strings_string_equals(array[index], "NEXUS_TEST_PROCESS_INHERITED=yes"); index++) {
+  }
+
+  if (array[index] == NULL) {
+    return nexus_test_fail(2222);
+  }
+
+  nexus_process_environment_destroy(environment);
+
+  /* Inherited: a name listed twice keeps the first entry, and set then leaves exactly one. */
+  crafted[0]    = crafted_first;
+  crafted[1]    = crafted_second;
+  crafted[2]    = crafted_third;
+  crafted[3]    = NULL;
+  saved_environ = environ;
+  environ       = crafted;
+  environment   = nexus_process_environment_create_inherited();
+  environ       = saved_environ;
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), inherited_expected)) {
+    return nexus_test_fail(2223);
+  }
+
+  nexus_process_environment_set(environment, "D", "9");
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), replaced_expected)) {
+    return nexus_test_fail(2224);
+  }
+
+  nexus_process_environment_destroy(environment);
+
+  /* Inherited: no environ at all is an empty environment, not a failure. */
+  environ     = NULL;
+  environment = nexus_process_environment_create_inherited();
+  environ     = saved_environ;
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), empty_expected)) {
+    return nexus_test_fail(2225);
+  }
+
+  nexus_process_environment_destroy(environment);
+
+  /* Client example: arguments and environment built the way a caller would, handed to a real child. */
+  if (nexus_environment_variable_set("NEXUS_TEST_PROCESS_REMOVED", "present")->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return nexus_test_fail(2230);
+  }
+
+  arguments = nexus_process_arguments_create();
+  nexus_process_arguments_append(arguments, "/bin/sh");
+  nexus_process_arguments_append(arguments, "-c");
+  nexus_process_arguments_append(arguments,
+                                 "printf '%s|%s|%s|%s' \"$1\" \"$2\" \"$NEXUS_TEST_PROCESS_VALUE\" \"${NEXUS_TEST_PROCESS_REMOVED-gone}\"");
+  nexus_process_arguments_append(arguments, "sh");
+  nexus_process_arguments_append_formatted(arguments, "--%s", "flag");
+  nexus_process_arguments_append(arguments, "two words");
+
+  environment = nexus_process_environment_create_inherited();
+  nexus_process_environment_set(environment, "NEXUS_TEST_PROCESS_VALUE", "configured");
+  nexus_process_environment_unset(environment, "NEXUS_TEST_PROCESS_REMOVED");
+
+  options.argv              = nexus_process_arguments_array_get(arguments);
+  options.envp              = nexus_process_environment_array_get(environment);
+  options.working_directory = NULL;
+  options.stdin_mode        = NEXUS_PROCESS_STREAM_DISCARD;
+  options.stdout_mode       = NEXUS_PROCESS_STREAM_PIPE;
+  options.stderr_mode       = NEXUS_PROCESS_STREAM_INHERIT;
+  step                      = nexus_test_process_run_captured(&options, arguments, environment, output, sizeof(output));
+
+  if (step != 0 || !nexus_strings_string_equals(output, "--flag|two words|configured|gone")) {
+    return nexus_test_fail(2231);
+  }
+
+  /* Client example: an empty environment reaches the child empty; a NULL envp still inherits. */
+  arguments = nexus_process_arguments_create();
+  nexus_process_arguments_append(arguments, "/bin/sh");
+  nexus_process_arguments_append(arguments, "-c");
+  nexus_process_arguments_append(arguments, "printf '%s' \"${NEXUS_TEST_PROCESS_REMOVED-empty}\"");
+
+  environment = nexus_process_environment_create();
+
+  options.argv = nexus_process_arguments_array_get(arguments);
+  options.envp = nexus_process_environment_array_get(environment);
+  step         = nexus_test_process_run_captured(&options, arguments, environment, output, sizeof(output));
+
+  if (step != 0 || !nexus_strings_string_equals(output, "empty")) {
+    return nexus_test_fail(2232);
+  }
+
+  arguments = nexus_process_arguments_create();
+  nexus_process_arguments_append(arguments, "/bin/sh");
+  nexus_process_arguments_append(arguments, "-c");
+  nexus_process_arguments_append(arguments, "printf '%s' \"${NEXUS_TEST_PROCESS_REMOVED-empty}\"");
+
+  options.argv = nexus_process_arguments_array_get(arguments);
+  options.envp = NULL;
+  step         = nexus_test_process_run_captured(&options, arguments, NULL, output, sizeof(output));
+
+  if (step != 0 || !nexus_strings_string_equals(output, "present")) {
+    return nexus_test_fail(2233);
+  }
+
+  /* Client example: a failed spawn reports the error and the caller still cleans up what it built. */
+  arguments = nexus_process_arguments_create();
+  nexus_process_arguments_append(arguments, "/nonexistent/nexus-test-program");
+  nexus_process_arguments_append_formatted(arguments, "--%s", "flag");
+
+  options.argv = nexus_process_arguments_array_get(arguments);
+  error        = nexus_process_spawn(&options, &process);
+  nexus_process_arguments_destroy(arguments);
+
+  if (error->code == NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    nexus_process_destroy(process);
+
+    return nexus_test_fail(2234);
+  }
+
+  (void)nexus_environment_variable_unset("NEXUS_TEST_PROCESS_REMOVED");
+  (void)nexus_environment_variable_unset("NEXUS_TEST_PROCESS_INHERITED");
+#endif
+
+  return 0;
+}
+
 #if NEXUS_PLATFORM_LINUX
 static int nexus_test_process(void) {
   static const char *const true_argv[]       = {"/bin/true", NULL};
@@ -1924,6 +2257,171 @@ static int nexus_test_process(void) {
   (void)waitpid((pid_t)sleeping_pid, NULL, 0);
 
   return 0;
+}
+
+/*
+Summary: spawns program once and reports how it ended, so each PATH-lookup case below is one line.
+Params: environment_entry  NULL passes envp NULL (the child inherits this process's environment), "" an empty environment,
+  anything else is the one NAME=value entry the child receives
+Returns: the exit code, -1 when the spawn itself failed, -2 when the program did not exit normally.
+*/
+static int nexus_test_process_lookup_run(const char *program, const char *environment_entry, const char *working_directory) {
+  const char              *argv[2];
+  const char              *envp[2];
+  NexusProcessSpawnOptions options;
+  NexusProcess            *process;
+  NexusProcessExitStatus   status;
+  boolean                  has_exited;
+  NexusError              *error;
+
+  argv[0] = program;
+  argv[1] = NULL;
+  envp[0] = (environment_entry != NULL && environment_entry[0] != '\0') ? environment_entry : NULL;
+  envp[1] = NULL;
+
+  options.argv              = argv;
+  options.envp              = environment_entry != NULL ? envp : NULL;
+  options.working_directory = working_directory;
+  options.stdin_mode        = NEXUS_PROCESS_STREAM_INHERIT;
+  options.stdout_mode       = NEXUS_PROCESS_STREAM_INHERIT;
+  options.stderr_mode       = NEXUS_PROCESS_STREAM_INHERIT;
+
+  error = nexus_process_spawn(&options, &process);
+  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return -1;
+  }
+  error = nexus_process_wait(process, -1, &status, &has_exited);
+  nexus_process_destroy(process);
+  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code || !has_exited || status.kind != NEXUS_PROCESS_EXIT_NORMAL) {
+    return -2;
+  }
+  return (int)status.detail;
+}
+
+/*
+A bare program name is looked up through PATH in the parent. execve alone never searches PATH, so a spawn of "clang" (a name, not a
+path) failed with ENOENT however well PATH was set.
+*/
+static int nexus_test_process_lookup(void) {
+  static const char        script[]      = "#!/bin/sh\nexit 7\n";
+  static const char *const directories[] = {"skipped", "skipped/nexus-test-program", "denied", "bin"};
+  static const struct {
+    const char *name;
+    mode_t      mode;
+  } programs[]       = {{"denied/nexus-test-program", 0644}, {"bin/nexus-test-program", 0755}};
+  char        root[] = "/tmp/nexus-process-lookup-XXXXXX";
+  char        path[256];
+  char        search[1024];
+  char        original_path[8192];
+  char        original_directory[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1];
+  uint_large  directory_count = (uint_large)(sizeof(directories) / sizeof(directories[0]));
+  uint_large  program_count   = (uint_large)(sizeof(programs) / sizeof(programs[0]));
+  uint_large  i;
+  boolean     had_path;
+  int         file;
+  int         result;
+  NexusError *error;
+
+  if (mkdtemp(root) == NULL) {
+    return nexus_test_fail(2250);
+  }
+
+  /* Fixtures: a directory named like the program, a file that is not executable, and the one real program, which exits 7. */
+  result = 0;
+  for (i = 0U; i < directory_count && result == 0; i++) {
+    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, directories[i]);
+    if (mkdir(path, 0755) != 0) {
+      result = nexus_test_fail(2250);
+    }
+  }
+  for (i = 0U; i < program_count && result == 0; i++) {
+    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, programs[i].name);
+    file = open(path, O_WRONLY | O_CREAT | O_EXCL, programs[i].mode);
+    if (file < 0 || write(file, script, sizeof(script) - 1U) != (ssize_t)(sizeof(script) - 1U) || fchmod(file, programs[i].mode) != 0) {
+      result = nexus_test_fail(2250);
+    }
+    if (file >= 0) {
+      (void)close(file);
+    }
+  }
+
+  /* The reported failure: a name found in a later PATH entry of the child's environment, past one that does not exist. */
+  if (result == 0 && nexus_test_process_lookup_run("true", "PATH=/nexus-test-missing-directory:/bin", NULL) != 0) {
+    result = nexus_test_fail(2251);
+  }
+
+  /* Found nowhere: the spawn fails in the parent and leaves no child behind. */
+  if (result == 0 && nexus_test_process_lookup_run("true", "PATH=/nexus-test-missing-directory", NULL) != -1) {
+    result = nexus_test_fail(2252);
+  }
+
+  /* No PATH in the child's environment: the default search path applies, as with execvp. */
+  if (result == 0 && nexus_test_process_lookup_run("true", "", NULL) != 0) {
+    result = nexus_test_fail(2253);
+  }
+
+  /* envp NULL searches this process's own PATH: the case of a program that spawns "clang" and sets no environment of its own. */
+  if (result == 0) {
+    error = nexus_environment_variable_get("PATH", original_path, sizeof(original_path), &had_path);
+    if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+      result = nexus_test_fail(2254);
+    } else {
+      error = nexus_environment_variable_set("PATH", "/nexus-test-missing-directory:/bin");
+      if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+        result = nexus_test_fail(2254);
+      } else if (nexus_test_process_lookup_run("true", NULL, NULL) != 0) {
+        result = nexus_test_fail(2255);
+      }
+      error = had_path ? nexus_environment_variable_set("PATH", original_path) : nexus_environment_variable_unset("PATH");
+      if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code && result == 0) {
+        result = nexus_test_fail(2254);
+      }
+    }
+  }
+
+  /* A directory and a file that is not executable are skipped; the later regular executable wins. */
+  (void)nexus_strings_string_format_with_truncation(search, sizeof(search), "PATH=%s/skipped:%s/denied:%s/bin", root, root, root);
+  if (result == 0 && nexus_test_process_lookup_run("nexus-test-program", search, NULL) != 7) {
+    result = nexus_test_fail(2256);
+  }
+
+  /* Only a file that is not executable matches: not a program. */
+  (void)nexus_strings_string_format_with_truncation(search, sizeof(search), "PATH=%s/denied", root);
+  if (result == 0 && nexus_test_process_lookup_run("nexus-test-program", search, NULL) != -1) {
+    result = nexus_test_fail(2257);
+  }
+
+  /* A relative PATH entry means this process's directory, even though the child changes directory before it execs. */
+  if (result == 0) {
+    if (getcwd(original_directory, sizeof(original_directory)) == NULL || chdir(root) != 0) {
+      result = nexus_test_fail(2258);
+    } else {
+      if (nexus_test_process_lookup_run("nexus-test-program", "PATH=bin", "/") != 7) {
+        result = nexus_test_fail(2259);
+      }
+      if (chdir(original_directory) != 0 && result == 0) {
+        result = nexus_test_fail(2258);
+      }
+    }
+  }
+
+  /* A name containing '/' is a path, used as given: PATH is not consulted. */
+  (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/bin/nexus-test-program", root);
+  if (result == 0 && nexus_test_process_lookup_run(path, "PATH=/nexus-test-missing-directory", NULL) != 7) {
+    result = nexus_test_fail(2260);
+  }
+
+  for (i = program_count; i > 0U; i--) {
+    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, programs[i - 1U].name);
+    (void)unlink(path);
+  }
+  for (i = directory_count; i > 0U; i--) {
+    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, directories[i - 1U]);
+    (void)rmdir(path);
+  }
+  (void)rmdir(root);
+
+  return result;
 }
 #endif
 
@@ -4462,8 +4960,16 @@ int main(void) {
   if (result != 0) {
     return result;
   }
+  result = nexus_test_process_configuration();
+  if (result != 0) {
+    return result;
+  }
 #if NEXUS_PLATFORM_LINUX
   result = nexus_test_process();
+  if (result != 0) {
+    return result;
+  }
+  result = nexus_test_process_lookup();
   if (result != 0) {
     return result;
   }
