@@ -2003,16 +2003,22 @@ NexusError *nexus_filesystem_special_directory_get(NexusSpecialDirectory directo
 
 #endif
 
-/* These two need no more than the calls above, so every platform shares them. */
+/* These need no more than the calls above, so every platform shares them. */
 
-NexusError *nexus_filesystem_text_write(const NexusPath *path, const char *text, uint_large length) {
+NexusError *nexus_filesystem_bytes_write(const NexusPath *path, const byte *bytes, uint_large length) {
   NexusFileHandle *file;
   NexusPath        temporary;
   NexusError      *error;
   char             name[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1U];
   uint_large       written;
 
-  NEXUS_PROGRAM_PRECONDITION(path != NULL && (text != NULL || length == 0U), "nexus_filesystem_text_write: NULL arguments");
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && (bytes != NULL || length == 0U), "nexus_filesystem_bytes_write: NULL arguments");
+
+  /* A name that .tmp does not fit behind would be cut short and could be the file itself, which the write would then truncate. */
+  if (nexus_strings_string_length_get(path->buffer) + 4U > NEXUS_FILESYSTEM_MAX_PATH_LENGTH) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE,
+                                       "the path is too long to write a file named .tmp beside it: %.64s...", path->buffer);
+  }
 
   (void)nexus_strings_string_format_with_truncation(name, NEXUS_SIZEOF(name), "%s.tmp", path->buffer);
   temporary = nexus_filesystem_path_create(name);
@@ -2033,7 +2039,66 @@ NexusError *nexus_filesystem_text_write(const NexusPath *path, const char *text,
   while (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && written < length) {
     uint_large taken;
 
-    error = nexus_filesystem_file_write(file, (const byte *)text + written, length - written, &taken);
+    error = nexus_filesystem_file_write(file, bytes + written, length - written, &taken);
+    written += error->code == GLOBAL_NEXUS_ERROR_SUCCESS ? taken : 0U;
+  }
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_filesystem_file_close(file);
+    (void)nexus_filesystem_file_delete(&temporary);
+
+    return error;
+  }
+
+  error = nexus_filesystem_file_close(file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_filesystem_file_delete(&temporary);
+
+    return error;
+  }
+
+  /* The old file is replaced only by a complete one. */
+  error = nexus_filesystem_path_rename(&temporary, path);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_filesystem_file_delete(&temporary);
+  }
+
+  return error;
+}
+
+NexusError *nexus_filesystem_text_write(const NexusPath *path, const char *text, uint_large length) {
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && (text != NULL || length == 0U), "nexus_filesystem_text_write: NULL arguments");
+
+  return nexus_filesystem_bytes_write(path, (const byte *)text, length);
+}
+
+NexusError *nexus_filesystem_bytes_append(const NexusPath *path, const byte *bytes, uint_large length) {
+  NexusFileHandle *file;
+  NexusError      *error;
+  uint_large       written;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && (bytes != NULL || length == 0U), "nexus_filesystem_bytes_append: NULL arguments");
+
+  error = nexus_filesystem_file_ensure_parent_directory(path);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  error = nexus_filesystem_file_open(path, NFM_APPEND_BINARY, &file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  written = 0U;
+
+  while (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && written < length) {
+    uint_large taken;
+
+    error = nexus_filesystem_file_write(file, bytes + written, length - written, &taken);
     written += error->code == GLOBAL_NEXUS_ERROR_SUCCESS ? taken : 0U;
   }
 
@@ -2043,27 +2108,26 @@ NexusError *nexus_filesystem_text_write(const NexusPath *path, const char *text,
     return error;
   }
 
-  error = nexus_filesystem_file_close(file);
-
-  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
-    return error;
-  }
-
-  /* The old file is replaced only by a complete one. */
-  return nexus_filesystem_path_rename(&temporary, path);
+  return nexus_filesystem_file_close(file);
 }
 
-NexusError *nexus_filesystem_text_read_allocated(const NexusPath *path, char **out_text, uint_large *out_length) {
+NexusError *nexus_filesystem_text_append(const NexusPath *path, const char *text, uint_large length) {
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && (text != NULL || length == 0U), "nexus_filesystem_text_append: NULL arguments");
+
+  return nexus_filesystem_bytes_append(path, (const byte *)text, length);
+}
+
+NexusError *nexus_filesystem_bytes_read_allocated(const NexusPath *path, byte **out_bytes, uint_large *out_length) {
   NexusFileHandle *file;
   NexusError      *error;
-  char            *text;
+  byte            *bytes;
   uint_large       size;
   uint_large       filled;
   boolean          ended;
 
-  NEXUS_PROGRAM_PRECONDITION(path != NULL && out_text != NULL, "nexus_filesystem_text_read_allocated: NULL arguments");
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && out_bytes != NULL, "nexus_filesystem_bytes_read_allocated: NULL arguments");
 
-  *out_text = NULL;
+  *out_bytes = NULL;
 
   if (out_length != NULL) {
     *out_length = 0U;
@@ -2083,20 +2147,28 @@ NexusError *nexus_filesystem_text_read_allocated(const NexusPath *path, char **o
     return error;
   }
 
-  text   = (char *)nexus_memory_allocate(size + 1U);
+  /* One byte more holds the 0 after the data, so a size that fills the whole range cannot be asked for. */
+  if (size + 1U < size) {
+    (void)nexus_filesystem_file_close(file);
+
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE, "the file of %llu bytes is too large to hold in memory",
+                                       (unsigned long long)size);
+  }
+
+  bytes  = (byte *)nexus_memory_allocate(size + 1U);
   filled = 0U;
   ended  = FALSE;
 
   while (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && filled < size && !ended) {
     uint_large taken;
 
-    error = nexus_filesystem_file_read(file, (byte *)text + filled, size - filled, &taken, &ended);
+    error = nexus_filesystem_file_read(file, bytes + filled, size - filled, &taken, &ended);
     filled += error->code == GLOBAL_NEXUS_ERROR_SUCCESS ? taken : 0U;
   }
 
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     (void)nexus_filesystem_file_close(file);
-    nexus_memory_deallocate(text);
+    nexus_memory_deallocate(bytes);
 
     return error;
   }
@@ -2104,19 +2176,162 @@ NexusError *nexus_filesystem_text_read_allocated(const NexusPath *path, char **o
   error = nexus_filesystem_file_close(file);
 
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
-    nexus_memory_deallocate(text);
+    nexus_memory_deallocate(bytes);
 
     return error;
   }
 
-  text[filled] = '\0';
-  *out_text    = text;
+  bytes[filled] = 0U;
+  *out_bytes    = bytes;
 
   if (out_length != NULL) {
     *out_length = filled;
   }
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+NexusError *nexus_filesystem_text_read_allocated(const NexusPath *path, char **out_text, uint_large *out_length) {
+  NexusError *error;
+  byte       *bytes;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && out_text != NULL, "nexus_filesystem_text_read_allocated: NULL arguments");
+
+  error     = nexus_filesystem_bytes_read_allocated(path, &bytes, out_length);
+  *out_text = (char *)bytes;
+
+  return error;
+}
+
+NexusError *nexus_filesystem_bytes_read_into(const NexusPath *path, byte *buffer, uint_large capacity, uint_large *out_length) {
+  NexusFileHandle *file;
+  NexusError      *error;
+  uint_large       filled;
+  boolean          ended;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && out_length != NULL && (buffer != NULL || capacity == 0U),
+                             "nexus_filesystem_bytes_read_into: NULL arguments");
+
+  *out_length = 0U;
+  error       = nexus_filesystem_file_open(path, NFM_READ_BINARY, &file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  filled = 0U;
+  ended  = FALSE;
+
+  while (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && filled < capacity && !ended) {
+    uint_large taken;
+
+    error = nexus_filesystem_file_read(file, buffer + filled, capacity - filled, &taken, &ended);
+    filled += error->code == GLOBAL_NEXUS_ERROR_SUCCESS ? taken : 0U;
+  }
+
+  /* A full buffer holds the whole file only when nothing follows; end of file is reported by the read that finds it. */
+  if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && !ended) {
+    byte       following;
+    uint_large taken;
+
+    error = nexus_filesystem_file_read(file, &following, 1U, &taken, &ended);
+
+    if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && taken != 0U) {
+      error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE,
+                                          "the file holds more than the %llu bytes of the buffer", (unsigned long long)capacity);
+    }
+  }
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_filesystem_file_close(file);
+
+    return error;
+  }
+
+  error = nexus_filesystem_file_close(file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  *out_length = filled;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+NexusError *nexus_filesystem_file_map(const NexusPath *path, NexusFileMapping *out_mapping) {
+  NexusFileHandle *file;
+  NexusError      *error;
+  void            *pointer;
+  uint_large       size;
+  uint_large       mapped;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && out_mapping != NULL, "nexus_filesystem_file_map: NULL arguments");
+
+  out_mapping->data = NULL;
+  out_mapping->size = 0U;
+  out_mapping->base = NULL;
+  error             = nexus_filesystem_file_open(path, NFM_READ_BINARY, &file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  error = nexus_filesystem_file_size_get(file, &size);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_filesystem_file_close(file);
+
+    return error;
+  }
+
+  /* Nothing can be mapped at size 0, and an empty file has nothing to read. */
+  if (size == 0U) {
+    return nexus_filesystem_file_close(file);
+  }
+
+  error = nexus_memory_map(file, size, NMP_READ, NMS_PRIVATE, &pointer, &mapped);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_filesystem_file_close(file);
+
+    return error;
+  }
+
+  /* The mapping does not need the file once it exists. */
+  error = nexus_filesystem_file_close(file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_memory_unmap(pointer, mapped);
+
+    return error;
+  }
+
+  out_mapping->data = (const byte *)pointer;
+  out_mapping->size = mapped;
+  out_mapping->base = pointer;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+NexusError *nexus_filesystem_file_unmap(NexusFileMapping *mapping) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(mapping != NULL, "nexus_filesystem_file_unmap: NULL mapping");
+
+  if (mapping->base == NULL) {
+    return NEXUS_PROGRAM_ERROR_SUCCESS();
+  }
+
+  error = nexus_memory_unmap(mapping->base, mapping->size);
+
+  if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
+    mapping->data = NULL;
+    mapping->size = 0U;
+    mapping->base = NULL;
+  }
+
+  return error;
 }
 
 NexusError *nexus_filesystem_path_resolve(const NexusPath *path, NexusPath *out_path) {

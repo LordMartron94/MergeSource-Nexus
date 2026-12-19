@@ -324,6 +324,315 @@ static int nexus_filesystem_test_text(const NexusPath *root) {
   return 0;
 }
 
+/* A file of this size is larger than any stream buffer and is not a multiple of a page, so it checks the loops and the mapping tail. */
+#define NEXUS_FILESYSTEM_TEST_PATTERN_SIZE 100000U
+
+static byte nexus_filesystem_test_pattern[NEXUS_FILESYSTEM_TEST_PATTERN_SIZE];
+
+/* Where a file written beside path would be left behind when a write did not finish. */
+static NexusPath nexus_filesystem_test_beside(const NexusPath *path) {
+  NexusPath beside;
+
+  beside = nexus_filesystem_path_create(path->buffer);
+  (void)nexus_strings_string_format_with_truncation(beside.buffer, NEXUS_SIZEOF(beside.buffer), "%s.tmp", path->buffer);
+  beside.path_length = nexus_strings_string_length_get(beside.buffer);
+
+  return beside;
+}
+
+static int nexus_filesystem_test_bytes(const NexusPath *root) {
+  static const byte data[]    = {0x00U, 0xFFU, 0x7FU, 0x00U, 0x80U};
+  static const byte shorter[] = {0x01U, 0x02U};
+  NexusPath         path;
+  NexusPath         beside;
+  NexusPath         missing;
+  NexusPath         blocked;
+  NexusPath         too_long;
+  byte             *bytes;
+  uint_large        length;
+  uint_large        index;
+  char              name[NEXUS_FILESYSTEM_MAX_PATH_LENGTH];
+  NexusError       *error;
+
+  path = *root;
+  nexus_filesystem_path_join(&path, "bytes");
+  nexus_filesystem_path_join(&path, "deeper");
+  nexus_filesystem_path_join(&path, "blob.bin");
+
+  /* Bytes with zeros in them survive, in folders that did not exist, and the 0 after them is not counted. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, data, sizeof(data))) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(&path, &bytes, &length)) || length != sizeof(data) ||
+      !nexus_memory_bytes_equal(bytes, data, length) || bytes[length] != 0U) {
+    return nexus_filesystem_test_fail(300);
+  }
+
+  nexus_memory_deallocate(bytes);
+
+  /* A second write replaces the first whole, and no file is left beside it. */
+  beside = nexus_filesystem_test_beside(&path);
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, shorter, sizeof(shorter))) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(&path, &bytes, NULL)) ||
+      !nexus_memory_bytes_equal(bytes, shorter, sizeof(shorter)) || nexus_filesystem_test_exists(&beside)) {
+    return nexus_filesystem_test_fail(301);
+  }
+
+  nexus_memory_deallocate(bytes);
+
+  /* An empty write makes an empty file, which reads as a block that can be released. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, NULL, 0U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(&path, &bytes, &length)) || length != 0U || bytes == NULL || bytes[0] != 0U) {
+    return nexus_filesystem_test_fail(302);
+  }
+
+  nexus_memory_deallocate(bytes);
+
+  /* A missing file, and a directory where a file was expected, are errors that leave nothing to release. */
+  missing = *root;
+  nexus_filesystem_path_join(&missing, "missing.bin");
+  length = 1U;
+
+  if (nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(&missing, &bytes, &length)) || bytes != NULL || length != 0U) {
+    return nexus_filesystem_test_fail(303);
+  }
+
+  if (nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(root, &bytes, &length)) || bytes != NULL) {
+    return nexus_filesystem_test_fail(304);
+  }
+
+  /* A write that cannot finish (a file cannot replace a directory) changes nothing and leaves no file beside it. */
+  blocked = *root;
+  nexus_filesystem_path_join(&blocked, "blocked");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_directory_create(&blocked))) {
+    return nexus_filesystem_test_fail(305);
+  }
+
+  error  = nexus_filesystem_bytes_write(&blocked, data, sizeof(data));
+  beside = nexus_filesystem_test_beside(&blocked);
+
+  if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_filesystem_test_exists(&blocked) || nexus_filesystem_test_exists(&beside)) {
+    return nexus_filesystem_test_fail(306);
+  }
+
+  /* A path with no room for .tmp behind it is refused before anything is touched. */
+  for (index = 0U; index < NEXUS_SIZEOF(name) - 1U; index++) {
+    name[index] = 'a';
+  }
+
+  name[index] = '\0';
+  too_long    = nexus_filesystem_path_create(name);
+  error       = nexus_filesystem_bytes_write(&too_long, data, sizeof(data));
+
+  if (error->code != GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE) {
+    return nexus_filesystem_test_fail(307);
+  }
+
+  return 0;
+}
+
+static int nexus_filesystem_test_read_into(const NexusPath *root) {
+  static const char ten[] = "0123456789";
+  static byte       back[NEXUS_FILESYSTEM_TEST_PATTERN_SIZE + 1U];
+  NexusPath         path;
+  NexusPath         empty;
+  NexusPath         missing;
+  NexusError       *error;
+  byte              small[16];
+  uint_large        length;
+
+  path = *root;
+  nexus_filesystem_path_join(&path, "ten.txt");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_text_write(&path, ten, 10U))) {
+    return nexus_filesystem_test_fail(310);
+  }
+
+  /* A file of ten bytes at capacities 10 (it fits exactly), 16 (room to spare), 9 (one short) and 0. */
+  length = 7U;
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_read_into(&path, small, 10U, &length)) || length != 10U ||
+      !nexus_memory_bytes_equal(small, ten, 10U)) {
+    return nexus_filesystem_test_fail(311);
+  }
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_read_into(&path, small, 16U, &length)) || length != 10U) {
+    return nexus_filesystem_test_fail(312);
+  }
+
+  length = 7U;
+  error  = nexus_filesystem_bytes_read_into(&path, small, 9U, &length);
+
+  if (error->code != GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE || length != 0U) {
+    return nexus_filesystem_test_fail(313);
+  }
+
+  error = nexus_filesystem_bytes_read_into(&path, NULL, 0U, &length);
+
+  if (error->code != GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE) {
+    return nexus_filesystem_test_fail(314);
+  }
+
+  /* An empty file fits a buffer of no size, and a missing file is an error with length 0. */
+  empty = *root;
+  nexus_filesystem_path_join(&empty, "empty.bin");
+  missing = *root;
+  nexus_filesystem_path_join(&missing, "missing.bin");
+  length = 7U;
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&empty, NULL, 0U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_bytes_read_into(&empty, NULL, 0U, &length)) || length != 0U) {
+    return nexus_filesystem_test_fail(315);
+  }
+
+  length = 7U;
+
+  if (nexus_filesystem_test_ok(nexus_filesystem_bytes_read_into(&missing, small, sizeof(small), &length)) || length != 0U) {
+    return nexus_filesystem_test_fail(316);
+  }
+
+  /* A file larger than any stream buffer, at capacity limit - 1, limit and limit + 1. */
+  path = *root;
+  nexus_filesystem_path_join(&path, "big.bin");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, nexus_filesystem_test_pattern, NEXUS_FILESYSTEM_TEST_PATTERN_SIZE))) {
+    return nexus_filesystem_test_fail(317);
+  }
+
+  error = nexus_filesystem_bytes_read_into(&path, back, NEXUS_FILESYSTEM_TEST_PATTERN_SIZE - 1U, &length);
+
+  if (error->code != GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE || length != 0U) {
+    return nexus_filesystem_test_fail(318);
+  }
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_read_into(&path, back, NEXUS_FILESYSTEM_TEST_PATTERN_SIZE, &length)) ||
+      length != NEXUS_FILESYSTEM_TEST_PATTERN_SIZE || !nexus_memory_bytes_equal(back, nexus_filesystem_test_pattern, length)) {
+    return nexus_filesystem_test_fail(319);
+  }
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_read_into(&path, back, NEXUS_FILESYSTEM_TEST_PATTERN_SIZE + 1U, &length)) ||
+      length != NEXUS_FILESYSTEM_TEST_PATTERN_SIZE) {
+    return nexus_filesystem_test_fail(320);
+  }
+
+  return 0;
+}
+
+static int nexus_filesystem_test_append(const NexusPath *root) {
+  static const byte zero[] = {0x00U};
+  NexusPath         path;
+  NexusPath         untouched;
+  byte             *bytes;
+  uint_large        length;
+
+  path = *root;
+  nexus_filesystem_path_join(&path, "appended");
+  nexus_filesystem_path_join(&path, "log");
+  nexus_filesystem_path_join(&path, "events.txt");
+
+  /* The folders and the file are created, and each call adds to the end, text and bytes alike. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_text_append(&path, "ab", 2U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_text_append(&path, "cd", 2U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_bytes_append(&path, zero, 1U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(&path, &bytes, &length)) || length != 5U ||
+      !nexus_memory_bytes_equal(bytes, "abcd\0", 5U)) {
+    return nexus_filesystem_test_fail(330);
+  }
+
+  nexus_memory_deallocate(bytes);
+
+  /* Appending nothing creates a missing file and changes an existing one not at all. */
+  untouched = *root;
+  nexus_filesystem_path_join(&untouched, "appended");
+  nexus_filesystem_path_join(&untouched, "none.txt");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_append(&untouched, NULL, 0U)) || !nexus_filesystem_test_exists(&untouched) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_bytes_append(&path, NULL, 0U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(&path, &bytes, &length)) || length != 5U) {
+    return nexus_filesystem_test_fail(331);
+  }
+
+  nexus_memory_deallocate(bytes);
+
+  /* An append continues a file that a write made. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_text_write(&untouched, "x", 1U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_text_append(&untouched, "y", 1U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(&untouched, &bytes, &length)) || length != 2U ||
+      !nexus_memory_bytes_equal(bytes, "xy", 2U)) {
+    return nexus_filesystem_test_fail(332);
+  }
+
+  nexus_memory_deallocate(bytes);
+
+  return 0;
+}
+
+static int nexus_filesystem_test_map(const NexusPath *root) {
+#if NEXUS_PLATFORM_POSIX
+  static const byte five[] = {0x01U, 0x02U, 0x03U, 0x04U, 0x05U};
+  NexusPath         path;
+  NexusPath         missing;
+  NexusFileMapping  mapping;
+
+  path = *root;
+  nexus_filesystem_path_join(&path, "mapped.bin");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, nexus_filesystem_test_pattern, NEXUS_FILESYSTEM_TEST_PATTERN_SIZE)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_file_map(&path, &mapping)) || mapping.data == NULL ||
+      mapping.size != NEXUS_FILESYSTEM_TEST_PATTERN_SIZE || (const void *)mapping.base != (const void *)mapping.data ||
+      !nexus_memory_bytes_equal(mapping.data, nexus_filesystem_test_pattern, mapping.size)) {
+    return nexus_filesystem_test_fail(340);
+  }
+
+  /* The mapping does not need the file: it stays readable after the file is deleted. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_file_delete(&path)) ||
+      !nexus_memory_bytes_equal(mapping.data, nexus_filesystem_test_pattern, mapping.size)) {
+    return nexus_filesystem_test_fail(341);
+  }
+
+  /* Releasing clears it, and releasing a cleared mapping is harmless. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_file_unmap(&mapping)) || mapping.data != NULL || mapping.size != 0U || mapping.base != NULL ||
+      !nexus_filesystem_test_ok(nexus_filesystem_file_unmap(&mapping))) {
+    return nexus_filesystem_test_fail(342);
+  }
+
+  /* A file shorter than a page. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, five, sizeof(five))) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_file_map(&path, &mapping)) || mapping.size != sizeof(five) ||
+      !nexus_memory_bytes_equal(mapping.data, five, sizeof(five)) || !nexus_filesystem_test_ok(nexus_filesystem_file_unmap(&mapping))) {
+    return nexus_filesystem_test_fail(343);
+  }
+
+  /* An empty file maps to nothing, and releasing that is harmless too. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, NULL, 0U)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_file_map(&path, &mapping)) || mapping.data != NULL || mapping.size != 0U || mapping.base != NULL ||
+      !nexus_filesystem_test_ok(nexus_filesystem_file_unmap(&mapping))) {
+    return nexus_filesystem_test_fail(344);
+  }
+
+  /* A missing file, and a directory, are errors, and the mapping is cleared whatever it held before the call. */
+  missing = *root;
+  nexus_filesystem_path_join(&missing, "missing.bin");
+  mapping.data = five;
+  mapping.size = sizeof(five);
+  mapping.base = NULL;
+
+  if (nexus_filesystem_test_ok(nexus_filesystem_file_map(&missing, &mapping)) || mapping.data != NULL || mapping.size != 0U) {
+    return nexus_filesystem_test_fail(345);
+  }
+
+  if (nexus_filesystem_test_ok(nexus_filesystem_file_map(root, &mapping)) || mapping.data != NULL || mapping.size != 0U) {
+    return nexus_filesystem_test_fail(346);
+  }
+
+  return 0;
+#else
+  (void)root;
+
+  return 0;
+#endif
+}
+
 static int nexus_filesystem_test_resolve(const NexusPath *root) {
 #if NEXUS_PLATFORM_LINUX
   NexusPath   directory;
@@ -508,17 +817,26 @@ static int nexus_filesystem_test_resolve(const NexusPath *root) {
 }
 
 int main(void) {
-  NexusPath root;
-  int       result;
+  NexusPath  root;
+  int        result;
+  uint_large index;
 
   if (!nexus_filesystem_test_scratch(&root)) {
     return nexus_filesystem_test_fail(1);
+  }
+
+  for (index = 0U; index < NEXUS_FILESYSTEM_TEST_PATTERN_SIZE; index++) {
+    nexus_filesystem_test_pattern[index] = (byte)((index * 7U) & 0xFFU);
   }
 
   result = nexus_filesystem_test_rename_replaces(&root);
   result = result != 0 ? result : nexus_filesystem_test_patterns(&root);
   result = result != 0 ? result : nexus_filesystem_test_links(&root);
   result = result != 0 ? result : nexus_filesystem_test_text(&root);
+  result = result != 0 ? result : nexus_filesystem_test_bytes(&root);
+  result = result != 0 ? result : nexus_filesystem_test_read_into(&root);
+  result = result != 0 ? result : nexus_filesystem_test_append(&root);
+  result = result != 0 ? result : nexus_filesystem_test_map(&root);
   result = result != 0 ? result : nexus_filesystem_test_resolve(&root);
 
   (void)nexus_filesystem_directory_delete(&root, TRUE);

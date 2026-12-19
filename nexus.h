@@ -9704,6 +9704,104 @@ Params: out_text  out; release with nexus_memory_deallocate
 Errors: NULL arguments assert; an OS error leaves out_text NULL.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_text_read_allocated(const NexusPath *path, char **out_text, uint_large *out_length);
+/*
+Summary: reads a whole file into memory as bytes, with a 0 after the last byte that the length does not count.
+Description:
+  Opens the file, reads all of it and closes it, so a caller holds no handle and has nothing to clean up on any path. The size is
+  taken when the file is opened: a file that grows afterwards is read only up to that size, and one that shrinks gives the bytes that
+  were still there. A symbolic link is followed. The allocation is as large as the file, so a file that is not trusted to be small
+  is read with nexus_filesystem_bytes_read_into (a bound the caller sets) or mapped with nexus_filesystem_file_map.
+Params:
+  out_bytes   out; release with nexus_memory_deallocate, also for an empty file, whose block is the one byte of the 0
+  out_length  optional out; the bytes read, without the 0
+Ownership: the caller owns *out_bytes on success; it is NULL on failure.
+Errors: NULL path or out_bytes asserts; an OS error (no such file, a directory, no permission) leaves *out_bytes NULL.
+See: nexus_filesystem_text_read_allocated, nexus_filesystem_bytes_read_into, nexus_filesystem_file_map
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_read_allocated(const NexusPath *path, byte **out_bytes, uint_large *out_length);
+/*
+Summary: reads a whole file into a buffer that the caller supplies, without allocating.
+Description:
+  The call for a hot path or for a file that is not trusted to be small: nothing is allocated, and a file larger than the buffer is
+  refused after capacity bytes were read, so the cost is bounded by the caller's own size. A symbolic link is followed.
+Params:
+  buffer      destination; may be NULL only when capacity is 0
+  capacity    bytes that buffer holds
+  out_length  out; the bytes stored; 0 on failure
+Errors: NULL path or out_length asserts, as does a NULL buffer with a capacity above 0. GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE
+  when the file holds more than capacity bytes (the buffer then holds an unspecified part of it); an OS error otherwise.
+See: nexus_filesystem_bytes_read_allocated
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_read_into(const NexusPath *path, byte *buffer, uint_large capacity,
+                                                                    uint_large *out_length);
+/*
+Summary: writes bytes to a file whole, creating the folders above it: into a file beside it that is renamed over path when complete,
+  so that a file that exists is never left half written.
+Description:
+  The file beside it is named path followed by .tmp. It is replaced if it is already there, is followed if it is a symbolic link, and
+  is deleted again when the write fails. Two writers of one path at once are not supported; the caller serializes them. When path
+  is itself a symbolic link, the link is replaced and not the file it points to. The replacement is atomic but not durable: call
+  nexus_filesystem_file_sync on a handle (and nexus_filesystem_directory_sync) where a power failure must not lose it.
+Params: bytes  may be NULL only when length is 0, which writes an empty file; length  bytes to write
+Errors: NULL path asserts, as does NULL bytes with a length above 0; a path too long to take .tmp is
+  GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE; an OS error leaves the file as it was.
+See: nexus_filesystem_text_write, nexus_filesystem_bytes_append
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_write(const NexusPath *path, const byte *bytes, uint_large length);
+/*
+Summary: appends bytes to the end of a file, creating the file, and the folders above it, when they are missing.
+Description:
+  Opens for appending, writes every byte and closes. It is not atomic: a failure part-way leaves the bytes already written, and
+  writers that append to one file at once may interleave their bytes. A symbolic link is followed.
+Params: bytes  may be NULL only when length is 0, which creates the file if it is missing; length  bytes to append
+Errors: NULL path asserts, as does NULL bytes with a length above 0; an OS error.
+See: nexus_filesystem_text_append, nexus_filesystem_bytes_write
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_append(const NexusPath *path, const byte *bytes, uint_large length);
+/*
+Summary: like nexus_filesystem_bytes_append, for text.
+Params: text  may be NULL only when length is 0; length  bytes of text to append
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_text_append(const NexusPath *path, const char *text, uint_large length);
+
+/*
+Summary: a whole file mapped into memory, read-only, from nexus_filesystem_file_map.
+Fields:
+  data  the bytes of the file, to read; NULL for an empty file
+  size  their count; 0 for an empty file
+  base  private: the address that nexus_filesystem_file_unmap releases (equal to data); leave it alone
+Ownership: a mapping that holds data is released once with nexus_filesystem_file_unmap, which clears it. The zero state
+  {NULL, 0, NULL} is a valid empty mapping.
+*/
+typedef struct NexusFileMapping {
+  const byte *data;
+  uint_large  size;
+  void       *base;
+} NexusFileMapping;
+/*
+Summary: maps a whole file into memory, read-only, in one call.
+Description:
+  Opens the file, maps all of it as private read-only pages and closes it again; the mapping stays valid without the file open. Pages
+  are read from the file as they are touched, so a large file costs address space and not memory up front. An empty file gives a
+  mapping with data NULL and size 0 and needs no release, since nothing can be mapped at size 0. A symbolic link is followed.
+  Whether a change that another process makes to the file shows in the mapping is up to the OS. A file that is made shorter
+  while it is mapped makes reads of the part that was cut off raise SIGBUS: map files that nothing else shrinks, and copy with
+  nexus_filesystem_bytes_read_allocated where that cannot be promised.
+Params: out_mapping  out; the zero state on failure
+Errors: NULL path or out_mapping asserts; an OS error from opening, sizing or mapping; NEXUS_FILESYSTEM_ERROR_FILE_TOO_SMALL when the
+  file shrank between the size query and the mapping.
+See: nexus_filesystem_file_unmap, nexus_memory_map, adr/0011-explicit-file-sizing-for-memory-maps
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_map(const NexusPath *path, NexusFileMapping *out_mapping);
+/*
+Summary: releases a mapping from nexus_filesystem_file_map and clears it.
+Description: a mapping that holds no data (an empty file, or one already released) is left as it is and reports success, so releasing
+  twice is harmless.
+Ownership: on success the pointers into the mapping are invalid and the mapping is the zero state.
+Errors: NULL mapping asserts; an OS error from the unmap leaves the mapping as it was.
+Thread-safety: the caller stops every access to the mapping first.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_unmap(NexusFileMapping *mapping);
 
 /*
 Summary: like nexus_filesystem_directory_create, but creates every missing ancestor directory too (mkdir -p).
