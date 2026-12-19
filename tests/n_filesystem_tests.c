@@ -13,6 +13,7 @@ file with NEXUS_FILESYSTEM_BUILTIN_REGEX to run it on any platform).
 #include <stdio.h>
 
 #if NEXUS_PLATFORM_POSIX
+#  include <errno.h>
 #  include <unistd.h>
 #endif
 
@@ -323,6 +324,189 @@ static int nexus_filesystem_test_text(const NexusPath *root) {
   return 0;
 }
 
+static int nexus_filesystem_test_resolve(const NexusPath *root) {
+#if NEXUS_PLATFORM_LINUX
+  NexusPath   directory;
+  NexusPath   target;
+  NexusPath   absolute_link;
+  NexusPath   relative_link;
+  NexusPath   chain;
+  NexusPath   input;
+  NexusPath   resolved;
+  NexusPath   nested_target;
+  NexusError *error;
+  char        text[16];
+  long        name_limit;
+
+  /* Resolve an ordinary directory first, including any alias in TMPDIR. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_path_resolve(root, &directory)) || !nexus_filesystem_path_is_absolute(&directory) ||
+      directory.buffer[directory.path_length] != '\0') {
+    return nexus_filesystem_test_fail(400);
+  }
+
+  target = directory;
+  nexus_filesystem_path_join(&target, "resolve-target.txt");
+  absolute_link = directory;
+  nexus_filesystem_path_join(&absolute_link, "absolute-link");
+  relative_link = directory;
+  nexus_filesystem_path_join(&relative_link, "relative-link");
+  chain = directory;
+  nexus_filesystem_path_join(&chain, "link-chain");
+
+  if (!nexus_filesystem_test_write(&target, "resolved") || symlink(target.buffer, absolute_link.buffer) != 0 ||
+      symlink("resolve-target.txt", relative_link.buffer) != 0 || symlink("relative-link", chain.buffer) != 0) {
+    return nexus_filesystem_test_fail(401);
+  }
+
+  /* Public clients own only NexusPath values, with no handle to release. */
+  if (!nexus_filesystem_test_ok(nexus_filesystem_path_resolve(&target, &resolved)) || !nexus_strings_string_equals(resolved.buffer, target.buffer) ||
+      resolved.path_length != target.path_length || !nexus_filesystem_test_ok(nexus_filesystem_path_resolve(&absolute_link, &resolved)) ||
+      !nexus_strings_string_equals(resolved.buffer, target.buffer) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_path_resolve(&relative_link, &resolved)) ||
+      !nexus_strings_string_equals(resolved.buffer, target.buffer) || !nexus_filesystem_test_ok(nexus_filesystem_path_resolve(&chain, &chain)) ||
+      !nexus_strings_string_equals(chain.buffer, target.buffer) || chain.path_length != target.path_length ||
+      !nexus_filesystem_test_read(&chain, text, NEXUS_SIZEOF(text)) || !nexus_strings_string_equals(text, "resolved")) {
+    return nexus_filesystem_test_fail(402);
+  }
+
+  /* Directory links are resolved even when they are not the final component. */
+  input = directory;
+  nexus_filesystem_path_join(&input, "directory-link");
+
+  if (symlink(".", input.buffer) != 0) {
+    return nexus_filesystem_test_fail(403);
+  }
+
+  nexus_filesystem_path_join(&input, ".//resolve-target.txt");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_path_resolve(&input, &resolved)) || !nexus_strings_string_equals(resolved.buffer, target.buffer)) {
+    return nexus_filesystem_test_fail(404);
+  }
+
+  input = directory;
+  nexus_filesystem_path_join(&input, "child/deeper");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_directory_create_parents(&input))) {
+    return nexus_filesystem_test_fail(405);
+  }
+
+  nested_target = directory;
+  nexus_filesystem_path_join(&nested_target, "child/resolve-target.txt");
+
+  if (!nexus_filesystem_test_write(&nested_target, "nested")) {
+    return nexus_filesystem_test_fail(415);
+  }
+
+  input = directory;
+  nexus_filesystem_path_join(&input, "child-link");
+
+  if (symlink("child/deeper", input.buffer) != 0) {
+    return nexus_filesystem_test_fail(406);
+  }
+
+  /* Removing child-link/.. lexically would incorrectly name the root file. */
+  nexus_filesystem_path_join(&input, "../resolve-target.txt");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_path_resolve(&input, &resolved)) ||
+      !nexus_strings_string_equals(resolved.buffer, nested_target.buffer)) {
+    return nexus_filesystem_test_fail(407);
+  }
+
+  /* Dangling links empty the output; the caller explicitly recovers. */
+  input = directory;
+  nexus_filesystem_path_join(&input, "dangling-link");
+
+  if (symlink("missing-target", input.buffer) != 0) {
+    return nexus_filesystem_test_fail(408);
+  }
+
+  error = nexus_filesystem_path_resolve(&input, &resolved);
+
+  if (error->code != NEXUS_PROGRAM_ERROR_CODE_MAKE(NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_OS_FACILITY, NEXUS_ERROR_LOCAL(NPOEC_ERRNO, ENOENT)) ||
+      resolved.path_length != 0U || resolved.buffer[0] != '\0' || !nexus_filesystem_test_ok(nexus_filesystem_path_resolve(&target, &resolved)) ||
+      !nexus_strings_string_equals(resolved.buffer, target.buffer)) {
+    return nexus_filesystem_test_fail(409);
+  }
+
+  input = directory;
+  nexus_filesystem_path_join(&input, "cycle");
+
+  if (symlink("cycle", input.buffer) != 0) {
+    return nexus_filesystem_test_fail(410);
+  }
+
+  error = nexus_filesystem_path_resolve(&input, &input);
+
+  if (error->code != NEXUS_PROGRAM_ERROR_CODE_MAKE(NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_OS_FACILITY, NEXUS_ERROR_LOCAL(NPOEC_ERRNO, ELOOP)) ||
+      input.path_length != 0U || input.buffer[0] != '\0') {
+    return nexus_filesystem_test_fail(411);
+  }
+
+  input = target;
+  nexus_filesystem_path_join(&input, "not-a-directory");
+  error = nexus_filesystem_path_resolve(&input, &resolved);
+
+  if (error->code !=
+          NEXUS_PROGRAM_ERROR_CODE_MAKE(NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_OS_FACILITY, NEXUS_ERROR_LOCAL(NPOEC_ERRNO, ENOTDIR)) ||
+      resolved.path_length != 0U || resolved.buffer[0] != '\0') {
+    return nexus_filesystem_test_fail(412);
+  }
+
+  input = nexus_filesystem_path_create("");
+  error = nexus_filesystem_path_resolve(&input, &resolved);
+
+  if (error->code != NEXUS_PROGRAM_ERROR_CODE_MAKE(NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_OS_FACILITY, NEXUS_ERROR_LOCAL(NPOEC_ERRNO, ENOENT)) ||
+      resolved.path_length != 0U || resolved.buffer[0] != '\0') {
+    return nexus_filesystem_test_fail(413);
+  }
+
+  input = nexus_filesystem_path_create(".");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_path_resolve(&input, &resolved)) || !nexus_filesystem_path_is_absolute(&resolved) ||
+      resolved.buffer[resolved.path_length] != '\0') {
+    return nexus_filesystem_test_fail(414);
+  }
+
+  input = nexus_filesystem_path_create("/");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_path_resolve(&input, &resolved)) || resolved.path_length != 1U ||
+      !nexus_strings_string_equals(resolved.buffer, "/")) {
+    return nexus_filesystem_test_fail(416);
+  }
+
+  input = directory;
+  nexus_filesystem_path_join(&input, "missing-component/child");
+  error = nexus_filesystem_path_resolve(&input, &resolved);
+
+  if (error->code != NEXUS_PROGRAM_ERROR_CODE_MAKE(NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_OS_FACILITY, NEXUS_ERROR_LOCAL(NPOEC_ERRNO, ENOENT)) ||
+      resolved.path_length != 0U || resolved.buffer[0] != '\0') {
+    return nexus_filesystem_test_fail(417);
+  }
+
+  /* Exercise the filesystem's actual component limit without assuming NAME_MAX. */
+  name_limit = pathconf(directory.buffer, _PC_NAME_MAX);
+
+  if (name_limit > 0 && (uint64)name_limit + directory.path_length + 2U <= NEXUS_FILESYSTEM_MAX_PATH_LENGTH) {
+    input = directory;
+    nexus_filesystem_path_join(&input, "");
+    nexus_memory_bytes_set(input.buffer + input.path_length, (uint_large)name_limit + 1U, 'x');
+    input.path_length += (uint64)name_limit + 1U;
+    input.buffer[input.path_length] = '\0';
+    error                           = nexus_filesystem_path_resolve(&input, &resolved);
+
+    if (error->code !=
+            NEXUS_PROGRAM_ERROR_CODE_MAKE(NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_OS_FACILITY, NEXUS_ERROR_LOCAL(NPOEC_ERRNO, ENAMETOOLONG)) ||
+        resolved.path_length != 0U || resolved.buffer[0] != '\0') {
+      return nexus_filesystem_test_fail(418);
+    }
+  }
+#else
+  (void)root;
+#endif
+
+  return 0;
+}
+
 int main(void) {
   NexusPath root;
   int       result;
@@ -335,6 +519,7 @@ int main(void) {
   result = result != 0 ? result : nexus_filesystem_test_patterns(&root);
   result = result != 0 ? result : nexus_filesystem_test_links(&root);
   result = result != 0 ? result : nexus_filesystem_test_text(&root);
+  result = result != 0 ? result : nexus_filesystem_test_resolve(&root);
 
   (void)nexus_filesystem_directory_delete(&root, TRUE);
 

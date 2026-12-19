@@ -9245,6 +9245,30 @@ static NEXUS_MAYBE_UNUSED boolean nexus_filesystem_path_is_absolute(const NexusP
 }
 
 /*
+Summary: resolves path to an absolute pathname with all symlinks followed.
+Description:
+  Resolves relative input against the process working directory, follows links
+  in every component, and removes redundant separators and . and .. components.
+  All components must exist; a dangling link is an error. Ordinary files and
+  directories are accepted too. The result is a pathname snapshot, not protection
+  against filesystem changes before a later open. Implemented on Linux;
+  other platforms raise unsupported.
+Params:
+  path      borrowed input; may be the same object as out_path
+  out_path  caller-owned output; empty on failure, never silently truncated
+Ownership: no storage is retained or transferred; the output needs no cleanup.
+Errors:
+  NULL path or out_path asserts. Returns OS errors for missing components,
+  denied access, link cycles or native length limits; FILE_SIZE_OUT_OF_RANGE
+  if the resolved pathname exceeds NexusPath capacity.
+Thread-safety:
+  Safe for distinct output objects; callers synchronize process cwd changes
+  when resolving relative paths. Filesystem contents may change concurrently.
+See: nexus_filesystem_path_is_symlink, adr/0018-symlink-path-resolution
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_path_resolve(const NexusPath *path, NexusPath *out_path);
+
+/*
 Summary: TRUE if the path's filename has a nonempty extension.
 Description: leading dots alone do not constitute an extension (e.g. ".gitignore"), and dots in parent directories are ignored. Does not access the filesystem.
 */

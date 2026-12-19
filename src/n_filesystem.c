@@ -25,6 +25,7 @@ matcher for the same extended syntax; defining NEXUS_FILESYSTEM_BUILTIN_REGEX se
 #  include <unistd.h>
 #  if NEXUS_PLATFORM_LINUX
 #    include <fcntl.h>
+#    include <linux/limits.h>
 #    include <linux/memfd.h>
 #    ifndef MFD_EXEC
 /* Linux's stable flag value, for toolchains predating the 6.3 UAPI header. */
@@ -2116,6 +2117,51 @@ NexusError *nexus_filesystem_text_read_allocated(const NexusPath *path, char **o
   }
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+NexusError *nexus_filesystem_path_resolve(const NexusPath *path, NexusPath *out_path) {
+#if NEXUS_PLATFORM_LINUX
+  char        resolved_buffer[PATH_MAX];
+  char       *resolved;
+  uint_large  length;
+  NexusError *error;
+#endif
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL, "Path must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_path != NULL, "Resolved path output must not be NULL");
+
+#if NEXUS_PLATFORM_LINUX
+  /* realpath requires its native bound, which may exceed NexusPath capacity.
+     Separate storage also permits in-place resolution without aliasing libc's
+     restricted input and output buffers. */
+  resolved = realpath(path->buffer, resolved_buffer);
+
+  if (resolved == NULL) {
+    error                 = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot resolve filesystem path");
+    out_path->path_length = 0U;
+    out_path->buffer[0]   = '\0';
+
+    return error;
+  }
+
+  length = nexus_strings_string_length_get(resolved);
+
+  if (length > NEXUS_FILESYSTEM_MAX_PATH_LENGTH) {
+    out_path->path_length = 0U;
+    out_path->buffer[0]   = '\0';
+
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE, "%s", "Resolved path exceeds NexusPath capacity");
+  }
+
+  nexus_memory_bytes_copy(resolved, out_path->buffer, length + 1U);
+  out_path->path_length = (uint64)length;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+#else
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_path_resolve");
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+#endif
 }
 
 NexusError *nexus_filesystem_executable_path_get(NexusPath *out_path) {
