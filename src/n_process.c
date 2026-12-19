@@ -1,4 +1,289 @@
+#include <stdarg.h>
+
 #include "../nexus.h"
+
+/* ---------------------------------------------------------------------------- */
+/* ARGUMENT AND ENVIRONMENT BUILDERS                                             */
+/* ---------------------------------------------------------------------------- */
+
+/* Both builders keep their strings in a NexusDataList of pointers that always ends in one NULL
+   element. The list's own storage is then already the NULL-terminated array execve wants, so
+   array_get is O(1) and never builds anything. Each string is its own allocation: a spawn is a
+   fork and an exec, not a hot path, and a replaced or removed environment entry can be freed at
+   once instead of lingering in a shared buffer. */
+struct NexusProcessArguments {
+  NexusDataList *entries;
+};
+
+struct NexusProcessEnvironment {
+  NexusDataList *entries;
+};
+
+static NexusDataList *n_process_entries_create(void) {
+  NexusDataList *entries;
+
+  entries = nexus_data_list_create(NEXUS_EFFECTIVE_POINTER_SIZE_BYTES, 8U);
+  (void)nexus_data_list_append_pointer(entries, NULL);
+
+  return entries;
+}
+
+static void n_process_entries_destroy(NexusDataList *entries) {
+  uint_large index;
+  uint_large count;
+
+  /* The last element is the NULL terminator, never an allocation. */
+  count = nexus_data_list_length_get(entries) - 1U;
+
+  for (index = 0U; index < count; index++) {
+    nexus_memory_deallocate(nexus_data_list_pointer_at(entries, index));
+  }
+
+  nexus_data_list_destroy(entries);
+}
+
+/* Inserting just before the terminator keeps the NULL last. */
+static void n_process_entries_append(NexusDataList *entries, char *entry) {
+  nexus_data_list_insert_pointer(entries, nexus_data_list_length_get(entries) - 1U, entry);
+}
+
+static char *n_process_text_copy(const char *text, uint_large length) {
+  char *copy;
+
+  copy = (char *)nexus_memory_allocate(length + 1U);
+
+  if (length > 0U) {
+    nexus_memory_bytes_copy(text, copy, length);
+  }
+
+  copy[length] = '\0';
+
+  return copy;
+}
+
+/*
+Summary: makes entry, a complete NAME=value string, the one entry for name -- or, with a NULL
+  entry, removes every entry for name.
+Description: the first existing entry for name is replaced in place so the order of an inherited
+  environment survives; any later entry for the same name is removed, since getenv reports the
+  first and a duplicate would otherwise reach the child. Without an existing entry, entry is
+  appended. Takes ownership of entry.
+*/
+static void n_process_environment_entry_place(NexusDataList *entries, const char *name, uint_large name_length, char *entry) {
+  uint_large index;
+  boolean    placed;
+  char      *existing;
+  char     **slot;
+
+  placed = FALSE;
+  index  = 0U;
+
+  /* The final element is the NULL terminator, so the entries are [0, length - 1). */
+  while (index + 1U < nexus_data_list_length_get(entries)) {
+    existing = (char *)nexus_data_list_pointer_at(entries, index);
+
+    if (nexus_strings_string_starts_with(existing, name) && existing[name_length] == '=') {
+      nexus_memory_deallocate(existing);
+
+      if (entry != NULL && !placed) {
+        slot   = (char **)nexus_data_list_at(entries, index);
+        *slot  = entry;
+        placed = TRUE;
+        index++;
+      } else {
+        nexus_data_list_remove_pointer(entries, index, NULL);
+      }
+    } else {
+      index++;
+    }
+  }
+
+  if (entry != NULL && !placed) {
+    n_process_entries_append(entries, entry);
+  }
+}
+
+NexusProcessArguments *nexus_process_arguments_create(void) {
+  NexusProcessArguments *arguments;
+
+  arguments          = (NexusProcessArguments *)nexus_memory_allocate(NEXUS_SIZEOF(*arguments));
+  arguments->entries = n_process_entries_create();
+
+  return arguments;
+}
+
+void nexus_process_arguments_append(NexusProcessArguments *arguments, const char *argument) {
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_arguments_append");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(arguments != NULL, "process_arguments_append: arguments must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(argument != NULL, "process_arguments_append: argument must not be NULL");
+
+  n_process_entries_append(arguments->entries, n_process_text_copy(argument, (uint_large)nexus_strings_string_length_get(argument)));
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+}
+
+void nexus_process_arguments_append_formatted(NexusProcessArguments *arguments, const char *format, ...) {
+  va_list args;
+  int     required_length;
+  char   *argument;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_arguments_append_formatted");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(arguments != NULL, "process_arguments_append_formatted: arguments must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(format != NULL, "process_arguments_append_formatted: format must not be NULL");
+
+  /* Two independent va_start/va_end pairs, one to measure and one to write: -std=c89 has no
+     va_copy, and a va_list cannot be walked twice (see nexus_strings_string_builder_append_formatted). */
+  va_start(args, format);
+  required_length = stbsp_vsnprintf(NULL, 0, format, args);
+  va_end(args);
+
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(required_length >= 0, "process_arguments_append_formatted: formatting reported a negative length");
+
+  argument = (char *)nexus_memory_allocate((uint_large)required_length + 1U);
+
+  va_start(args, format);
+  (void)stbsp_vsnprintf(argument, required_length + 1, format, args);
+  va_end(args);
+
+  n_process_entries_append(arguments->entries, argument);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+}
+
+const char *const *nexus_process_arguments_array_get(const NexusProcessArguments *arguments) {
+  const char *const *array;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_arguments_array_get");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(arguments != NULL, "process_arguments_array_get: arguments must not be NULL");
+
+  array = (const char *const *)nexus_data_list_data_get_const(arguments->entries);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+
+  return array;
+}
+
+void nexus_process_arguments_destroy(NexusProcessArguments *arguments) {
+  if (arguments == NULL) {
+    return;
+  }
+
+  n_process_entries_destroy(arguments->entries);
+  nexus_memory_deallocate(arguments);
+}
+
+NexusProcessEnvironment *nexus_process_environment_create(void) {
+  NexusProcessEnvironment *environment;
+
+  environment          = (NexusProcessEnvironment *)nexus_memory_allocate(NEXUS_SIZEOF(*environment));
+  environment->entries = n_process_entries_create();
+
+  return environment;
+}
+
+void nexus_process_environment_set(NexusProcessEnvironment *environment, const char *name, const char *value) {
+  uint_large name_length;
+  uint_large value_length;
+  char      *entry;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_set");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_set: environment must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name != NULL, "process_environment_set: name must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(value != NULL, "process_environment_set: value must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name[0] != '\0', "process_environment_set: name must not be empty");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(!nexus_strings_string_contains(name, "="), "process_environment_set: name '%s' must not contain '='", name);
+
+  name_length  = (uint_large)nexus_strings_string_length_get(name);
+  value_length = (uint_large)nexus_strings_string_length_get(value);
+
+  entry = (char *)nexus_memory_allocate(name_length + 1U + value_length + 1U);
+  nexus_memory_bytes_copy(name, entry, name_length);
+  entry[name_length] = '=';
+
+  if (value_length > 0U) {
+    nexus_memory_bytes_copy(value, entry + name_length + 1U, value_length);
+  }
+
+  entry[name_length + 1U + value_length] = '\0';
+
+  n_process_environment_entry_place(environment->entries, name, name_length, entry);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+}
+
+void nexus_process_environment_set_formatted(NexusProcessEnvironment *environment, const char *name, const char *format, ...) {
+  va_list    args;
+  int        required_length;
+  uint_large name_length;
+  char      *entry;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_set_formatted");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_set_formatted: environment must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name != NULL, "process_environment_set_formatted: name must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(format != NULL, "process_environment_set_formatted: format must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name[0] != '\0', "process_environment_set_formatted: name must not be empty");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(!nexus_strings_string_contains(name, "="), "process_environment_set_formatted: name '%s' must not contain '='",
+                                    name);
+
+  name_length = (uint_large)nexus_strings_string_length_get(name);
+
+  /* Measure, then write: see nexus_process_arguments_append_formatted for the two va_start pairs. */
+  va_start(args, format);
+  required_length = stbsp_vsnprintf(NULL, 0, format, args);
+  va_end(args);
+
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(required_length >= 0, "process_environment_set_formatted: formatting reported a negative length");
+
+  entry = (char *)nexus_memory_allocate(name_length + 1U + (uint_large)required_length + 1U);
+  nexus_memory_bytes_copy(name, entry, name_length);
+  entry[name_length] = '=';
+
+  va_start(args, format);
+  (void)stbsp_vsnprintf(entry + name_length + 1U, required_length + 1, format, args);
+  va_end(args);
+
+  n_process_environment_entry_place(environment->entries, name, name_length, entry);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+}
+
+void nexus_process_environment_unset(NexusProcessEnvironment *environment, const char *name) {
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_unset");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_unset: environment must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name != NULL, "process_environment_unset: name must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name[0] != '\0', "process_environment_unset: name must not be empty");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(!nexus_strings_string_contains(name, "="), "process_environment_unset: name '%s' must not contain '='", name);
+
+  n_process_environment_entry_place(environment->entries, name, (uint_large)nexus_strings_string_length_get(name), NULL);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+}
+
+const char *const *nexus_process_environment_array_get(const NexusProcessEnvironment *environment) {
+  const char *const *array;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_array_get");
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_array_get: environment must not be NULL");
+
+  array = (const char *const *)nexus_data_list_data_get_const(environment->entries);
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+
+  return array;
+}
+
+void nexus_process_environment_destroy(NexusProcessEnvironment *environment) {
+  if (environment == NULL) {
+    return;
+  }
+
+  n_process_entries_destroy(environment->entries);
+  nexus_memory_deallocate(environment);
+}
+
+/* ---------------------------------------------------------------------------- */
+/* SPAWN, WAIT AND COMMUNICATE                                                   */
+/* ---------------------------------------------------------------------------- */
 
 #if NEXUS_PLATFORM_LINUX
 
@@ -679,6 +964,22 @@ void nexus_process_destroy(NexusProcess *process) {
   nexus_memory_deallocate(process);
 }
 
+NexusProcessEnvironment *nexus_process_environment_create_inherited(void) {
+  NexusProcessEnvironment *environment;
+  char                   **variable;
+
+  environment = nexus_process_environment_create();
+
+  /* environ is NULL after clearenv(), which is an empty environment, not an error. */
+  if (environ != NULL) {
+    for (variable = environ; *variable != NULL; variable++) {
+      n_process_entries_append(environment->entries, n_process_text_copy(*variable, (uint_large)nexus_strings_string_length_get(*variable)));
+    }
+  }
+
+  return environment;
+}
+
 #else
 
 NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusProcess **out_process) {
@@ -718,6 +1019,10 @@ NexusError *nexus_process_signal(NexusProcess *process, NexusProcessSignal signa
 void nexus_process_destroy(NexusProcess *process) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_destroy");
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("process_destroy");
+}
+NexusProcessEnvironment *nexus_process_environment_create_inherited(void) {
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_create_inherited");
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("process_environment_create_inherited");
 }
 
 #endif

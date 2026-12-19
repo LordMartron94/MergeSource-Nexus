@@ -1827,6 +1827,336 @@ static int nexus_test_recovery(void) {
   return 0;
 }
 
+/* TRUE when two NULL-terminated string arrays hold the same strings in the same order. */
+static boolean nexus_test_string_arrays_equal(const char *const *actual, const char *const *expected) {
+  uint_large index;
+
+  for (index = 0U; expected[index] != NULL; index++) {
+    if (actual[index] == NULL || !nexus_strings_string_equals(actual[index], expected[index])) {
+      return FALSE;
+    }
+  }
+
+  return actual[index] == NULL;
+}
+
+#if NEXUS_PLATFORM_LINUX
+/* A parent-visible name for environ, which <unistd.h> only declares under _GNU_SOURCE. */
+extern char **environ; /* NOLINT(readability-redundant-declaration) */
+
+/*
+Spawns options with stdout piped, destroys the builders right away -- spawn must not retain them -- then waits for a
+clean exit and copies stdout, NUL-terminated and truncated to capacity, into buffer. Returns 0, or a step number.
+*/
+static int nexus_test_process_run_captured(const NexusProcessSpawnOptions *options, NexusProcessArguments *arguments,
+                                           NexusProcessEnvironment *environment, char *buffer, uint_large capacity) {
+  NexusProcess          *process;
+  NexusProcessExitStatus status;
+  boolean                has_exited;
+  NexusDataList         *capture;
+  NexusError            *error;
+  uint_large             length;
+  uint_large             index;
+
+  error = nexus_process_spawn(options, &process);
+  nexus_process_arguments_destroy(arguments);
+  nexus_process_environment_destroy(environment);
+
+  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return 1;
+  }
+
+  capture = nexus_data_list_create(sizeof(byte), 0U);
+  error   = nexus_process_communicate(process, NULL, 0U, capture, NULL, -1, &status, &has_exited);
+
+  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code || !has_exited || status.kind != NEXUS_PROCESS_EXIT_NORMAL || status.detail != 0) {
+    nexus_data_list_destroy(capture);
+    nexus_process_destroy(process);
+
+    return 2;
+  }
+
+  length = nexus_data_list_length_get(capture);
+
+  if (length > capacity - 1U) {
+    length = capacity - 1U;
+  }
+
+  for (index = 0U; index < length; index++) {
+    buffer[index] = (char)*(const byte *)nexus_data_list_at_const(capture, index);
+  }
+
+  buffer[length] = '\0';
+
+  nexus_data_list_destroy(capture);
+  nexus_process_destroy(process);
+
+  return 0;
+}
+#endif
+
+/* Builds argv and envp with the builders -- the whole API, with every list checked after each change. */
+static int nexus_test_process_configuration(void) {
+  static const char *const empty_expected[]     = {NULL};
+  static const char *const arguments_expected[] = {"alpha", "--beta=7", "two words 'quoted'", "", "tail", NULL};
+  static const char *const environment_first[]  = {"A=1", "B=2", NULL};
+  static const char *const environment_second[] = {"A=3", "B=2", "P=x:y", "E=", "AB=9", "Q=a=b", NULL};
+  static const char *const environment_third[]  = {"P=x:y", "E=", "AB=9", "Q=a=b", NULL};
+#if NEXUS_PLATFORM_LINUX
+  static const char *const inherited_expected[] = {"D=1", "X=2", "D=3", NULL};
+  static const char *const replaced_expected[]  = {"D=9", "X=2", NULL};
+#endif
+
+  NexusProcessArguments   *arguments;
+  NexusProcessEnvironment *environment;
+  const char *const       *array;
+  char                     buffer[32];
+  char                     long_text[5001];
+  uint_large               index;
+
+#if NEXUS_PLATFORM_LINUX
+  char                     crafted_first[]  = "D=1";
+  char                     crafted_second[] = "X=2";
+  char                     crafted_third[]  = "D=3";
+  char                    *crafted[4];
+  char                   **saved_environ;
+  NexusProcessSpawnOptions options;
+  NexusProcess            *process;
+  NexusError              *error;
+  char                     output[128];
+  int                      step;
+#endif
+
+  /* Arguments: an empty list is just the terminator; text is copied, formatted in full, kept whole. */
+  arguments = nexus_process_arguments_create();
+
+  if (!nexus_test_string_arrays_equal(nexus_process_arguments_array_get(arguments), empty_expected)) {
+    return nexus_test_fail(2200);
+  }
+
+  (void)nexus_strings_string_format_with_truncation(buffer, sizeof(buffer), "%s", "alpha");
+  nexus_process_arguments_append(arguments, buffer);
+  buffer[0] = 'Z'; /* a later change to the caller's buffer must not reach the copy */
+  nexus_process_arguments_append_formatted(arguments, "--%s=%u", "beta", 7U);
+  nexus_process_arguments_append_formatted(arguments, "%s", "two words 'quoted'");
+  nexus_process_arguments_append(arguments, "");
+  nexus_process_arguments_append(arguments, "tail");
+
+  if (!nexus_test_string_arrays_equal(nexus_process_arguments_array_get(arguments), arguments_expected)) {
+    return nexus_test_fail(2201);
+  }
+
+  for (index = 0U; index < sizeof(long_text) - 1U; index++) {
+    long_text[index] = (char)('a' + (index % 26U));
+  }
+
+  long_text[sizeof(long_text) - 1U] = '\0';
+  nexus_process_arguments_append_formatted(arguments, "%s", long_text);
+  array = nexus_process_arguments_array_get(arguments);
+
+  if (array[5] == NULL || nexus_strings_string_length_get(array[5]) != sizeof(long_text) - 1U || !nexus_strings_string_equals(array[5], long_text) ||
+      array[6] != NULL) {
+    return nexus_test_fail(2202);
+  }
+
+  nexus_process_arguments_destroy(arguments);
+
+  /* Arguments: growth past any initial capacity keeps order and the terminator. */
+  arguments = nexus_process_arguments_create();
+
+  for (index = 0U; index < 200U; index++) {
+    nexus_process_arguments_append_formatted(arguments, "argument-%u", (uint32)index);
+  }
+
+  array = nexus_process_arguments_array_get(arguments);
+
+  for (index = 0U; index < 200U; index++) {
+    (void)nexus_strings_string_format_with_truncation(buffer, sizeof(buffer), "argument-%u", (uint32)index);
+
+    if (array[index] == NULL || !nexus_strings_string_equals(array[index], buffer)) {
+      return nexus_test_fail(2203);
+    }
+  }
+
+  if (array[200] != NULL) {
+    return nexus_test_fail(2204);
+  }
+
+  nexus_process_arguments_destroy(arguments);
+  nexus_process_arguments_destroy(NULL);
+
+  /* Environment: set replaces in place, appends otherwise; names match whole, not by prefix. */
+  environment = nexus_process_environment_create();
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), empty_expected)) {
+    return nexus_test_fail(2210);
+  }
+
+  nexus_process_environment_set(environment, "A", "1");
+  nexus_process_environment_set(environment, "B", "2");
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), environment_first)) {
+    return nexus_test_fail(2211);
+  }
+
+  nexus_process_environment_set(environment, "A", "3");
+  nexus_process_environment_set_formatted(environment, "P", "%s:%s", "x", "y");
+  nexus_process_environment_set(environment, "E", "");
+  nexus_process_environment_set(environment, "AB", "9");
+  nexus_process_environment_set(environment, "Q", "a=b");
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), environment_second)) {
+    return nexus_test_fail(2212);
+  }
+
+  nexus_process_environment_unset(environment, "B");
+  nexus_process_environment_unset(environment, "MISSING");
+  nexus_process_environment_unset(environment, "A");
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), environment_third)) {
+    return nexus_test_fail(2213);
+  }
+
+  nexus_process_environment_destroy(environment);
+  nexus_process_environment_destroy(NULL);
+
+#if NEXUS_PLATFORM_LINUX
+  /* Inherited: a snapshot of this process's variables -- a later change here stays out of it. */
+  if (nexus_environment_variable_set("NEXUS_TEST_PROCESS_INHERITED", "yes")->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return nexus_test_fail(2220);
+  }
+
+  environment = nexus_process_environment_create_inherited();
+
+  if (nexus_environment_variable_set("NEXUS_TEST_PROCESS_INHERITED", "later")->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return nexus_test_fail(2221);
+  }
+
+  array = nexus_process_environment_array_get(environment);
+
+  for (index = 0U; array[index] != NULL && !nexus_strings_string_equals(array[index], "NEXUS_TEST_PROCESS_INHERITED=yes"); index++) {
+  }
+
+  if (array[index] == NULL) {
+    return nexus_test_fail(2222);
+  }
+
+  nexus_process_environment_destroy(environment);
+
+  /* Inherited: a name listed twice keeps the first entry, and set then leaves exactly one. */
+  crafted[0]    = crafted_first;
+  crafted[1]    = crafted_second;
+  crafted[2]    = crafted_third;
+  crafted[3]    = NULL;
+  saved_environ = environ;
+  environ       = crafted;
+  environment   = nexus_process_environment_create_inherited();
+  environ       = saved_environ;
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), inherited_expected)) {
+    return nexus_test_fail(2223);
+  }
+
+  nexus_process_environment_set(environment, "D", "9");
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), replaced_expected)) {
+    return nexus_test_fail(2224);
+  }
+
+  nexus_process_environment_destroy(environment);
+
+  /* Inherited: no environ at all is an empty environment, not a failure. */
+  environ     = NULL;
+  environment = nexus_process_environment_create_inherited();
+  environ     = saved_environ;
+
+  if (!nexus_test_string_arrays_equal(nexus_process_environment_array_get(environment), empty_expected)) {
+    return nexus_test_fail(2225);
+  }
+
+  nexus_process_environment_destroy(environment);
+
+  /* Client example: arguments and environment built the way a caller would, handed to a real child. */
+  if (nexus_environment_variable_set("NEXUS_TEST_PROCESS_REMOVED", "present")->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return nexus_test_fail(2230);
+  }
+
+  arguments = nexus_process_arguments_create();
+  nexus_process_arguments_append(arguments, "/bin/sh");
+  nexus_process_arguments_append(arguments, "-c");
+  nexus_process_arguments_append(arguments,
+                                 "printf '%s|%s|%s|%s' \"$1\" \"$2\" \"$NEXUS_TEST_PROCESS_VALUE\" \"${NEXUS_TEST_PROCESS_REMOVED-gone}\"");
+  nexus_process_arguments_append(arguments, "sh");
+  nexus_process_arguments_append_formatted(arguments, "--%s", "flag");
+  nexus_process_arguments_append(arguments, "two words");
+
+  environment = nexus_process_environment_create_inherited();
+  nexus_process_environment_set(environment, "NEXUS_TEST_PROCESS_VALUE", "configured");
+  nexus_process_environment_unset(environment, "NEXUS_TEST_PROCESS_REMOVED");
+
+  options.argv              = nexus_process_arguments_array_get(arguments);
+  options.envp              = nexus_process_environment_array_get(environment);
+  options.working_directory = NULL;
+  options.stdin_mode        = NEXUS_PROCESS_STREAM_DISCARD;
+  options.stdout_mode       = NEXUS_PROCESS_STREAM_PIPE;
+  options.stderr_mode       = NEXUS_PROCESS_STREAM_INHERIT;
+  step                      = nexus_test_process_run_captured(&options, arguments, environment, output, sizeof(output));
+
+  if (step != 0 || !nexus_strings_string_equals(output, "--flag|two words|configured|gone")) {
+    return nexus_test_fail(2231);
+  }
+
+  /* Client example: an empty environment reaches the child empty; a NULL envp still inherits. */
+  arguments = nexus_process_arguments_create();
+  nexus_process_arguments_append(arguments, "/bin/sh");
+  nexus_process_arguments_append(arguments, "-c");
+  nexus_process_arguments_append(arguments, "printf '%s' \"${NEXUS_TEST_PROCESS_REMOVED-empty}\"");
+
+  environment = nexus_process_environment_create();
+
+  options.argv = nexus_process_arguments_array_get(arguments);
+  options.envp = nexus_process_environment_array_get(environment);
+  step         = nexus_test_process_run_captured(&options, arguments, environment, output, sizeof(output));
+
+  if (step != 0 || !nexus_strings_string_equals(output, "empty")) {
+    return nexus_test_fail(2232);
+  }
+
+  arguments = nexus_process_arguments_create();
+  nexus_process_arguments_append(arguments, "/bin/sh");
+  nexus_process_arguments_append(arguments, "-c");
+  nexus_process_arguments_append(arguments, "printf '%s' \"${NEXUS_TEST_PROCESS_REMOVED-empty}\"");
+
+  options.argv = nexus_process_arguments_array_get(arguments);
+  options.envp = NULL;
+  step         = nexus_test_process_run_captured(&options, arguments, NULL, output, sizeof(output));
+
+  if (step != 0 || !nexus_strings_string_equals(output, "present")) {
+    return nexus_test_fail(2233);
+  }
+
+  /* Client example: a failed spawn reports the error and the caller still cleans up what it built. */
+  arguments = nexus_process_arguments_create();
+  nexus_process_arguments_append(arguments, "/nonexistent/nexus-test-program");
+  nexus_process_arguments_append_formatted(arguments, "--%s", "flag");
+
+  options.argv = nexus_process_arguments_array_get(arguments);
+  error        = nexus_process_spawn(&options, &process);
+  nexus_process_arguments_destroy(arguments);
+
+  if (error->code == NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    nexus_process_destroy(process);
+
+    return nexus_test_fail(2234);
+  }
+
+  (void)nexus_environment_variable_unset("NEXUS_TEST_PROCESS_REMOVED");
+  (void)nexus_environment_variable_unset("NEXUS_TEST_PROCESS_INHERITED");
+#endif
+
+  return 0;
+}
+
 #if NEXUS_PLATFORM_LINUX
 static int nexus_test_process(void) {
   static const char *const true_argv[]       = {"/bin/true", NULL};
@@ -4459,6 +4789,10 @@ int main(void) {
     return result;
   }
   result = nexus_test_threads_pool();
+  if (result != 0) {
+    return result;
+  }
+  result = nexus_test_process_configuration();
   if (result != 0) {
     return result;
   }

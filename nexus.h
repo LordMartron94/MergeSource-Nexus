@@ -10023,9 +10023,11 @@ Summary: nexus_process_spawn's specification for the child to start.
 Params:
   argv               borrowed, not retained past the call; NULL-terminated; argv[0] is the
                        program (searched via PATH only if it contains no '/', per execve/execvp
-                       convention)
+                       convention); NexusProcessArguments builds one without sizing it by hand
   envp               nullable, borrowed, not retained; NULL-terminated when given; NULL means
-                       the child inherits this process's current environment
+                       the child inherits this process's current environment; an empty array
+                       means an empty environment, not an inherited one; NexusProcessEnvironment
+                       builds one, such as the current environment with a few changes
   working_directory  nullable, borrowed, not retained; NULL means the child inherits this
                        process's current working directory
 */
@@ -10073,6 +10075,144 @@ typedef enum NexusProcessSignal {
 
   NEXUS_PROCESS_SIGNAL_COUNT
 } NexusProcessSignal;
+
+/*
+Summary: a growable argument list that yields the NULL-terminated array NexusProcessSpawnOptions.argv wants.
+Description: each argument is a private copy, so a caller can append literals, formatted text and
+  buffers it reuses afterward. Every append is exactly one argument: nothing is split on spaces and
+  no shell interprets quotes or metacharacters, so untrusted text appended here stays one argv
+  element. The list has no fixed capacity.
+Ownership: owned by the caller, released with nexus_process_arguments_destroy.
+Thread-safety: callers synchronize access to one list; distinct lists are independent.
+See: nexus_process_spawn
+*/
+typedef struct NexusProcessArguments NexusProcessArguments;
+
+/*
+Summary: a growable environment that yields the NULL-terminated NAME=value array NexusProcessSpawnOptions.envp wants.
+Description: starts empty or as a snapshot of this process's environment, then takes changes by name:
+  set replaces an existing entry in place or appends a new one, unset removes it. Each entry is a
+  private copy, so nothing here touches this process's own environment.
+Ownership: owned by the caller, released with nexus_process_environment_destroy.
+Thread-safety: callers synchronize access to one environment; distinct environments are independent.
+See: nexus_process_spawn, nexus_environment_variable_set
+*/
+typedef struct NexusProcessEnvironment NexusProcessEnvironment;
+
+/*
+Summary: creates an empty argument list.
+Returns: an owned list; never NULL.
+Errors: allocation follows Nexus's panic-on-exhaustion contract.
+*/
+extern NEXUS_NODISCARD NexusProcessArguments *nexus_process_arguments_create(void);
+/*
+Summary: appends a copy of argument as the next argument.
+Params: argument  borrowed, copied before return; may be empty
+Errors: a NULL arguments or argument is a programmer error (asserts).
+*/
+extern void nexus_process_arguments_append(NexusProcessArguments *arguments, const char *argument);
+/*
+Summary: appends the printf-style format+... result as the next argument, always one argument.
+Description: formats with the same engine as nexus_strings_string_format_with_truncation but into an
+  exactly sized copy, so there is no buffer to size and no truncation. Spaces, quotes and any other
+  character in the result stay inside that one argument.
+Example:
+  nexus_process_arguments_append_formatted(arguments, "--%s", option_name);
+  nexus_process_arguments_append_formatted(arguments, "--jobs=%u", job_count);
+Errors: a NULL arguments or format is a programmer error (asserts).
+*/
+extern void nexus_process_arguments_append_formatted(NexusProcessArguments *arguments, const char *format, ...);
+/*
+Summary: the argument array for NexusProcessSpawnOptions.argv: every argument in order, then NULL.
+Description: an empty list yields an array holding only NULL, which nexus_process_spawn rejects as a
+  programmer error because argv[0] names the program. The array and its strings stay owned by
+  arguments, so it can be handed to nexus_process_spawn directly; spawn does not retain it, so the
+  list may be destroyed as soon as spawn returns.
+Returns: borrowed; valid until the next append to arguments or its destruction.
+Errors: a NULL arguments is a programmer error (asserts).
+Example:
+  arguments = nexus_process_arguments_create();
+  nexus_process_arguments_append(arguments, "/usr/bin/python3");
+  nexus_process_arguments_append(arguments, "tool.py");
+  options.argv = nexus_process_arguments_array_get(arguments);
+  error        = nexus_process_spawn(&options, &process);
+  nexus_process_arguments_destroy(arguments);
+*/
+extern NEXUS_NODISCARD const char *const *nexus_process_arguments_array_get(const NexusProcessArguments *arguments);
+/*
+Summary: releases arguments, every argument copy and every array nexus_process_arguments_array_get returned.
+Params: arguments  NULL is accepted as a no-op
+*/
+extern void nexus_process_arguments_destroy(NexusProcessArguments *arguments);
+
+/*
+Summary: creates an empty environment: a child spawned with it sees no variables at all.
+Returns: an owned environment; never NULL.
+Errors: allocation follows Nexus's panic-on-exhaustion contract.
+*/
+extern NEXUS_NODISCARD NexusProcessEnvironment *nexus_process_environment_create(void);
+/*
+Summary: creates an environment holding a snapshot of this process's variables as they are now.
+Description: later changes to this process's own environment, such as nexus_environment_variable_set,
+  do not show up in the snapshot. Linux only: NEXUS_PLATFORM_UNSUPPORTED_RAISE elsewhere.
+Returns: an owned environment; never NULL.
+Errors: allocation follows Nexus's panic-on-exhaustion contract.
+Thread-safety: not safe while another thread changes this process's environment.
+Complexity: O(n) time and space for n variables.
+*/
+extern NEXUS_NODISCARD NexusProcessEnvironment *nexus_process_environment_create_inherited(void);
+/*
+Summary: sets name to value, replacing the existing entry for name in place, else appending one.
+Description: an inherited environment that somehow lists name twice ends with one entry, the first
+  one replaced, since that is the one getenv would report.
+Params:
+  name   borrowed, copied before return; non-empty and without '='
+  value  borrowed, copied before return; may be empty
+Errors: a NULL environment, name or value, or a name that is empty or contains '=', is a programmer
+  error (asserts).
+Complexity: O(n) time for n entries.
+*/
+extern void nexus_process_environment_set(NexusProcessEnvironment *environment, const char *name, const char *value);
+/*
+Summary: like nexus_process_environment_set, but the value is the printf-style format+... result.
+Example:
+  nexus_process_environment_set_formatted(environment, "PATH", "%s/bin:%s", tool_root, search_path);
+Params:
+  name  as nexus_process_environment_set
+Errors: a NULL environment, name or format, or a name that is empty or contains '=', is a programmer
+  error (asserts).
+Complexity: O(n) time for n entries.
+*/
+extern void nexus_process_environment_set_formatted(NexusProcessEnvironment *environment, const char *name, const char *format, ...);
+/*
+Summary: removes every entry named name; a name that is not present is not an error.
+Params: name  borrowed; non-empty and without '='
+Errors: a NULL environment or name, or a name that is empty or contains '=', is a programmer error
+  (asserts).
+Complexity: O(n) time for n entries.
+*/
+extern void nexus_process_environment_unset(NexusProcessEnvironment *environment, const char *name);
+/*
+Summary: the environment array for NexusProcessSpawnOptions.envp: every NAME=value entry in order, then NULL.
+Description: an empty environment yields an array holding only NULL, which gives the child an empty
+  environment; only a NULL envp inherits. The array and its strings stay owned by environment, so
+  it can be handed to nexus_process_spawn directly; spawn does not retain it.
+Returns: borrowed; valid until the next set or unset on environment or its destruction.
+Errors: a NULL environment is a programmer error (asserts).
+Example:
+  environment = nexus_process_environment_create_inherited();
+  nexus_process_environment_set(environment, "PYTHONUNBUFFERED", "1");
+  nexus_process_environment_unset(environment, "DISPLAY");
+  options.envp = nexus_process_environment_array_get(environment);
+  error        = nexus_process_spawn(&options, &process);
+  nexus_process_environment_destroy(environment);
+*/
+extern NEXUS_NODISCARD const char *const *nexus_process_environment_array_get(const NexusProcessEnvironment *environment);
+/*
+Summary: releases environment, every entry copy and every array nexus_process_environment_array_get returned.
+Params: environment  NULL is accepted as a no-op
+*/
+extern void nexus_process_environment_destroy(NexusProcessEnvironment *environment);
 
 /*
 Summary: spawns options->argv[0] as a child process.
