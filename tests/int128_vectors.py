@@ -34,10 +34,10 @@ OPERATIONS = [
 ]
 
 # Operand pairs for the binary operations; every pair is exercised.
-BOUNDARIES = [0, 1, -1, -(1 << 63), (1 << 64) - 1, 1 << 64, 10**30, MAXIMUM, MINIMUM]
+BOUNDARIES = [0, 1, -1, 1 << 63, -(1 << 63), (1 << 64) - 1, 1 << 64, -(1 << 64), 10**30, MAXIMUM, MINIMUM]
 
 # Single operands for the unary operations, the conversions and the text round trips.
-EXTRA = BOUNDARIES + [10, 1 << 63, (1 << 63) - 1, -(1 << 64)]
+EXTRA = BOUNDARIES + [10, (1 << 63) - 1]
 
 SHIFTS = [0, 1, 63, 64, 65, 127, 128]
 
