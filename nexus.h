@@ -10022,12 +10022,15 @@ typedef enum NexusProcessStreamMode {
 Summary: nexus_process_spawn's specification for the child to start.
 Params:
   argv               borrowed, not retained past the call; NULL-terminated; argv[0] is the
-                       program (searched via PATH only if it contains no '/', per execve/execvp
-                       convention); NexusProcessArguments builds one without sizing it by hand
+                       program: executed as given when it contains a '/', otherwise looked up
+                       through PATH by nexus_process_spawn (see there for which PATH); the child
+                       sees argv[0] unchanged, whatever file the lookup found;
+                       NexusProcessArguments builds one without sizing it by hand
   envp               nullable, borrowed, not retained; NULL-terminated when given; NULL means
                        the child inherits this process's current environment; an empty array
                        means an empty environment, not an inherited one; NexusProcessEnvironment
-                       builds one, such as the current environment with a few changes
+                       builds one, such as the current environment with a few changes; its PATH
+                       entry, or this process's PATH when NULL, is where a bare argv[0] is looked up
   working_directory  nullable, borrowed, not retained; NULL means the child inherits this
                        process's current working directory
 */
@@ -10224,14 +10227,26 @@ Description: forks, then in the child only calls async-signal-safe operations (d
   reported here as an ordinary errno-based NexusError -- the same failure a direct, unforked
   execve would have reported, just observed from the parent instead of losing it in an unreachable
   child. On any failure, no child is left running and every descriptor this call opened is closed.
+  Program lookup: execve never searches PATH, so a bare argv[0] such as "clang" is resolved here,
+  in the parent, before the fork. A name containing '/' is executed as given. Any other name is
+  looked up in the PATH of the environment the child receives -- options->envp's PATH when envp is
+  given, this process's PATH when it is NULL, the lookup `env PATH=... name` makes -- and an unset
+  PATH falls back to confstr(_CS_PATH), as execvp does. The first entry holding a regular file this
+  process may execute wins; a directory or a file without execute permission is skipped. A relative
+  or empty entry means this process's working directory, even when working_directory starts the
+  child elsewhere. When nothing matches, the call fails before any fork, with ENOENT, or EACCES
+  when candidates existed but none could be executed. The aliases and functions of an interactive
+  shell are not involved: only PATH is.
 Params: out_process  out; on success, an owned handle this process later releases with
   nexus_process_destroy
 Ownership: *out_process is owned by the caller on success, untouched on failure.
 Errors: a NULL options/out_process, a NULL or empty options->argv, or a NULL options->argv[0] is
-  a programmer error (asserts). Every other failure (pipe/fork/dup2/chdir/execve, all real errno
-  conditions) is a NexusError via NEXUS_PROGRAM_ERROR_FROM_ERRNO.
+  a programmer error (asserts). Every other failure (program lookup/pipe/fork/dup2/chdir/execve,
+  all real errno conditions) is a NexusError via NEXUS_PROGRAM_ERROR_FROM_ERRNO.
 Thread-safety: safe to call concurrently for distinct calls; like fork() generally, avoid calling
   this while another thread might be mutating state this process's child-side setup depends on.
+  With envp NULL the program lookup reads this process's environment, so it must not race with
+  nexus_environment_variable_set or nexus_environment_variable_unset.
 See: adr/0004
 */
 extern NEXUS_NODISCARD NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusProcess **out_process);

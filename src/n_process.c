@@ -291,7 +291,9 @@ void nexus_process_environment_destroy(NexusProcessEnvironment *environment) {
 #  include <fcntl.h>
 #  include <signal.h>
 #  include <stddef.h>
+#  include <stdlib.h>
 #  include <sys/poll.h>
+#  include <sys/stat.h>
 #  include <sys/syscall.h>
 #  include <sys/types.h>
 #  include <sys/wait.h>
@@ -301,6 +303,9 @@ void nexus_process_environment_destroy(NexusProcessEnvironment *environment) {
    narrower _DEFAULT_SOURCE (see its GLOBAL DEFINES section), so this one symbol is declared by
    hand rather than widening every translation unit's feature-macro exposure for it alone. */
 extern char **environ; /* NOLINT(readability-redundant-declaration) */
+
+/* Room for confstr(_CS_PATH), the search path used when the child's environment has no PATH; the POSIX value is a few dozen bytes. */
+#  define N_PROCESS_DEFAULT_PATH_MAX_LENGTH 256U
 
 struct NexusProcess {
   pid_t                  pid;
@@ -355,16 +360,114 @@ static char *const *n_process_exec_argv_get(const char *const *argv) {
 }
 
 /*
+Summary: finds the file a program name stands for the way execvp does, but in the parent before
+  fork: the child must stay async-signal-safe, and here a failure can still become a NexusError.
+Description: a name containing '/' is used as given. Any other name is looked up in the PATH of the
+  environment the child receives -- envp's PATH, or this process's own when envp is NULL, the same
+  lookup `env PATH=... name` makes. An unset PATH falls back to confstr(_CS_PATH), as execvp does.
+  A relative or empty entry means this process's working directory and is made absolute here, so
+  the chdir to working_directory the child performs before execve cannot change which file was
+  checked. A match is a regular file this process may execute: a directory with the execute bit is
+  not a program.
+Params:
+  name         borrowed; argv[0]
+  envp         borrowed; NULL-terminated environment the child receives, or NULL for this process's own
+  buffer       receives the resolved path when name contains no '/'; untouched otherwise
+  out_program  the path to execve: name itself, or buffer
+Returns: 0 when a program was found, otherwise the errno to report: EACCES when a candidate existed
+  but is not an executable regular file, else ENOENT. A candidate too long for buffer is skipped.
+Thread-safety: with envp NULL this reads this process's environment, so it must not race with
+  nexus_environment_variable_set or unset.
+*/
+static int n_process_program_resolve(const char *name, const char *const *envp, char *buffer, uint_large buffer_max_length,
+                                     const char **out_program) {
+  static const char       path_assignment[] = "PATH=";
+  char                    default_path[N_PROCESS_DEFAULT_PATH_MAX_LENGTH];
+  const char             *search_path;
+  const char             *entry;
+  const char             *entry_end;
+  uint_large              entry_length;
+  uint_large              prefix_length;
+  uint_large              index;
+  size_t                  default_path_length;
+  struct stat             info;
+  NexusStringFormatResult formatted;
+  boolean                 entry_is_relative;
+  boolean                 access_denied;
+
+  if (nexus_strings_string_find(name, "/") != NULL) {
+    *out_program = name;
+    return 0;
+  }
+  if (name[0] == '\0') {
+    return ENOENT;
+  }
+
+  search_path = NULL;
+  if (envp == NULL) {
+    search_path = getenv("PATH");
+  } else {
+    for (index = 0; envp[index] != NULL && search_path == NULL; ++index) {
+      if (nexus_strings_string_starts_with(envp[index], path_assignment)) {
+        search_path = envp[index] + nexus_strings_string_length_get(path_assignment);
+      }
+    }
+  }
+  if (search_path == NULL) {
+    default_path_length = confstr(_CS_PATH, default_path, NEXUS_SIZEOF(default_path));
+    if (default_path_length == 0 || default_path_length > NEXUS_SIZEOF(default_path)) {
+      return ENOENT;
+    }
+    search_path = default_path;
+  }
+
+  access_denied = FALSE;
+  entry         = search_path;
+  while (entry != NULL) {
+    entry_end         = nexus_strings_string_find(entry, ":");
+    entry_length      = entry_end != NULL ? (uint_large)(entry_end - entry) : (uint_large)nexus_strings_string_length_get(entry);
+    entry_is_relative = (boolean)(entry_length == 0 || entry[0] != '/');
+
+    if (entry_is_relative) {
+      if (getcwd(buffer, (size_t)buffer_max_length) != NULL) {
+        prefix_length = (uint_large)nexus_strings_string_length_get(buffer);
+        formatted     = nexus_strings_string_format_with_truncation(&buffer[prefix_length], buffer_max_length - prefix_length, "/%.*s/%s",
+                                                                    (int)entry_length, entry, name);
+      } else {
+        formatted.truncated = TRUE; /* no usable working directory, so no usable candidate for this entry */
+      }
+    } else {
+      formatted = nexus_strings_string_format_with_truncation(buffer, buffer_max_length, "%.*s/%s", (int)entry_length, entry, name);
+    }
+
+    if (!formatted.truncated && stat(buffer, &info) == 0) {
+      if (S_ISREG(info.st_mode) && access(buffer, X_OK) == 0) {
+        *out_program = buffer;
+        return 0;
+      }
+      access_denied = TRUE;
+    }
+
+    entry = entry_end != NULL ? entry_end + 1 : NULL;
+  }
+
+  return access_denied ? EACCES : ENOENT;
+}
+
+/*
 Summary: runs entirely between fork() and either execve() succeeding or _exit(127) -- every
   operation here (dup2, close, chdir, open, write, execve, _exit) is async-signal-safe, and
   nothing from Nexus's own error/context/allocation machinery may be touched on this path: the
   parent may be mid-mutation of that shared static state at the instant of fork, and the child
   starts with a frozen, possibly-inconsistent copy of it.
-Params: error_pipe_write_fd  close-on-exec; closes itself on a successful execve, otherwise this
-  function writes errno to it before _exit(127)
+Params:
+  program              the file to execve, already resolved by n_process_program_resolve in the parent;
+                         execve never searches PATH, so options->argv[0] alone cannot be trusted for a bare name
+  error_pipe_write_fd  close-on-exec; closes itself on a successful execve, otherwise this
+                         function writes errno to it before _exit(127)
 */
-static void n_process_child_run(const NexusProcessSpawnOptions *options, int error_pipe_write_fd, int stdin_child_fd, int stdout_child_fd,
-                                int stderr_child_fd) {
+static void n_process_child_run(const NexusProcessSpawnOptions *options, const char *program, int error_pipe_write_fd, int stdin_child_fd,
+                                int stdout_child_fd, int stderr_child_fd) {
   int failure_errno;
 
   if ((stdin_child_fd >= 0 && dup2(stdin_child_fd, STDIN_FILENO) < 0) || (stdout_child_fd >= 0 && dup2(stdout_child_fd, STDOUT_FILENO) < 0) ||
@@ -380,7 +483,7 @@ static void n_process_child_run(const NexusProcessSpawnOptions *options, int err
     _exit(127);
   }
 
-  execve(options->argv[0], n_process_exec_argv_get(options->argv), options->envp != NULL ? n_process_exec_argv_get(options->envp) : environ);
+  execve(program, n_process_exec_argv_get(options->argv), options->envp != NULL ? n_process_exec_argv_get(options->envp) : environ);
 
   /* execve only returns on failure. */
   failure_errno = errno;
@@ -447,6 +550,9 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
   int           pidfd;
   ssize_t       bytes_read;
   int           child_errno;
+  int           resolve_errno;
+  const char   *program;
+  char          program_path[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1];
   NexusError   *error;
   NexusProcess *process;
 
@@ -455,6 +561,14 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_process != NULL, "process_spawn: out_process must not be NULL");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(options->argv != NULL && options->argv[0] != NULL,
                                     "process_spawn: options->argv must be non-NULL with a non-NULL argv[0]");
+
+  /* Before any descriptor is opened, so a program that cannot be found has nothing to clean up. */
+  resolve_errno = n_process_program_resolve(options->argv[0], options->envp, program_path, NEXUS_SIZEOF(program_path), &program);
+  if (resolve_errno != 0) {
+    error = _nexus_program_errors_from_errno_create(resolve_errno, "process_spawn: no executable '%s' found", __FILE__, __LINE__, options->argv[0]);
+    NEXUS_PROGRAM_CONTEXT_POP();
+    return error;
+  }
 
   if (!n_process_stream_open(options->stdin_mode, TRUE, &stdin_child_fd, &stdin_parent_fd)) {
     error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("process_spawn: failed to set up the child's stdin");
@@ -552,7 +666,7 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
     if (stderr_parent_fd >= 0) {
       (void)close(stderr_parent_fd);
     }
-    n_process_child_run(options, error_pipe_fds[1], stdin_child_fd, stdout_child_fd, stderr_child_fd);
+    n_process_child_run(options, program, error_pipe_fds[1], stdin_child_fd, stdout_child_fd, stderr_child_fd);
     /* n_process_child_run never returns -- it always execve's or _exit(127)'s. */
   }
 

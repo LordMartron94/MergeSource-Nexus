@@ -5,7 +5,10 @@
 #include <stdio.h>
 
 #if NEXUS_PLATFORM_LINUX
+#  include <fcntl.h>
 #  include <signal.h>
+#  include <stdlib.h>
+#  include <sys/stat.h>
 #  include <sys/types.h>
 #  include <sys/wait.h>
 #  include <unistd.h>
@@ -2254,6 +2257,171 @@ static int nexus_test_process(void) {
   (void)waitpid((pid_t)sleeping_pid, NULL, 0);
 
   return 0;
+}
+
+/*
+Summary: spawns program once and reports how it ended, so each PATH-lookup case below is one line.
+Params: environment_entry  NULL passes envp NULL (the child inherits this process's environment), "" an empty environment,
+  anything else is the one NAME=value entry the child receives
+Returns: the exit code, -1 when the spawn itself failed, -2 when the program did not exit normally.
+*/
+static int nexus_test_process_lookup_run(const char *program, const char *environment_entry, const char *working_directory) {
+  const char              *argv[2];
+  const char              *envp[2];
+  NexusProcessSpawnOptions options;
+  NexusProcess            *process;
+  NexusProcessExitStatus   status;
+  boolean                  has_exited;
+  NexusError              *error;
+
+  argv[0] = program;
+  argv[1] = NULL;
+  envp[0] = (environment_entry != NULL && environment_entry[0] != '\0') ? environment_entry : NULL;
+  envp[1] = NULL;
+
+  options.argv              = argv;
+  options.envp              = environment_entry != NULL ? envp : NULL;
+  options.working_directory = working_directory;
+  options.stdin_mode        = NEXUS_PROCESS_STREAM_INHERIT;
+  options.stdout_mode       = NEXUS_PROCESS_STREAM_INHERIT;
+  options.stderr_mode       = NEXUS_PROCESS_STREAM_INHERIT;
+
+  error = nexus_process_spawn(&options, &process);
+  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return -1;
+  }
+  error = nexus_process_wait(process, -1, &status, &has_exited);
+  nexus_process_destroy(process);
+  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code || !has_exited || status.kind != NEXUS_PROCESS_EXIT_NORMAL) {
+    return -2;
+  }
+  return (int)status.detail;
+}
+
+/*
+A bare program name is looked up through PATH in the parent. execve alone never searches PATH, so a spawn of "clang" (a name, not a
+path) failed with ENOENT however well PATH was set.
+*/
+static int nexus_test_process_lookup(void) {
+  static const char        script[]      = "#!/bin/sh\nexit 7\n";
+  static const char *const directories[] = {"skipped", "skipped/nexus-test-program", "denied", "bin"};
+  static const struct {
+    const char *name;
+    mode_t      mode;
+  } programs[]       = {{"denied/nexus-test-program", 0644}, {"bin/nexus-test-program", 0755}};
+  char        root[] = "/tmp/nexus-process-lookup-XXXXXX";
+  char        path[256];
+  char        search[1024];
+  char        original_path[8192];
+  char        original_directory[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1];
+  uint_large  directory_count = (uint_large)(sizeof(directories) / sizeof(directories[0]));
+  uint_large  program_count   = (uint_large)(sizeof(programs) / sizeof(programs[0]));
+  uint_large  i;
+  boolean     had_path;
+  int         file;
+  int         result;
+  NexusError *error;
+
+  if (mkdtemp(root) == NULL) {
+    return nexus_test_fail(2250);
+  }
+
+  /* Fixtures: a directory named like the program, a file that is not executable, and the one real program, which exits 7. */
+  result = 0;
+  for (i = 0U; i < directory_count && result == 0; i++) {
+    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, directories[i]);
+    if (mkdir(path, 0755) != 0) {
+      result = nexus_test_fail(2250);
+    }
+  }
+  for (i = 0U; i < program_count && result == 0; i++) {
+    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, programs[i].name);
+    file = open(path, O_WRONLY | O_CREAT | O_EXCL, programs[i].mode);
+    if (file < 0 || write(file, script, sizeof(script) - 1U) != (ssize_t)(sizeof(script) - 1U) || fchmod(file, programs[i].mode) != 0) {
+      result = nexus_test_fail(2250);
+    }
+    if (file >= 0) {
+      (void)close(file);
+    }
+  }
+
+  /* The reported failure: a name found in a later PATH entry of the child's environment, past one that does not exist. */
+  if (result == 0 && nexus_test_process_lookup_run("true", "PATH=/nexus-test-missing-directory:/bin", NULL) != 0) {
+    result = nexus_test_fail(2251);
+  }
+
+  /* Found nowhere: the spawn fails in the parent and leaves no child behind. */
+  if (result == 0 && nexus_test_process_lookup_run("true", "PATH=/nexus-test-missing-directory", NULL) != -1) {
+    result = nexus_test_fail(2252);
+  }
+
+  /* No PATH in the child's environment: the default search path applies, as with execvp. */
+  if (result == 0 && nexus_test_process_lookup_run("true", "", NULL) != 0) {
+    result = nexus_test_fail(2253);
+  }
+
+  /* envp NULL searches this process's own PATH: the case of a program that spawns "clang" and sets no environment of its own. */
+  if (result == 0) {
+    error = nexus_environment_variable_get("PATH", original_path, sizeof(original_path), &had_path);
+    if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+      result = nexus_test_fail(2254);
+    } else {
+      error = nexus_environment_variable_set("PATH", "/nexus-test-missing-directory:/bin");
+      if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+        result = nexus_test_fail(2254);
+      } else if (nexus_test_process_lookup_run("true", NULL, NULL) != 0) {
+        result = nexus_test_fail(2255);
+      }
+      error = had_path ? nexus_environment_variable_set("PATH", original_path) : nexus_environment_variable_unset("PATH");
+      if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code && result == 0) {
+        result = nexus_test_fail(2254);
+      }
+    }
+  }
+
+  /* A directory and a file that is not executable are skipped; the later regular executable wins. */
+  (void)nexus_strings_string_format_with_truncation(search, sizeof(search), "PATH=%s/skipped:%s/denied:%s/bin", root, root, root);
+  if (result == 0 && nexus_test_process_lookup_run("nexus-test-program", search, NULL) != 7) {
+    result = nexus_test_fail(2256);
+  }
+
+  /* Only a file that is not executable matches: not a program. */
+  (void)nexus_strings_string_format_with_truncation(search, sizeof(search), "PATH=%s/denied", root);
+  if (result == 0 && nexus_test_process_lookup_run("nexus-test-program", search, NULL) != -1) {
+    result = nexus_test_fail(2257);
+  }
+
+  /* A relative PATH entry means this process's directory, even though the child changes directory before it execs. */
+  if (result == 0) {
+    if (getcwd(original_directory, sizeof(original_directory)) == NULL || chdir(root) != 0) {
+      result = nexus_test_fail(2258);
+    } else {
+      if (nexus_test_process_lookup_run("nexus-test-program", "PATH=bin", "/") != 7) {
+        result = nexus_test_fail(2259);
+      }
+      if (chdir(original_directory) != 0 && result == 0) {
+        result = nexus_test_fail(2258);
+      }
+    }
+  }
+
+  /* A name containing '/' is a path, used as given: PATH is not consulted. */
+  (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/bin/nexus-test-program", root);
+  if (result == 0 && nexus_test_process_lookup_run(path, "PATH=/nexus-test-missing-directory", NULL) != 7) {
+    result = nexus_test_fail(2260);
+  }
+
+  for (i = program_count; i > 0U; i--) {
+    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, programs[i - 1U].name);
+    (void)unlink(path);
+  }
+  for (i = directory_count; i > 0U; i--) {
+    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, directories[i - 1U]);
+    (void)rmdir(path);
+  }
+  (void)rmdir(root);
+
+  return result;
 }
 #endif
 
@@ -4798,6 +4966,10 @@ int main(void) {
   }
 #if NEXUS_PLATFORM_LINUX
   result = nexus_test_process();
+  if (result != 0) {
+    return result;
+  }
+  result = nexus_test_process_lookup();
   if (result != 0) {
     return result;
   }
