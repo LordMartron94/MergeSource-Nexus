@@ -220,7 +220,7 @@ NexusError *nexus_network_socket_create(NexusNetworkFamily family, NexusNetworkP
   NEXUS_PROGRAM_PRECONDITION(out_socket != NULL, "network_socket_create: NULL output");
   *out_socket = NULL;
   descriptor  = socket(family == NNF_IPV4 ? AF_INET : AF_INET6,
-                      (protocol == NNP_TCP ? SOCK_STREAM : SOCK_DGRAM) | SOCK_CLOEXEC | (nonblocking ? SOCK_NONBLOCK : 0), 0);
+                       (protocol == NNP_TCP ? SOCK_STREAM : SOCK_DGRAM) | SOCK_CLOEXEC | (nonblocking ? SOCK_NONBLOCK : 0), 0);
 
   if (descriptor < 0) {
     return NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_socket_create: socket failed");
@@ -410,7 +410,7 @@ NexusError *nexus_network_socket_connect_finish(NexusNetworkSocket *socket, Nexu
   socket->connecting = FALSE;
 
   if (pending_error != 0) {
-    return _nexus_program_errors_from_errno_create(pending_error, "network_socket_connect_finish: connection failed", __FILE__, __LINE__);
+    return _nexus_program_errors_from_errno_create(pending_error, __FILE__, __LINE__, "network_socket_connect_finish: connection failed");
   }
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();

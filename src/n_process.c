@@ -565,7 +565,7 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
   /* Before any descriptor is opened, so a program that cannot be found has nothing to clean up. */
   resolve_errno = n_process_program_resolve(options->argv[0], options->envp, program_path, NEXUS_SIZEOF(program_path), &program);
   if (resolve_errno != 0) {
-    error = _nexus_program_errors_from_errno_create(resolve_errno, "process_spawn: no executable '%s' found", __FILE__, __LINE__, options->argv[0]);
+    error = _nexus_program_errors_from_errno_create(resolve_errno, __FILE__, __LINE__, "process_spawn: no executable '%s' found", options->argv[0]);
     NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
@@ -701,7 +701,7 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
       (void)close(stderr_parent_fd);
     }
     error =
-        _nexus_program_errors_from_errno_create(child_errno, "process_spawn: the child failed to start '%s'", __FILE__, __LINE__, options->argv[0]);
+        _nexus_program_errors_from_errno_create(child_errno, __FILE__, __LINE__, "process_spawn: the child failed to start '%s'", options->argv[0]);
     NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }

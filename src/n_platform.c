@@ -32,7 +32,7 @@ void _nexus_platform_unsupported_raise(const char *operation, const char *file, 
   source_file           = file != NULL ? file : "<unknown>";
 
   /* Use the internal panic rather than the wrapper since we provide the source file+line rather than our own. */
-  _nexus_program_panic("Nexus unsupported platform operation: %s", source_file, line, operation_description);
+  _nexus_program_panic(source_file, line, "Nexus unsupported platform operation: %s", operation_description);
   abort();
 }
 

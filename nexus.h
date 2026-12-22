@@ -926,10 +926,10 @@ Description: folds to 0 when the check passes and fails the build (illegal bitfi
   idiom, not a runtime check, is used here. Used by NEXUS_INTERNAL_ERROR_IDENTIFIER_CREATE.
 */
 #define NEXUS_INTERNAL_ERROR_IDENTIFIER_VALIDATE_UNPACKED(c1, c2, c3, c4)                                                                            \
-  (0 * sizeof(struct {                                                                                                                               \
-     int tag : (((c1) >= 'A' && (c1) <= 'Z') && ((c2) >= 'A' && (c2) <= 'Z') && ((c3) >= 'A' && (c3) <= 'Z') && ((c4) >= 'A' && (c4) <= 'Z')) ? 1    \
-                                                                                                                                              : -1;  \
-   }))
+  (0 *                                                                                                                                               \
+   sizeof(                                                                                                                                           \
+       char[(((c1) >= 'A' && (c1) <= 'Z') && ((c2) >= 'A' && (c2) <= 'Z') && ((c3) >= 'A' && (c3) <= 'Z') && ((c4) >= 'A' && (c4) <= 'Z')) ? 1       \
+                                                                                                                                           : -1]))
 
 /*
 Summary: compile-time assert that identifier fits in 0..max; not for direct use.
@@ -939,8 +939,7 @@ Description: same fold-to-0-or-fail-the-build idiom as
   validate against 2^20-1 via this, category and local code inside NEXUS_ERROR_LOCAL
   against their own narrower bounds).
 */
-#define NEXUS_INTERNAL_ERROR_IDENTIFIER_VALIDATE_PACKED(identifier, max)                                                                             \
-  (0 * sizeof(struct { int tag : ((identifier) >= 0 && (identifier) <= (max)) ? 1 : -1; }))
+#define NEXUS_INTERNAL_ERROR_IDENTIFIER_VALIDATE_PACKED(identifier, max) (0 * sizeof(char[((identifier) >= 0 && (identifier) <= (max)) ? 1 : -1]))
 
 /*
 Summary: packs four A-Z characters into a 20-bit NexusErrorIdentifier; shared by the library/facility macros below.
@@ -1071,23 +1070,18 @@ Description: check for success/failure by comparing ->code (or via
 #define NEXUS_PROGRAM_ERROR_SUCCESS() (&nexus_program_errors_success)
 /*
 Summary: constructs a NexusError, supplying __FILE__/__LINE__ automatically -- the only public entry point for _nexus_program_errors_failure_create.
-Description: format and every trailing argument forward exactly as given -- format may be
-  NULL (no message) or a printf-style string with matching variadic arguments. Uses a C99
-  variadic macro plus the GNU ", ##__VA_ARGS__" comma-elision extension so a call with zero
-  extra arguments (NEXUS_PROGRAM_ERROR_FAILURE(code, "plain message")) still compiles; both
-  are deliberate, disclosed exceptions to the C89 target (see infra/standards' compiler flags
-  and .clang-tidy for where their warnings are silenced) -- accepted because both are supported
-  by every mainstream compiler in practice, unlike less common GNU/C99 extensions. The same
-  two exceptions back every variadic macro in the PANICS and ASSERTIONS sections below; not
-  re-disclosed there. Those sections also forward a received va_list through a second function
-  call without va_copy in one place (_nexus_program_assert_or_error's pool-capacity retry) --
-  not a third exception, since C99 7.15p3 only forbids reusing a va_list once some function has
-  actually walked it via va_arg, and that call site guarantees it hasn't been (see its own
-  Description); va_copy itself isn't used anywhere, since it doesn't declare cleanly under this
-  project's "-std=c89 -pedantic".
+Description: everything after code is the message: a printf-style format string (or NULL for
+  no message) followed by its arguments. The format belongs to the variadic part, so a call
+  with no arguments still passes one, and no comma-elision extension is needed. Variadic
+  macros themselves are a C99 feature, a deliberate exception to the C89 target accepted
+  because every mainstream compiler supports them. The same applies to every variadic macro
+  in the PANICS and ASSERTIONS sections below. Those sections also forward a received va_list
+  through a second function call without va_copy in one place
+  (_nexus_program_assert_or_error's pool-capacity retry), which C99 7.15p3 allows because no
+  function has walked the list with va_arg by then (see its own Description).
 See: _nexus_program_errors_failure_create for the full contract (Params/Returns/Ownership/Errors/Thread-safety)
 */
-#define NEXUS_PROGRAM_ERROR_FAILURE(code, format, ...) _nexus_program_errors_failure_create((code), (format), __FILE__, __LINE__, ##__VA_ARGS__)
+#define NEXUS_PROGRAM_ERROR_FAILURE(code, ...) _nexus_program_errors_failure_create((code), __FILE__, __LINE__, __VA_ARGS__)
 
 /*
 Summary: Nexus's own library identifier ('NEXS'), used by every facility this header defines.
@@ -1247,7 +1241,7 @@ Thread-safety: allocation is serialized when NEXUS_THREAD_SAFE is enabled.
   Retain a pool hold across asynchronous error use to exclude reset; returned
   chains must not be mutated concurrently.
 */
-extern NEXUS_NODISCARD NexusError *_nexus_program_errors_failure_create(NexusErrorCode code, const char *format, const char *file, uint32 line, ...);
+extern NEXUS_NODISCARD NexusError *_nexus_program_errors_failure_create(NexusErrorCode code, const char *file, uint32 line, const char *format, ...);
 /*
 Summary: the va_list-accepting core behind _nexus_program_errors_failure_create -- exists so a caller that itself received "..." (e.g. _nexus_program_assert_or_error) can forward it here without redeclaring the whole pool-allocation body.
 Description: same contract as _nexus_program_errors_failure_create in every other respect.
@@ -1286,15 +1280,14 @@ Thread-safety: follows the error pool's synchronization policy; do not reset the
   pool or mutate the borrowed cause while constructing or using its chain.
 Example: return NEXUS_PROGRAM_ERRORS_WRAP(error, code, "opening %s", path);
 */
-#define NEXUS_PROGRAM_ERRORS_WRAP(internal, code, format, ...)                                                                                       \
-  _nexus_program_errors_wrap((internal), (code), (format), __FILE__, __LINE__, ##__VA_ARGS__)
+#define NEXUS_PROGRAM_ERRORS_WRAP(internal, code, ...) _nexus_program_errors_wrap((internal), (code), __FILE__, __LINE__, __VA_ARGS__)
 
 /*
 Summary: internal implementation of NEXUS_PROGRAM_ERRORS_WRAP with explicit source location.
 See: NEXUS_PROGRAM_ERRORS_WRAP for the full contract.
 */
-extern NEXUS_NODISCARD NexusError *_nexus_program_errors_wrap(NexusError *internal, NexusErrorCode code, const char *format, const char *file,
-                                                              uint32 line, ...);
+extern NEXUS_NODISCARD NexusError *_nexus_program_errors_wrap(NexusError *internal, NexusErrorCode code, const char *file, uint32 line,
+                                                              const char *format, ...);
 
 /*
 Summary: internal -- creates a "forwarding" marker error wrapping forwarded; call through NEXUS_PROGRAM_ERRORS_FORWARD, not directly, so file/line are captured at the real call site.
@@ -1348,7 +1341,7 @@ extern NEXUS_NODISCARD uint_large nexus_program_errors_error_print(NexusError *e
 /*
 Summary: logs message with a stack trace to stderr; does not abort by itself -- call through NEXUS_PROGRAM_PANIC, which aborts.
 */
-extern void _nexus_program_panic(const char *message, const char *file, uint32 line, ...);
+extern void _nexus_program_panic(const char *file, uint32 line, const char *message, ...);
 /*
 Summary: logs error's full causal chain plus a stack trace to stderr; does not abort by itself -- call through NEXUS_PROGRAM_PANIC_ERROR, which aborts.
 Description: renders via nexus_program_errors_error_print into a
@@ -1361,12 +1354,12 @@ extern void _nexus_program_panic_error(NexusError *error, const char *file, uint
 /*
 Summary: logs message and a stack trace, then aborts. Never returns.
 Description: message is a printf-style format string; trailing variadic args format into it
-  exactly as with NEXUS_PROGRAM_ERROR_FAILURE (see its Description for the disclosed C99/GNU
-  exceptions this relies on).
+  exactly as with NEXUS_PROGRAM_ERROR_FAILURE (see its Description for the disclosed C99
+  exception this relies on).
 */
-#define NEXUS_PROGRAM_PANIC(message, ...)                                                                                                            \
+#define NEXUS_PROGRAM_PANIC(...)                                                                                                                     \
   do {                                                                                                                                               \
-    _nexus_program_panic((message), __FILE__, __LINE__, ##__VA_ARGS__);                                                                              \
+    _nexus_program_panic(__FILE__, __LINE__, __VA_ARGS__);                                                                                           \
     abort();                                                                                                                                         \
   } while (0)
 
@@ -1428,7 +1421,7 @@ Thread-safety: install before starting worker threads and clear only after diagn
 */
 extern void nexus_program_diagnostic_function_set(NexusProgramDiagnosticFunction *function, void *user_data);
 
-extern void _nexus_program_assert(const char *violation_type, NexusErrorCode code, const char *message, const char *file, uint32 line, ...);
+extern void _nexus_program_assert(const char *violation_type, NexusErrorCode code, const char *file, uint32 line, const char *message, ...);
 /*
 Summary: the va_list-accepting core behind _nexus_program_assert -- see _nexus_program_errors_failure_create_v for why this sibling exists.
 Description: does not call va_end on args -- same ownership contract as
@@ -1463,17 +1456,18 @@ Returns: NEXUS_PROGRAM_ERROR_SUCCESS() if condition held; otherwise a pointer fr
   _nexus_program_errors_failure_create_v (see its own Errors/Ownership).
 */
 static NEXUS_MAYBE_UNUSED NexusError *_nexus_program_assert_or_error(boolean condition, const char *violation_type, NexusErrorCode code,
-                                                                     const char *message, const char *file, uint32 line, ...) {
+                                                                     const char *file, uint32 line, const char *message, ...) {
   if (!condition) {
 #if NEXUS_DEVELOPER_MODE
     va_list args;
 
-    va_start(args, line);
+    va_start(args, message);
     _nexus_program_assert_v(violation_type, code, message, file, line, args);
     va_end(args);
     abort();
-    return _nexus_program_errors_failure_create(code, (message), file,
-                                                line); /* this will never be reached due to the abort, but I put it here to satisfy the compiler*/
+
+    /* Never reached: abort does not return. It satisfies the compiler. */
+    return _nexus_program_errors_failure_create(code, file, line, (message));
 #else
     NexusError *gotten_error;
     uint64      current_pool_capacity;
@@ -1483,7 +1477,7 @@ static NEXUS_MAYBE_UNUSED NexusError *_nexus_program_assert_or_error(boolean con
     (void)file;
     (void)line;
 
-    va_start(args, line);
+    va_start(args, message);
 
     /* args reused rather than va_copy'd below -- see this function's own Description. */
     gotten_error = _nexus_program_errors_failure_create_v(code, (message), file, line, args);
@@ -1509,54 +1503,54 @@ static NEXUS_MAYBE_UNUSED NexusError *_nexus_program_assert_or_error(boolean con
 }
 
 #if NEXUS_DEVELOPER_MODE
-#  define NEXUS_PROGRAM_ASSERT(condition, message, ...)                                                                                              \
+#  define NEXUS_PROGRAM_ASSERT(condition, ...)                                                                                                       \
     do {                                                                                                                                             \
       if (!(condition)) {                                                                                                                            \
-        _nexus_program_assert("ASSERTION", GLOBAL_NEXUS_ASSERTION_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__);                          \
+        _nexus_program_assert("ASSERTION", GLOBAL_NEXUS_ASSERTION_VIOLATION, __FILE__, __LINE__, __VA_ARGS__);                                       \
         abort();                                                                                                                                     \
       }                                                                                                                                              \
     } while (0)
 
-#  define NEXUS_PROGRAM_PRECONDITION(condition, message, ...)                                                                                        \
+#  define NEXUS_PROGRAM_PRECONDITION(condition, ...)                                                                                                 \
     do {                                                                                                                                             \
       if (!(condition)) {                                                                                                                            \
-        _nexus_program_assert("PRECONDITION", GLOBAL_NEXUS_PRECONDITION_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__);                    \
+        _nexus_program_assert("PRECONDITION", GLOBAL_NEXUS_PRECONDITION_VIOLATION, __FILE__, __LINE__, __VA_ARGS__);                                 \
         abort();                                                                                                                                     \
       }                                                                                                                                              \
     } while (0)
 
-#  define NEXUS_PROGRAM_POSTCONDITION(condition, message, ...)                                                                                       \
+#  define NEXUS_PROGRAM_POSTCONDITION(condition, ...)                                                                                                \
     do {                                                                                                                                             \
       if (!(condition)) {                                                                                                                            \
-        _nexus_program_assert("POSTCONDITION", GLOBAL_NEXUS_POSTCONDITION_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__);                  \
+        _nexus_program_assert("POSTCONDITION", GLOBAL_NEXUS_POSTCONDITION_VIOLATION, __FILE__, __LINE__, __VA_ARGS__);                               \
         abort();                                                                                                                                     \
       }                                                                                                                                              \
     } while (0)
 
-#  define NEXUS_PROGRAM_INVARIANT(condition, message, ...)                                                                                           \
+#  define NEXUS_PROGRAM_INVARIANT(condition, ...)                                                                                                    \
     do {                                                                                                                                             \
       if (!(condition)) {                                                                                                                            \
-        _nexus_program_assert("INVARIANT", GLOBAL_NEXUS_INVARIANT_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__);                          \
+        _nexus_program_assert("INVARIANT", GLOBAL_NEXUS_INVARIANT_VIOLATION, __FILE__, __LINE__, __VA_ARGS__);                                       \
         abort();                                                                                                                                     \
       }                                                                                                                                              \
     } while (0)
 
 #else
-#  define NEXUS_PROGRAM_ASSERT(condition, message, ...)
-#  define NEXUS_PROGRAM_PRECONDITION(condition, message, ...)
-#  define NEXUS_PROGRAM_POSTCONDITION(condition, message, ...)
-#  define NEXUS_PROGRAM_INVARIANT(condition, message, ...)
+#  define NEXUS_PROGRAM_ASSERT(condition, ...)
+#  define NEXUS_PROGRAM_PRECONDITION(condition, ...)
+#  define NEXUS_PROGRAM_POSTCONDITION(condition, ...)
+#  define NEXUS_PROGRAM_INVARIANT(condition, ...)
 #endif
 
 /*
 Summary: like NEXUS_PROGRAM_ASSERT, but returns a NexusError instead of aborting outside NEXUS_DEVELOPER_MODE -- see _nexus_program_assert_or_error.
 */
-#define NEXUS_PROGRAM_ASSERT_OR_ERROR(condition, message, ...)                                                                                       \
-  _nexus_program_assert_or_error((condition), "ASSERTION", GLOBAL_NEXUS_ASSERTION_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__)
-#define NEXUS_PROGRAM_ASSERT_ALWAYS(condition, message, ...)                                                                                         \
+#define NEXUS_PROGRAM_ASSERT_OR_ERROR(condition, ...)                                                                                                \
+  _nexus_program_assert_or_error((condition), "ASSERTION", GLOBAL_NEXUS_ASSERTION_VIOLATION, __FILE__, __LINE__, __VA_ARGS__)
+#define NEXUS_PROGRAM_ASSERT_ALWAYS(condition, ...)                                                                                                  \
   do {                                                                                                                                               \
     if (!(condition)) {                                                                                                                              \
-      _nexus_program_assert("ASSERTION", GLOBAL_NEXUS_ASSERTION_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__);                            \
+      _nexus_program_assert("ASSERTION", GLOBAL_NEXUS_ASSERTION_VIOLATION, __FILE__, __LINE__, __VA_ARGS__);                                         \
       abort();                                                                                                                                       \
     }                                                                                                                                                \
   } while (0)
@@ -1564,12 +1558,12 @@ Summary: like NEXUS_PROGRAM_ASSERT, but returns a NexusError instead of aborting
 /*
 Summary: like NEXUS_PROGRAM_PRECONDITION, but returns a NexusError instead of aborting outside NEXUS_DEVELOPER_MODE -- see _nexus_program_assert_or_error.
 */
-#define NEXUS_PROGRAM_PRECONDITION_OR_ERROR(condition, message, ...)                                                                                 \
-  _nexus_program_assert_or_error((condition), "PRECONDITION", GLOBAL_NEXUS_PRECONDITION_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__)
-#define NEXUS_PROGRAM_PRECONDITION_ALWAYS(condition, message, ...)                                                                                   \
+#define NEXUS_PROGRAM_PRECONDITION_OR_ERROR(condition, ...)                                                                                          \
+  _nexus_program_assert_or_error((condition), "PRECONDITION", GLOBAL_NEXUS_PRECONDITION_VIOLATION, __FILE__, __LINE__, __VA_ARGS__)
+#define NEXUS_PROGRAM_PRECONDITION_ALWAYS(condition, ...)                                                                                            \
   do {                                                                                                                                               \
     if (!(condition)) {                                                                                                                              \
-      _nexus_program_assert("PRECONDITION", GLOBAL_NEXUS_PRECONDITION_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__);                      \
+      _nexus_program_assert("PRECONDITION", GLOBAL_NEXUS_PRECONDITION_VIOLATION, __FILE__, __LINE__, __VA_ARGS__);                                   \
       abort();                                                                                                                                       \
     }                                                                                                                                                \
   } while (0)
@@ -1577,12 +1571,12 @@ Summary: like NEXUS_PROGRAM_PRECONDITION, but returns a NexusError instead of ab
 /*
 Summary: like NEXUS_PROGRAM_POSTCONDITION, but returns a NexusError instead of aborting outside NEXUS_DEVELOPER_MODE -- see _nexus_program_assert_or_error.
 */
-#define NEXUS_PROGRAM_POSTCONDITION_OR_ERROR(condition, message, ...)                                                                                \
-  _nexus_program_assert_or_error((condition), "POSTCONDITION", GLOBAL_NEXUS_POSTCONDITION_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__)
-#define NEXUS_PROGRAM_POSTCONDITION_ALWAYS(condition, message, ...)                                                                                  \
+#define NEXUS_PROGRAM_POSTCONDITION_OR_ERROR(condition, ...)                                                                                         \
+  _nexus_program_assert_or_error((condition), "POSTCONDITION", GLOBAL_NEXUS_POSTCONDITION_VIOLATION, __FILE__, __LINE__, __VA_ARGS__)
+#define NEXUS_PROGRAM_POSTCONDITION_ALWAYS(condition, ...)                                                                                           \
   do {                                                                                                                                               \
     if (!(condition)) {                                                                                                                              \
-      _nexus_program_assert("POSTCONDITION", GLOBAL_NEXUS_POSTCONDITION_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__);                    \
+      _nexus_program_assert("POSTCONDITION", GLOBAL_NEXUS_POSTCONDITION_VIOLATION, __FILE__, __LINE__, __VA_ARGS__);                                 \
       abort();                                                                                                                                       \
     }                                                                                                                                                \
   } while (0)
@@ -1590,12 +1584,12 @@ Summary: like NEXUS_PROGRAM_POSTCONDITION, but returns a NexusError instead of a
 /*
 Summary: like NEXUS_PROGRAM_INVARIANT, but returns a NexusError instead of aborting outside NEXUS_DEVELOPER_MODE -- see _nexus_program_assert_or_error.
 */
-#define NEXUS_PROGRAM_INVARIANT_OR_ERROR(condition, message, ...)                                                                                    \
-  _nexus_program_assert_or_error((condition), "INVARIANT", GLOBAL_NEXUS_INVARIANT_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__)
-#define NEXUS_PROGRAM_INVARIANT_ALWAYS(condition, message, ...)                                                                                      \
+#define NEXUS_PROGRAM_INVARIANT_OR_ERROR(condition, ...)                                                                                             \
+  _nexus_program_assert_or_error((condition), "INVARIANT", GLOBAL_NEXUS_INVARIANT_VIOLATION, __FILE__, __LINE__, __VA_ARGS__)
+#define NEXUS_PROGRAM_INVARIANT_ALWAYS(condition, ...)                                                                                               \
   do {                                                                                                                                               \
     if (!(condition)) {                                                                                                                              \
-      _nexus_program_assert("INVARIANT", GLOBAL_NEXUS_INVARIANT_VIOLATION, (message), __FILE__, __LINE__, ##__VA_ARGS__);                            \
+      _nexus_program_assert("INVARIANT", GLOBAL_NEXUS_INVARIANT_VIOLATION, __FILE__, __LINE__, __VA_ARGS__);                                         \
       abort();                                                                                                                                       \
     }                                                                                                                                                \
   } while (0)
@@ -1729,14 +1723,14 @@ Thread-safety: pool allocation and Nexus errno-text copying are serialized when
   non-thread-safe libc strerror buffer outside Nexus.
 Platform: NEXUS_PLATFORM_UNSUPPORTED_RAISE outside NEXUS_PLATFORM_LINUX.
 */
-extern NEXUS_NODISCARD NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const char *format, const char *file, uint32 line, ...);
+extern NEXUS_NODISCARD NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const char *file, uint32 line, const char *format, ...);
 /*
 Summary: constructs a NexusError from the current errno, supplying __FILE__/__LINE__ automatically -- see _nexus_program_errors_from_errno_create for the full contract.
 Description: errno is read here, at this macro's own expansion site -- see
   _nexus_program_errors_from_errno_create's Description for why that matters. Same disclosed
-  C99/GNU exceptions as NEXUS_PROGRAM_ERROR_FAILURE (comma-eliding ##__VA_ARGS__).
+  C99 exception as NEXUS_PROGRAM_ERROR_FAILURE (variadic macros).
 */
-#define NEXUS_PROGRAM_ERROR_FROM_ERRNO(format, ...) _nexus_program_errors_from_errno_create(errno, (format), __FILE__, __LINE__, ##__VA_ARGS__)
+#define NEXUS_PROGRAM_ERROR_FROM_ERRNO(...) _nexus_program_errors_from_errno_create(errno, __FILE__, __LINE__, __VA_ARGS__)
 
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */
@@ -1827,8 +1821,8 @@ C_POISON(mprotect)
 /*
 Summary: the signature a caller-supplied memory-operation tracer must implement.
 Description: message is a printf-style format string; trailing variadic args format into it
-  exactly as with NEXUS_PROGRAM_ERROR_FAILURE (see its Description for the disclosed C99/GNU
-  exceptions this relies on). Called once per traced operation, after that operation has
+  exactly as with NEXUS_PROGRAM_ERROR_FAILURE (see its Description for the disclosed C99
+  exception this relies on). Called once per traced operation, after that operation has
   completed -- see nexus_memory_trace_function_set.
 */
 typedef void NexusMemoryTraceFn(const char *message, ...);

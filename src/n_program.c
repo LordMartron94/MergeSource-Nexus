@@ -246,7 +246,7 @@ boolean _nexus_program_context_push(const char *label, const char *file, uint32 
   context = _n_program_context_get();
 
   if (context->frame_count == NEXUS_PROGRAM_CONTEXT_MAX_STACK_SIZE) {
-    _nexus_program_panic("Tried to allocate beyond maximum stack size", file, line);
+    _nexus_program_panic(file, line, "Tried to allocate beyond maximum stack size");
     return TRUE;
   }
 
@@ -264,7 +264,7 @@ boolean _nexus_program_context_pop(const char *file, uint32 line) {
   context = _n_program_context_get();
 
   if (context->frame_count == 0) {
-    _nexus_program_panic("Tried to pop empty program context", file, line);
+    _nexus_program_panic(file, line, "Tried to pop empty program context");
     return TRUE;
   }
 
@@ -575,11 +575,11 @@ NexusError *_nexus_program_errors_failure_create_v(NexusErrorCode code, const ch
   return error;
 }
 
-NexusError *_nexus_program_errors_failure_create(NexusErrorCode code, const char *format, const char *file, uint32 line, ...) {
+NexusError *_nexus_program_errors_failure_create(NexusErrorCode code, const char *file, uint32 line, const char *format, ...) {
   NexusError *error;
   va_list     args;
 
-  va_start(args, line);
+  va_start(args, format);
   error = _nexus_program_errors_failure_create_v(code, format, file, line, args);
   va_end(args);
 
@@ -590,13 +590,13 @@ void nexus_program_errors_wrap(NexusError *current, NexusError *internal) {
   current->contained_error = internal;
 }
 
-NexusError *_nexus_program_errors_wrap(NexusError *internal, NexusErrorCode code, const char *format, const char *file, uint32 line, ...) {
+NexusError *_nexus_program_errors_wrap(NexusError *internal, NexusErrorCode code, const char *file, uint32 line, const char *format, ...) {
   NexusError *outer_error;
   va_list     args;
 
   NEXUS_PROGRAM_PRECONDITION(internal != NULL, "internal error must not be NULL");
 
-  va_start(args, line);
+  va_start(args, format);
   outer_error = _nexus_program_errors_failure_create_v(code, format, file, line, args);
   va_end(args);
 
@@ -611,7 +611,7 @@ NexusError *_nexus_program_errors_forward(NexusError *forwarded, const char *fil
   NexusError *outer_error;
 
   /* Create a dummy outer error with the forward code, this means the print operations can properly format it. */
-  outer_error = _nexus_program_errors_failure_create(GLOBAL_NEXUS_ERROR_FORWARD, "", file, line);
+  outer_error = _nexus_program_errors_failure_create(GLOBAL_NEXUS_ERROR_FORWARD, file, line, "");
   if (outer_error->code == GLOBAL_NEXUS_ERROR_POOL_CAPACITY_REACHED) {
     return outer_error;
   }
@@ -621,7 +621,7 @@ NexusError *_nexus_program_errors_forward(NexusError *forwarded, const char *fil
 }
 
 #if NEXUS_PLATFORM_LINUX || NEXUS_PLATFORM_POSIX_API
-NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const char *format, const char *file, uint32 line, ...) {
+NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const char *file, uint32 line, const char *format, ...) {
   NexusErrorCode code;
   char           user_message[NEXUS_PROGRAM_ERROR_MESSAGE_MAX_SIZE];
   char           errno_message[NEXUS_PROGRAM_ERROR_MESSAGE_MAX_SIZE];
@@ -644,20 +644,20 @@ NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const cha
   N_ERROR_POOL_UNLOCK();
 
   if (format != NULL) {
-    va_start(args, line);
+    va_start(args, format);
     (void)stbsp_vsnprintf(user_message, NEXUS_PROGRAM_ERROR_MESSAGE_MAX_SIZE, format, args);
     va_end(args);
 
-    error = _nexus_program_errors_failure_create(code, "%s: %s", file, line, user_message, errno_message);
+    error = _nexus_program_errors_failure_create(code, file, line, "%s: %s", user_message, errno_message);
   } else {
-    error = _nexus_program_errors_failure_create(code, "%s", file, line, errno_message);
+    error = _nexus_program_errors_failure_create(code, file, line, "%s", errno_message);
   }
 
   NEXUS_PROGRAM_CONTEXT_POP();
   return error;
 }
 #else
-NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const char *format, const char *file, uint32 line, ...) {
+NexusError *_nexus_program_errors_from_errno_create(int32 errno_value, const char *file, uint32 line, const char *format, ...) {
   NEXUS_PROGRAM_CONTEXT_PUSH("_nexus_program_errors_from_errno_create");
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("errors_from_errno_create");
 }
@@ -741,12 +741,12 @@ uint_large nexus_program_errors_error_print(NexusError *error, char *buffer, uin
 /* PANICS                                                                       */
 /* ---------------------------------------------------------------------------- */
 
-void _nexus_program_panic(const char *message, const char *file, uint32 line, ...) {
+void _nexus_program_panic(const char *file, uint32 line, const char *message, ...) {
   char    formatted_message[NEXUS_PROGRAM_ERROR_MESSAGE_MAX_SIZE];
   va_list args;
   int     required_length;
 
-  va_start(args, line);
+  va_start(args, message);
   required_length = stbsp_vsnprintf(formatted_message, NEXUS_PROGRAM_ERROR_MESSAGE_MAX_SIZE, message, args);
   va_end(args);
 
@@ -760,7 +760,7 @@ void _nexus_program_panic(const char *message, const char *file, uint32 line, ..
      still leaves the same stderr trail a fatal one would, so nothing about the failure is lost
      just because this instance happened to be caught. */
   if (_n_program_recovery_is_armed()) {
-    NexusError *recovered = _nexus_program_errors_failure_create(GLOBAL_NEXUS_PANIC_VIOLATION, "%s", file, line, formatted_message);
+    NexusError *recovered = _nexus_program_errors_failure_create(GLOBAL_NEXUS_PANIC_VIOLATION, file, line, "%s", formatted_message);
     _n_program_recovery_fire(recovered); /* never returns */
   }
 }
@@ -829,15 +829,15 @@ void _nexus_program_assert_v(const char *violation_type, NexusErrorCode code, co
        stbsp_vsnprintf above (a va_list may not be walked twice without an intervening va_copy,
        see NEXUS_PROGRAM_ERROR_FAILURE's Description), so the already-rendered string is passed
        through "%s" instead of reformatting from scratch. */
-    NexusError *recovered = _nexus_program_errors_failure_create(code, "%s", file, line, formatted_message);
+    NexusError *recovered = _nexus_program_errors_failure_create(code, file, line, "%s", formatted_message);
     _n_program_recovery_fire(recovered); /* never returns */
   }
 }
 
-void _nexus_program_assert(const char *violation_type, NexusErrorCode code, const char *message, const char *file, uint32 line, ...) {
+void _nexus_program_assert(const char *violation_type, NexusErrorCode code, const char *file, uint32 line, const char *message, ...) {
   va_list args;
 
-  va_start(args, line);
+  va_start(args, message);
   _nexus_program_assert_v(violation_type, code, message, file, line, args);
   va_end(args);
 }
