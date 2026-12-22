@@ -9477,6 +9477,7 @@ Summary: the filesystem subsystem's own synthetic error list, defining NexusFile
   X(NEXUS_FILESYSTEM_ERROR_FILE_CHANGED, NFSEC_GENERIC, 5, library, facility)                                                                        \
   X(NEXUS_FILESYSTEM_ERROR_FILE_NOT_SEALED, NFSEC_GENERIC, 6, library, facility)                                                                     \
   X(NEXUS_FILESYSTEM_ERROR_SNAPSHOT_COPY_FAILURE, NFSEC_GENERIC, 7, library, facility)                                                               \
+  X(NEXUS_FILESYSTEM_ERROR_NOEXEC_SOURCE, NFSEC_GENERIC, 8, library, facility)                                                                       \
   X(NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE, NFSEC_GENERIC, 3, library, facility)
 
 NEXUS_ERROR_FACILITY_DEFINE(NexusFilesystemError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_FILESYSTEM_FACILITY, NEXUS_FILESYSTEM_ERROR_LIST)
@@ -9559,11 +9560,13 @@ Description:
   Concurrent source edits may produce a mixed copy; this is not an atomic
   filesystem-version capture. Callers must authenticate the frozen result.
   Linux-only; other platforms raise unsupported. Executable-memfd policy denial
-  is an error, never a request to weaken policy. The source mount's noexec flag
-  is not an execution boundary for the copied object.
+  is an error, never a request to weaken policy.
+  The copy does not inherit the source mount's noexec flag, so a source on such
+  a mount is refused unless allow_noexec_source is TRUE.
 Params:
   source_path   borrowed source pathname; not retained
   maximum_size  largest accepted source length in bytes
+  allow_noexec_source  TRUE accepts a source on a noexec mount
   out_snapshot  out; owned sealed handle on success, NULL on returned failure
 Ownership:
   Caller closes *out_snapshot with nexus_filesystem_file_close. A native loader
@@ -9571,7 +9574,8 @@ Ownership:
   descriptor's identity, including any retained native-loader aliases.
 Errors:
   NULL source_path or out_snapshot, or a zero maximum_size, assert. Returns NOT_REGULAR_FILE for other
-  source types, FILE_TOO_SMALL for empty input, FILE_SIZE_OUT_OF_RANGE for a
+  source types, NOEXEC_SOURCE for a
+  refused noexec mount, FILE_TOO_SMALL for empty input, FILE_SIZE_OUT_OF_RANGE for a
   length above maximum_size or not representable, FILE_CHANGED for observed length changes or early
   EOF, SNAPSHOT_COPY_FAILURE for a write making no progress, FILE_NOT_SEALED
   when seal verification fails, or an OS error on acquisition/copy/seal failure.
@@ -9584,7 +9588,7 @@ Thread-safety:
 See: adr/0016-executable-file-snapshots, nexus_memory_map
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *source_path, uint_large maximum_size,
-                                                                                    NexusFileHandle **out_snapshot);
+                                                                                    boolean allow_noexec_source, NexusFileHandle **out_snapshot);
 /*
 Summary: returns file_handle's raw platform file descriptor.
 Description: the one deliberate crack in NexusFileHandle's opacity (see its own Summary) -- for

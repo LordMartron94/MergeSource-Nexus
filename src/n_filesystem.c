@@ -21,6 +21,7 @@ matcher for the same extended syntax; defining NEXUS_FILESYSTEM_BUILTIN_REGEX se
 #  include <stdio.h>
 #  include <stdlib.h>
 #  include <sys/stat.h>
+#  include <sys/statvfs.h>
 #  include <sys/types.h>
 #  include <unistd.h>
 #  if NEXUS_PLATFORM_LINUX
@@ -2414,14 +2415,16 @@ NexusError *nexus_filesystem_executable_path_get(NexusPath *out_path) {
 #endif
 }
 
-NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *source_path, uint_large maximum_size, NexusFileHandle **out_snapshot) {
+NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *source_path, uint_large maximum_size, boolean allow_noexec_source,
+                                                             NexusFileHandle **out_snapshot) {
 #if NEXUS_PLATFORM_LINUX
-  struct stat initial;
-  struct stat final;
-  byte        buffer[NEXUS_FILESYSTEM_COPY_CHUNK_SIZE];
-  uint_large  remaining;
-  uint_large  written;
-  size_t      requested;
+  struct stat    initial;
+  struct stat    final;
+  struct statvfs mount;
+  byte           buffer[NEXUS_FILESYSTEM_COPY_CHUNK_SIZE];
+  uint_large     remaining;
+  uint_large     written;
+  size_t         requested;
 
   ssize_t     taken;
   ssize_t     given;
@@ -2456,6 +2459,20 @@ NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *so
   if (!S_ISREG(initial.st_mode)) {
     error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_NOT_REGULAR_FILE, "Executable snapshot source is not a regular file");
     goto failure;
+  }
+
+  /* The copy does not inherit its source mount's flags, so noexec is enforced
+     here, on the opened object. An unanswered query refuses the source. */
+  if (!allow_noexec_source) {
+    if (fstatvfs(source_descriptor, &mount) != 0) {
+      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("Cannot inspect executable snapshot source mount");
+      goto failure;
+    }
+
+    if ((mount.f_flag & ST_NOEXEC) != 0U) {
+      error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_NOEXEC_SOURCE, "Executable snapshot source is on a noexec mount");
+      goto failure;
+    }
   }
 
   if (initial.st_size == 0) {

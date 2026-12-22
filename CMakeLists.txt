@@ -180,6 +180,7 @@ if(BUILD_TESTING AND nexus_test_sources)
         target_compile_definitions(nexus_executable_snapshot_test_backend PRIVATE
             open=n_executable_snapshot_tests_open
             fstat=n_executable_snapshot_tests_fstat
+            fstatvfs=n_executable_snapshot_tests_fstatvfs
             memfd_create=n_executable_snapshot_tests_memfd_create
             read=n_executable_snapshot_tests_read
             write=n_executable_snapshot_tests_write

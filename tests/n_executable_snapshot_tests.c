@@ -16,6 +16,7 @@
 #  include <dirent.h>
 #  include <linux/memfd.h>
 #  include <stdarg.h>
+#  include <sys/statvfs.h>
 
 #  ifndef MFD_EXEC
 #    define MFD_EXEC 0x0010U
@@ -67,7 +68,7 @@ static NexusError *n_executable_snapshot_tests_client(const NexusPath *path, uin
   uint_large       size = 0U;
 
   *out_size = 0U;
-  error     = nexus_filesystem_file_executable_snapshot_create(path, UINT_LARGE_MAX_VAL, &snapshot);
+  error     = nexus_filesystem_file_executable_snapshot_create(path, UINT_LARGE_MAX_VAL, FALSE, &snapshot);
 
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     return NEXUS_PROGRAM_ERRORS_FORWARD(error);
@@ -126,6 +127,8 @@ typedef enum NexusExecutableSnapshotTestFault {
   NESTF_REWIND,
   NESTF_READER,
   NESTF_CLEANUP_CLOSE,
+  NESTF_MOUNT_QUERY,
+  NESTF_NOEXEC,
 
   NESTF_COUNT
 } NexusExecutableSnapshotTestFault;
@@ -146,6 +149,7 @@ static const char                      *n_executable_snapshot_backup;
 
 int     n_executable_snapshot_tests_open(const char *path, int flags, ...);
 int     n_executable_snapshot_tests_fstat(int descriptor, struct stat *info);
+int     n_executable_snapshot_tests_fstatvfs(int descriptor, struct statvfs *info);
 int     n_executable_snapshot_tests_memfd_create(const char *name, unsigned int flags);
 ssize_t n_executable_snapshot_tests_read(int descriptor, void *buffer, size_t count);
 ssize_t n_executable_snapshot_tests_write(int descriptor, const void *buffer, size_t count);
@@ -204,6 +208,26 @@ int n_executable_snapshot_tests_fstat(int descriptor, struct stat *info) {
   if (result == 0 && n_executable_snapshot_fault == NESTF_NEGATIVE_SIZE) {
     n_executable_snapshot_fault_hit = TRUE;
     info->st_size                   = -1;
+  }
+
+  return result;
+}
+
+int n_executable_snapshot_tests_fstatvfs(int descriptor, struct statvfs *info) {
+  int result;
+
+  if (n_executable_snapshot_fault == NESTF_MOUNT_QUERY) {
+    n_executable_snapshot_fault_hit = TRUE;
+    errno                           = EIO;
+
+    return -1;
+  }
+
+  result = fstatvfs(descriptor, info);
+
+  if (result == 0 && n_executable_snapshot_fault == NESTF_NOEXEC) {
+    n_executable_snapshot_fault_hit = TRUE;
+    info->f_flag |= ST_NOEXEC;
   }
 
   return result;
@@ -474,9 +498,9 @@ int main(void) {
   N_EXECUTABLE_SNAPSHOT_CHECK(size == N_EXECUTABLE_SNAPSHOT_TEST_SIZE);
   baseline = n_executable_snapshot_tests_descriptor_count();
   N_EXECUTABLE_SNAPSHOT_CHECK(baseline >= 0);
-  error = nexus_filesystem_file_executable_snapshot_create(&path, N_EXECUTABLE_SNAPSHOT_TEST_SIZE - 1U, &snapshot);
+  error = nexus_filesystem_file_executable_snapshot_create(&path, N_EXECUTABLE_SNAPSHOT_TEST_SIZE - 1U, FALSE, &snapshot);
   N_EXECUTABLE_SNAPSHOT_CHECK(error->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE && snapshot == NULL);
-  N_EXECUTABLE_SNAPSHOT_OK(nexus_filesystem_file_executable_snapshot_create(&path, N_EXECUTABLE_SNAPSHOT_TEST_SIZE, &snapshot));
+  N_EXECUTABLE_SNAPSHOT_OK(nexus_filesystem_file_executable_snapshot_create(&path, N_EXECUTABLE_SNAPSHOT_TEST_SIZE, FALSE, &snapshot));
   descriptor       = nexus_filesystem_file_descriptor_get(snapshot);
   descriptor_flags = fcntl(descriptor, F_GETFD);
   N_EXECUTABLE_SNAPSHOT_CHECK(descriptor_flags >= 0 && (descriptor_flags & FD_CLOEXEC) != 0);
@@ -533,7 +557,7 @@ int main(void) {
   {
     NexusPath symlink_path = nexus_filesystem_path_create(backup_path);
 
-    error = nexus_filesystem_file_executable_snapshot_create(&symlink_path, UINT_LARGE_MAX_VAL, &snapshot);
+    error = nexus_filesystem_file_executable_snapshot_create(&symlink_path, UINT_LARGE_MAX_VAL, FALSE, &snapshot);
     N_EXECUTABLE_SNAPSHOT_CHECK(error->code != GLOBAL_NEXUS_ERROR_SUCCESS && snapshot == NULL);
   }
 
@@ -542,7 +566,7 @@ int main(void) {
   {
     NexusPath fifo_path = nexus_filesystem_path_create(backup_path);
 
-    error = nexus_filesystem_file_executable_snapshot_create(&fifo_path, UINT_LARGE_MAX_VAL, &snapshot);
+    error = nexus_filesystem_file_executable_snapshot_create(&fifo_path, UINT_LARGE_MAX_VAL, FALSE, &snapshot);
     N_EXECUTABLE_SNAPSHOT_CHECK(error->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_NOT_REGULAR_FILE && snapshot == NULL);
   }
 
@@ -567,7 +591,7 @@ int main(void) {
       n_executable_snapshot_fault_hit = FALSE;
       n_executable_snapshot_bad_flags = FALSE;
       snapshot                        = (NexusFileHandle *)payload;
-      error                           = nexus_filesystem_file_executable_snapshot_create(&path, UINT_LARGE_MAX_VAL, &snapshot);
+      error                           = nexus_filesystem_file_executable_snapshot_create(&path, UINT_LARGE_MAX_VAL, FALSE, &snapshot);
       success_expected = fault == NESTF_NONE || fault == NESTF_LEGACY_EXEC || fault == NESTF_READ_INTERRUPT || fault == NESTF_READ_PARTIAL ||
                          fault == NESTF_WRITE_INTERRUPT || fault == NESTF_WRITE_PARTIAL || fault == NESTF_OVERWRITE || fault == NESTF_REPLACE;
 

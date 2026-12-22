@@ -24,6 +24,7 @@ Failure publishes no handle.
 
 Use explicit executable intent where supported. Retry without `MFD_EXEC`
 only for legacy flag rejection, never for [policy denial](https://docs.kernel.org/userspace-api/mfd_noexec.html).
-The source mount’s noexec setting does not govern the copy. Keep the
+The copy does not inherit the source mount’s noexec setting, so capture
+refuses such a source unless the caller opts in. Keep the
 descriptor reserved while a loader may retain its name (Proteus ADR 0001).
 This does not isolate execution or authenticate dependencies.
