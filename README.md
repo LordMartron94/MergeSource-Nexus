@@ -1,5 +1,7 @@
 # Nexus
 
+[Architecture decision index](docs/ADR-INDEX.md)
+
 Some of the implementation in this library is LLM-generated. Nexus is reused
 as an extensive foundational core rather than a domain project or mastery goal.
 
@@ -119,7 +121,7 @@ Generator errors use `NEXUS_RANDOM_ERROR_*`. UUID injection uses
 `nexus_identity_uuid_v4_generate_with_random` and
 `nexus_identity_uuid_v7_generate_with_random`. Compatibility aliases are
 deliberately absent. See the draft
-[ADR 0009](adr/0009-separate-entropy-and-random-generation.md) for the
+[ADR 0009](docs/adr/0009-separate-entropy-and-random-generation.md) for the
 responsibility boundary and exact sequence contract.
 
 Networking lives in `nexus_network_*`: numeric IPv4/IPv6 endpoints, explicit
@@ -128,7 +130,7 @@ partial I/O, half-close, socket options, and reusable readiness waits. The
 backend currently supports Linux; other platforms raise on use. It provides
 no event loop, TLS, HTTP, or protocol framing. Socket handles and wait sets
 must be released explicitly. See the draft
-[ADR 0010](adr/0010-low-level-internet-networking.md).
+[ADR 0010](docs/adr/0010-low-level-internet-networking.md).
 
 For a TCP server, parse a local address, create a socket, set options before
 binding, bind, and listen. Query the local address after binding port zero
@@ -227,7 +229,7 @@ and Argon2 20190702 backends; BLAKE3's build also requires a C++ compiler.
 those dependencies explicitly. Disabled entry points return
 `GLOBAL_NEXUS_HASH_ERROR_UNSUPPORTED`; no other algorithm is substituted.
 Backend headers and types are private. See the proposed decision
-[0015-cryptographic-hash-backends](adr/0015-cryptographic-hash-backends.md).
+[0015-cryptographic-hash-backends](docs/adr/0015-cryptographic-hash-backends.md).
 
 Build target `nexus_hash_crypto_tests` and run
 `ctest --test-dir <build-directory> -R '^nexus_hash_crypto_tests$' --output-on-failure`
