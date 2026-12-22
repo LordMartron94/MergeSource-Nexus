@@ -32,10 +32,12 @@ allocate nothing and leave the reader unchanged. The typed read functions
 cover uint16/32/64, int16/32/64, and real32/64, alongside the existing
 explicit `_lsb` and `_msb` decoders.
 
-## Building outside MergeSource
+## Dependencies and build
 
-Requires CMake 3.20 or newer, Git, and a C compiler. Linux is the validated
-platform; some platform backends remain unsupported elsewhere.
+On Debian 12, install the build tools and OpenSSL 3 development files with
+`sudo apt install build-essential cmake git libssl-dev`. Other Linux systems
+need C and C++ compilers, Git, CMake 3.20+ and OpenSSL 3 development files.
+Linux is the validated platform.
 
 ```sh
 git clone --branch public https://github.com/LordMartron94/MergeSource-Nexus.git nexus
@@ -44,25 +46,25 @@ cmake --build nexus/build --parallel 2
 ctest --test-dir nexus/build --output-on-failure --parallel 2
 ```
 
-The first configure downloads stb and xxHash from their upstream repositories
-at fixed commits, into the build directory. No MergeSource checkout is needed.
+CMake downloads pinned stb, xxHash, BLAKE3 and Argon2 sources into the build directory.
 For offline builds, provide existing source directories:
 
 ```sh
 cmake -S nexus -B nexus/build -DCMAKE_BUILD_TYPE=Release \
   -DFETCHCONTENT_SOURCE_DIR_NEXUS_STB=/path/to/stb \
-  -DFETCHCONTENT_SOURCE_DIR_NEXUS_XXHASH=/path/to/xxHash
+  -DFETCHCONTENT_SOURCE_DIR_NEXUS_XXHASH=/path/to/xxHash \
+  -DFETCHCONTENT_SOURCE_DIR_NEXUS_BLAKE3=/path/to/BLAKE3 \
+  -DFETCHCONTENT_SOURCE_DIR_NEXUS_ARGON2_SOURCE=/path/to/phc-winner-argon2
 ```
 
 The pins are stb `31c1ad37456438565541f4919958214b6e762fb4` and
-xxHash `c0b5ea995d66691734b1a79ad89e73a0d2fd5a53`, the upstream bases of
-MergeSource's vendored copies. stb is available under MIT or public domain;
+xxHash `c0b5ea995d66691734b1a79ad89e73a0d2fd5a53`. stb is available under MIT or public domain;
 xxHash uses BSD 2-Clause. Their source directories contain the licences.
 
 An embedding CMake project can use `add_subdirectory(path/to/nexus)` and link
 `Nexus::Nexus`. Existing `MergeSource::Options`, `External::stb`,
 `External::xxhash` and `Threads::Threads` targets are reused when provided by
-the parent, so the MergeSource build performs no new downloads. Set
+the parent. Set
 `BUILD_TESTING=OFF` to omit the tests. This is a source build; installed
 `find_package` packages are not provided.
 
@@ -153,12 +155,12 @@ hint. Successful I/O and waits allocate no Nexus memory. Resource setup,
 resolution, and diagnostics retain Nexus's documented allocation and
 synchronization contracts.
 
-From the consuming CMake project root:
+From the Nexus source directory, use a separate debug build.
 
 ```sh
-cmake -S . -B build/Debug -DCMAKE_BUILD_TYPE=Debug
-cmake --build build/Debug --parallel 4 --target nexus_tests nexus_network_tests
-ctest --test-dir build/Debug --output-on-failure -R '^nexus(_network)?_tests$'
+cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-debug --parallel 4 --target nexus_tests nexus_network_tests
+ctest --test-dir build-debug --output-on-failure -R '^nexus(_network)?_tests$'
 ```
 
 Consumers link the CMake target `Nexus::Nexus`. Debug builds enable developer
