@@ -2414,7 +2414,7 @@ NexusError *nexus_filesystem_executable_path_get(NexusPath *out_path) {
 #endif
 }
 
-NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *source_path, NexusFileHandle **out_snapshot) {
+NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *source_path, uint_large maximum_size, NexusFileHandle **out_snapshot) {
 #if NEXUS_PLATFORM_LINUX
   struct stat initial;
   struct stat final;
@@ -2436,6 +2436,7 @@ NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *so
 
   NEXUS_PROGRAM_PRECONDITION(source_path != NULL, "executable_snapshot_create: source_path must not be NULL");
   NEXUS_PROGRAM_PRECONDITION(out_snapshot != NULL, "executable_snapshot_create: out_snapshot must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(maximum_size > 0U, "executable_snapshot_create: maximum_size must be greater than 0");
   *out_snapshot = NULL;
 
 #if NEXUS_PLATFORM_LINUX
@@ -2468,6 +2469,12 @@ NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *so
   }
 
   remaining = (uint_large)initial.st_size;
+
+  if (remaining > maximum_size) {
+    error =
+        NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE, "Executable snapshot source exceeds the maximum length");
+    goto failure;
+  }
 
   snapshot_descriptor = memfd_create("nexus-executable-snapshot", MFD_CLOEXEC | MFD_ALLOW_SEALING | MFD_EXEC);
   /* Only the newly introduced EXEC flag can be unsupported in this fixed flag

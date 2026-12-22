@@ -9550,7 +9550,9 @@ Summary: captures a nonempty regular file in an immutable executable snapshot.
 Description:
   Opens the source once without following its final symlink, then copies its
   initially observed length into a private memory-backed file. Seals its bytes
-  and length before publishing a read-only stream positioned at zero. The
+  and length before publishing a read-only stream positioned at zero. A
+  source longer than maximum_size is refused before any backing memory exists,
+  and no more than the observed length is ever copied. The
   descriptor is close-on-exec. Other aliases cannot write, grow or truncate it.
   Does not map or execute source bytes. Intermediate directory symlinks are
   permitted; this is not a path-confinement API.
@@ -9561,15 +9563,16 @@ Description:
   is not an execution boundary for the copied object.
 Params:
   source_path   borrowed source pathname; not retained
+  maximum_size  largest accepted source length in bytes
   out_snapshot  out; owned sealed handle on success, NULL on returned failure
 Ownership:
   Caller closes *out_snapshot with nexus_filesystem_file_close. A native loader
   consuming its descriptor must keep the handle alive until it retires that
   descriptor's identity, including any retained native-loader aliases.
 Errors:
-  NULL source_path or out_snapshot assert. Returns NOT_REGULAR_FILE for other
-  source types, FILE_TOO_SMALL for empty input, FILE_SIZE_OUT_OF_RANGE for an
-  unrepresentable length, FILE_CHANGED for observed length changes or early
+  NULL source_path or out_snapshot, or a zero maximum_size, assert. Returns NOT_REGULAR_FILE for other
+  source types, FILE_TOO_SMALL for empty input, FILE_SIZE_OUT_OF_RANGE for a
+  length above maximum_size or not representable, FILE_CHANGED for observed length changes or early
   EOF, SNAPSHOT_COPY_FAILURE for a write making no progress, FILE_NOT_SEALED
   when seal verification fails, or an OS error on acquisition/copy/seal failure.
   All synthetic reasons belong to NexusFilesystemError. Failure publishes no
@@ -9580,7 +9583,8 @@ Thread-safety:
   bytes and length remain immutable even when the source changes afterward.
 See: adr/0016-executable-file-snapshots, nexus_memory_map
 */
-extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *source_path, NexusFileHandle **out_snapshot);
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *source_path, uint_large maximum_size,
+                                                                                    NexusFileHandle **out_snapshot);
 /*
 Summary: returns file_handle's raw platform file descriptor.
 Description: the one deliberate crack in NexusFileHandle's opacity (see its own Summary) -- for
