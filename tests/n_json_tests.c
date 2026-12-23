@@ -70,8 +70,8 @@ static void n_json_tests_numbers(void) {
   NUMBER("0", 0, 0.0);
   NUMBER("-0", 0, -0.0);
   NUMBER("1200", 1200, 1200.0);
-  NUMBER("9223372036854775807", INT64_MAX_VAL, 9223372036854775807.0);
-  NUMBER("-9223372036854775808", INT64_MIN_VAL, -9223372036854775808.0);
+  NUMBER("9223372036854775807", (int64)(~(uint64)0 >> 1), 9223372036854775807.0);
+  NUMBER("-9223372036854775808", -(int64)(~(uint64)0 >> 1) - 1, -9223372036854775808.0);
 
   /* A fraction or an exponent leaves the integer field 0, also where the value is whole. */
   NUMBER("12.50", 0, 12.5);

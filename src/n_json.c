@@ -18,7 +18,7 @@ typedef struct NexusJsonKey {
 } NexusJsonKey;
 
 #define NEXUS_JSON_DEPTH_MAX          64
-#define NEXUS_JSON_EXPONENT_LIMIT     100000000000000000LL
+#define NEXUS_JSON_EXPONENT_LIMIT     ((int64)1000000000 * 100000000)
 #define NEXUS_JSON_EXPONENT_TEXT_SIZE 32
 
 /* Summary: records the first fault; later ones follow from it. */
@@ -376,7 +376,7 @@ static NexusJson *n_json_number(NexusJsonParser *parser) {
     length += fraction_length;
   }
 
-  (void)stbsp_snprintf(normalized + length, NEXUS_JSON_EXPONENT_TEXT_SIZE, "e%lld", (long long)(exponent - (int64)fraction_length));
+  (void)stbsp_snprintf(normalized + length, NEXUS_JSON_EXPONENT_TEXT_SIZE, "e%lld", exponent - (int64)fraction_length);
 
   error = nexus_strings_string_to_real64(normalized, &value->real);
 
@@ -406,7 +406,11 @@ static int32 n_json_key_compare(const void *left, const void *right, void *user_
     return (byte)first->text[i] < (byte)second->text[i] ? -1 : 1;
   }
 
-  return first->position < second->position ? -1 : first->position > second->position ? 1 : 0;
+  if (first->position == second->position) {
+    return 0;
+  }
+
+  return first->position < second->position ? -1 : 1;
 }
 
 /* Summary: refuses the earliest key that repeats one before it. Sorts the list, so its order is lost. */
@@ -620,7 +624,7 @@ NexusError *nexus_json_parse(NexusDataArena *arena, const char *text, uint_large
   }
 
   if (!parser.ok) {
-    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_JSON_ERROR_REFUSED, "%s at byte %llu", parser.fault, (unsigned long long)parser.fault_position);
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_JSON_ERROR_REFUSED, "%s at byte %llu", parser.fault, (uint64)parser.fault_position);
   }
 
   *out_value = value;
