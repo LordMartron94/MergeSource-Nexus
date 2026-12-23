@@ -4,7 +4,8 @@ if(NOT TARGET MergeSource::Options)
     add_library(nexus_build_options INTERFACE)
     add_library(MergeSource::Options ALIAS nexus_build_options)
     target_compile_options(nexus_build_options INTERFACE
-        "$<$<COMPILE_LANG_AND_ID:C,GNU,Clang>:-Wall;-Wextra;-Wpedantic;-Werror=vla;-Werror=switch;-Wc++-compat;-Wdeclaration-after-statement;-Wshadow;-Wcast-qual;-Wstrict-prototypes;-Wmissing-prototypes;-fwrapv;-fno-strict-aliasing;-fno-delete-null-pointer-checks;-fno-omit-frame-pointer>"
+        "$<$<COMPILE_LANG_AND_ID:C,GNU,Clang>:-Wall;-Wextra;-Werror=vla;-Werror=switch;-Wc++-compat;-Wdeclaration-after-statement;-Wshadow;-Wcast-qual;-Wstrict-prototypes;-Wmissing-prototypes;-fwrapv;-fno-strict-aliasing;-fno-delete-null-pointer-checks;-fno-omit-frame-pointer>"
+        "$<$<COMPILE_LANG_AND_ID:C,Clang>:-Wpedantic;-Wno-comment;-Wno-variadic-macros>"
     )
 endif()
 

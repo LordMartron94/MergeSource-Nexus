@@ -17,7 +17,12 @@ endif()
 
 set(CMAKE_C_STANDARD 90)
 set(CMAKE_C_STANDARD_REQUIRED ON)
-set(CMAKE_C_EXTENSIONS OFF)
+# GCC rejects // comments under -std=c90 (see CONVENTIONS.md, Language).
+if(CMAKE_C_COMPILER_ID STREQUAL "GNU")
+    set(CMAKE_C_EXTENSIONS ON)
+else()
+    set(CMAKE_C_EXTENSIONS OFF)
+endif()
 
 set(nexus_project_options)
 if(TARGET MergeSource::Options)
