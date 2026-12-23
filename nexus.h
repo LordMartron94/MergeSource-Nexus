@@ -649,6 +649,25 @@ typedef float f_real;
 #define NEXUS_ARRAY_SIZE_ELEMENTS(array)               ((uint64)sizeof(array) / (uint64)sizeof((array)[0]))
 #define NEXUS_MEMORY_OFFSET(base_pointer, byte_offset) ((void *)((byte *)(base_pointer) + (size_t)(byte_offset)))
 
+/*
+Summary: sizeof(type), or zero when type is void, which sizeof does not accept. A constant expression.
+Description: for macros that are handed any type, such as a function's return type. GCC, Clang and C++ only.
+*/
+#ifdef __cplusplus
+template<class T> struct NexusSizeofOrZero_ {
+  static const size_t value = sizeof(T);
+};
+template<> struct NexusSizeofOrZero_<void> {
+  static const size_t value = 0U;
+};
+#  define NEXUS_SIZEOF_OR_ZERO(type) (NexusSizeofOrZero_<type>::value)
+#elif defined(__GNUC__) || defined(__clang__)
+#  define NEXUS_SIZEOF_OR_ZERO(type)                                                                                                                 \
+    (__builtin_types_compatible_p(type, void)                                                                                                        \
+         ? (size_t)0U                                                                                                                                \
+         : NEXUS_SIZEOF(*__builtin_choose_expr(__builtin_types_compatible_p(type, void), (char *)0, (type *)0)))
+#endif
+
 #define NEXUS_ALIGNOF(type)                                                                                                                          \
   ((size_t)(sizeof(struct {                                                                                                                          \
               char c;                                                                                                                                \
@@ -7541,6 +7560,35 @@ static NEXUS_MAYBE_UNUSED boolean nexus_strings_string_is_empty(const char *stri
 }
 
 /*
+Summary: the length of string, reading at most capacity bytes of it.
+Returns: the number of bytes before the NUL, or capacity when none of the first capacity bytes is NUL.
+Description: for text from an untrusted source, which may not be terminated: a result below capacity says that it is.
+Errors: a NULL string asserts.
+*/
+extern uint_large nexus_strings_string_length_get_bounded(const char *string, uint_large capacity);
+
+/*
+Summary: the first byte of string that is not ASCII whitespace (space, tab, newline, vertical tab, form feed, carriage return).
+Ownership: returned pointer borrows storage from string; do not free.
+Errors: a NULL string asserts.
+*/
+extern const char *nexus_strings_string_whitespace_skip(const char *string);
+
+/*
+Summary: TRUE if the two strings are identical once all ASCII whitespace is removed from both.
+Description: whitespace does not separate anything here, so "ab" equals "a b".
+Errors: NULL arguments assert.
+*/
+extern boolean nexus_strings_string_equals_ignoring_whitespace(const char *left, const char *right);
+
+/*
+Summary: the number of bytes at the start of string that are ASCII letters, digits or '_'.
+Returns: zero when string starts with anything else. A leading digit counts, so this does not validate a C identifier.
+Errors: a NULL string asserts.
+*/
+extern uint_large nexus_strings_string_identifier_length_get(const char *string);
+
+/*
 Summary: TRUE if string begins with prefix. An empty prefix always matches.
 */
 extern boolean nexus_strings_string_starts_with(const char *string, const char *prefix);
@@ -9734,8 +9782,7 @@ Errors: NULL path or out_length asserts, as does a NULL buffer with a capacity a
   when the file holds more than capacity bytes (the buffer then holds an unspecified part of it); an OS error otherwise.
 See: nexus_filesystem_bytes_read_allocated
 */
-extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_read_into(const NexusPath *path, byte *buffer, uint_large capacity,
-                                                                    uint_large *out_length);
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_read_into(const NexusPath *path, byte *buffer, uint_large capacity, uint_large *out_length);
 /*
 Summary: writes bytes to a file whole, creating the folders above it: into a file beside it that is renamed over path when complete,
   so that a file that exists is never left half written.

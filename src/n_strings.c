@@ -345,6 +345,58 @@ int32 nexus_strings_string_compare_ignoring_case(const char *left, const char *r
   return left[index] == '\0' ? -1 : 1;
 }
 
+uint_large nexus_strings_string_length_get_bounded(const char *string, uint_large capacity) {
+  uint_large length;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL, "string_length_get_bounded: NULL string");
+
+  for (length = 0; length < capacity && string[length] != '\0'; length++) {
+  }
+
+  return length;
+}
+
+const char *nexus_strings_string_whitespace_skip(const char *string) {
+  NEXUS_PROGRAM_PRECONDITION(string != NULL, "string_whitespace_skip: NULL string");
+
+  for (; *string == ' ' || (*string >= '\t' && *string <= '\r'); string++) {
+  }
+
+  return string;
+}
+
+boolean nexus_strings_string_equals_ignoring_whitespace(const char *left, const char *right) {
+  NEXUS_PROGRAM_PRECONDITION(left != NULL && right != NULL, "string_equals_ignoring_whitespace: NULL arguments");
+
+  for (;; left++, right++) {
+    left  = nexus_strings_string_whitespace_skip(left);
+    right = nexus_strings_string_whitespace_skip(right);
+
+    if (*left != *right) {
+      return FALSE;
+    }
+
+    if (*left == '\0') {
+      return TRUE;
+    }
+  }
+}
+
+uint_large nexus_strings_string_identifier_length_get(const char *string) {
+  uint_large length;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL, "string_identifier_length_get: NULL string");
+
+  for (length = 0;; length++) {
+    char character = string[length];
+
+    if (character != '_' && !(character >= 'a' && character <= 'z') && !(character >= 'A' && character <= 'Z') &&
+        !(character >= '0' && character <= '9')) {
+      return length;
+    }
+  }
+}
+
 const char *nexus_strings_string_find(const char *string, const char *substring) {
   return strstr(string, substring);
 }
