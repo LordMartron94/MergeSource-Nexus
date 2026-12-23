@@ -151,7 +151,9 @@ buffer's capacity was written, and the discarded suffix cannot be read
 later. `nexus_network_wait` reuses a fixed-capacity wait set, reports
 readiness/error/hangup flags, and preserves its timeout across signals.
 Nonblocking I/O remains necessary after readiness because readiness is a
-hint. Successful I/O and waits allocate no Nexus memory. Resource setup,
+hint. Another thread ends a wait early with `nexus_network_wait_set_wake`,
+and the waiter asks `nexus_network_wait_set_woken_take` whether that happened.
+Successful I/O and waits allocate no Nexus memory. Resource setup,
 resolution, and diagnostics retain Nexus's documented allocation and
 synchronization contracts.
 
