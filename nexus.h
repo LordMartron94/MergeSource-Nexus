@@ -7972,17 +7972,20 @@ Summary: like nexus_strings_string_builder_append, but format+... printf-style.
 extern NEXUS_NODISCARD NexusError *nexus_strings_string_builder_append_formatted(NexusStringBuilder *builder, const char *format, ...);
 
 /*
-Summary: JSON (RFC 8259) read into an arena, and written as quoted strings.
+Summary: JSON (RFC 8259) read strictly into an arena, and written as quoted strings.
 Description:
   nexus_json_parse builds the whole value tree in the arena the caller owns, so there is nothing to free but the arena.
-  Strings are decoded to UTF-8 (\u escapes, surrogate pairs included); a number keeps its integer part and is otherwise not
-  interpreted; nesting deeper than 64 levels is refused. An object keeps its members in order and a duplicate key is kept
-  (member lookup finds the first).
+  Strings are decoded to UTF-8 (\u escapes, surrogate pairs included). An object keeps its members in order.
+  Nothing is repaired or silently changed; nexus_json_parse lists what is refused.
+  A number keeps its text as written, so no digits are lost, and has its nearest double in real. The integer field
+  holds the exact value of a number written without fraction or exponent. It is 0 for a number written with either,
+  also a whole one such as 1.0 or 1e3, and nexus_json_member_integer_get answers its fallback for such a number.
 Fields (NexusJson):
   kind           one of NexusJsonKind
   boolean_value  the value of a boolean
-  integer        the integer part of a number
-  text           a string's text, decoded
+  integer        the value of a number written as an integer, otherwise 0
+  real           the nearest double to a number
+  text           a string's text, decoded; a number's text as written
   items          the elements of an array, the values of an object (count of them)
   keys           the keys of an object, parallel to items
 Thread-safety: none; a value tree is read-only after parsing.
@@ -8002,14 +8005,34 @@ struct NexusJson {
   NexusJsonKind      kind;
   boolean            boolean_value;
   int64              integer;
+  real64             real;
   const char        *text;
   NexusJson *const  *items;
   const char *const *keys;
   uint32             count;
 };
 
-/* Summary: parses a JSON text (size bytes) into the arena; NULL when it is not valid JSON or anything but blanks follows the value. */
-extern const NexusJson *nexus_json_parse(NexusDataArena *arena, const char *text, uint_large size);
+#define NEXUS_ERROR_JSON_FACILITY                   NEXUS_PROGRAM_ERROR_FACILITY_IDENTIFIER_CREATE('J', 'S', 'O', 'N')
+#define NEXUS_JSON_ERROR_LIST(X, library, facility) X(NEXUS_JSON_ERROR_REFUSED, 0U, 1U, library, facility)
+NEXUS_ERROR_FACILITY_DEFINE(NexusJsonError, NEXUS_ERROR_LIBRARY_IDENTIFIER, NEXUS_ERROR_JSON_FACILITY, NEXUS_JSON_ERROR_LIST)
+
+/*
+Summary: parses a JSON text of size bytes into the arena, refusing anything it would have to guess at or change.
+Description:
+  Refused: a syntax error; text after the value; nesting over 64 arrays or objects; a key repeated in one object
+  (compared decoded); an integer outside int64; a number with fraction or exponent whose double would be infinite, or
+  zero although the number is not (denormals are read); a leading zero; an unknown or incomplete escape; a raw control
+  character in a string; a surrogate that is not half of a pair; invalid UTF-8; a NUL byte or \u0000.
+Params:
+  text       borrowed, size bytes, needs no terminator; may be NULL when size is 0
+  out_value  out; the value, NULL on every failure
+Ownership: the value and everything it points to live in the arena; a failed parse leaves its allocations there too.
+Errors: NULL arena or out_value, or NULL text with a size, is a programmer error (asserts). Returns
+  NEXUS_JSON_ERROR_REFUSED with the message "<fault> at byte <offset from 0>". Bytes are checked for NUL and UTF-8
+  before the grammar, so such a fault is reported ahead of an earlier syntax error.
+Complexity: O(size + members * log(members)).
+*/
+extern NEXUS_NODISCARD NexusError *nexus_json_parse(NexusDataArena *arena, const char *text, uint_large size, const NexusJson **out_value);
 
 /* Summary: the value of an object's member, or NULL when it is not an object or has no such member. */
 extern const NexusJson *nexus_json_member_get(const NexusJson *object, const char *key);
@@ -8017,7 +8040,7 @@ extern const NexusJson *nexus_json_member_get(const NexusJson *object, const cha
 /* Summary: the text of a string member, or NULL when it is absent or not a string. */
 extern const char *nexus_json_member_text_get(const NexusJson *object, const char *key);
 
-/* Summary: the integer of a number member, or fallback when it is absent or not a number. */
+/* Summary: the integer of a number member, or fallback when it is absent, not a number or written with a fraction or exponent. */
 extern int64 nexus_json_member_integer_get(const NexusJson *object, const char *key, int64 fallback);
 
 /* Summary: appends text to a string builder as a JSON string literal (quoted, with the escapes JSON needs); UTF-8 passes through. */
