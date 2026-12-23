@@ -9,6 +9,7 @@
 #  include <netinet/in.h>
 #  include <netinet/tcp.h>
 #  include <fcntl.h>
+#  include <sys/eventfd.h>
 #  include <sys/poll.h>
 #  include <stdio.h>
 #  include <sys/socket.h>
@@ -24,8 +25,11 @@ struct NexusNetworkSocket {
 };
 
 struct NexusNetworkWaitSet {
-  struct pollfd *descriptors;
+  struct pollfd *descriptors; /* capacity entries and one for wake_fd */
   uint32         capacity;
+
+  int     wake_fd; /* eventfd; the only member another thread touches */
+  boolean woken;   /* a wait has consumed a wake that nobody has taken */
 };
 
 /*
@@ -684,20 +688,57 @@ NexusError *nexus_network_socket_option_get(NexusNetworkSocket *socket, NexusNet
 NexusNetworkWaitSet *nexus_network_wait_set_create(uint32 capacity) {
   NexusNetworkWaitSet *set;
 
-  NEXUS_PROGRAM_PRECONDITION(capacity > 0U && (uint_large)capacity <= (uint_large)((size_t)-1) / (uint_large)sizeof(struct pollfd),
+  NEXUS_PROGRAM_PRECONDITION(capacity > 0U && (uint_large)capacity + 1U <= (uint_large)((size_t)-1) / (uint_large)sizeof(struct pollfd),
                              "network_wait_set_create: invalid capacity");
   set              = (NexusNetworkWaitSet *)nexus_memory_allocate(NEXUS_SIZEOF(*set));
   set->capacity    = capacity;
-  set->descriptors = (struct pollfd *)nexus_memory_allocate((uint_large)capacity * (uint_large)sizeof(struct pollfd));
+  set->descriptors = (struct pollfd *)nexus_memory_allocate(((uint_large)capacity + 1U) * (uint_large)sizeof(struct pollfd));
+  set->wake_fd     = eventfd(0U, EFD_CLOEXEC | EFD_NONBLOCK);
+
+  set->woken = FALSE;
+
+  if (set->wake_fd < 0) {
+    NEXUS_PROGRAM_PANIC_ERROR(NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_wait_set_create: eventfd failed"));
+  }
 
   return set;
 }
 
 void nexus_network_wait_set_destroy(NexusNetworkWaitSet **set) {
   NEXUS_PROGRAM_PRECONDITION(set != NULL && *set != NULL, "network_wait_set_destroy: NULL handle");
+  (void)close((*set)->wake_fd);
   nexus_memory_deallocate((*set)->descriptors);
   nexus_memory_deallocate(*set);
   *set = NULL;
+}
+
+void nexus_network_wait_set_wake(NexusNetworkWaitSet *set) {
+  uint64 increment;
+  int64  written;
+
+  NEXUS_PROGRAM_PRECONDITION(set != NULL, "network_wait_set_wake: NULL set");
+  increment = 1U;
+
+  for (;;) {
+    written = (int64)write(set->wake_fd, &increment, sizeof(increment));
+
+    if (written >= 0 || errno != EINTR) {
+      break;
+    }
+  }
+
+  /* EAGAIN means the counter is full, so a wake is already pending. */
+  NEXUS_PROGRAM_ASSERT_ALWAYS(written == (int64)sizeof(increment) || errno == EAGAIN, "network_wait_set_wake: eventfd write failed");
+}
+
+boolean nexus_network_wait_set_woken_take(NexusNetworkWaitSet *set) {
+  boolean woken;
+
+  NEXUS_PROGRAM_PRECONDITION(set != NULL, "network_wait_set_woken_take: NULL set");
+  woken      = set->woken;
+  set->woken = FALSE;
+
+  return woken;
 }
 
 NexusError *nexus_network_wait(NexusNetworkWaitSet *set, NexusNetworkWaitEntry *entries, uint32 count, int32 timeout_ms, uint32 *out_ready_count) {
@@ -723,6 +764,10 @@ NexusError *nexus_network_wait(NexusNetworkWaitSet *set, NexusNetworkWaitEntry *
     set->descriptors[index].revents = 0;
   }
 
+  set->descriptors[count].fd      = set->wake_fd;
+  set->descriptors[count].events  = POLLIN;
+  set->descriptors[count].revents = 0;
+
   deadline = 0;
   timeout  = (int)timeout_ms;
 
@@ -735,7 +780,7 @@ NexusError *nexus_network_wait(NexusNetworkWaitSet *set, NexusNetworkWaitEntry *
   }
 
   for (;;) {
-    result = poll(set->descriptors, (nfds_t)count, timeout);
+    result = poll(set->descriptors, (nfds_t)count + 1U, timeout);
 
     if (result >= 0) {
       break;
@@ -775,6 +820,14 @@ NexusError *nexus_network_wait(NexusNetworkWaitSet *set, NexusNetworkWaitEntry *
     if (entries[index].ready_events != 0U) {
       (*out_ready_count)++;
     }
+  }
+
+  if ((set->descriptors[count].revents & POLLIN) != 0) {
+    uint64 wakes;
+
+    /* One read empties the counter, so every wake so far merges into this wait. */
+    NEXUS_PROGRAM_ASSERT_ALWAYS(read(set->wake_fd, &wakes, sizeof(wakes)) == (ssize_t)sizeof(wakes), "network_wait: eventfd read failed");
+    set->woken = TRUE;
   }
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
@@ -989,6 +1042,18 @@ NexusNetworkWaitSet *nexus_network_wait_set_create(uint32 capacity) {
 void nexus_network_wait_set_destroy(NexusNetworkWaitSet **set) {
   (void)set;
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_network_wait_set_destroy");
+}
+
+void nexus_network_wait_set_wake(NexusNetworkWaitSet *set) {
+  (void)set;
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_network_wait_set_wake");
+}
+
+boolean nexus_network_wait_set_woken_take(NexusNetworkWaitSet *set) {
+  (void)set;
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_network_wait_set_woken_take");
+
+  return FALSE;
 }
 
 NexusError *nexus_network_wait(NexusNetworkWaitSet *set, NexusNetworkWaitEntry *entries, uint32 count, int32 timeout_ms, uint32 *out_ready_count) {

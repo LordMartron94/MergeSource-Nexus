@@ -374,6 +374,58 @@ static int network_test_interrupted_wait(void) {
   return 0;
 }
 
+static void network_test_wake_later(void *user_data) {
+  nexus_threads_sleep(nexus_time_duration_from_milliseconds(20));
+  nexus_network_wait_set_wake((NexusNetworkWaitSet *)user_data);
+}
+
+static int network_test_wake(void) {
+  NexusNetworkWaitSet  *set;
+  NexusNetworkWaitEntry entry;
+  NexusThread          *thread;
+  NexusTime             start;
+  NexusDuration         elapsed;
+  uint32                ready_count;
+
+  set = nexus_network_wait_set_create(1U);
+  N_NETWORK_TEST_CHECK(!nexus_network_wait_set_woken_take(set));
+
+  N_NETWORK_TEST_OK(nexus_threads_create(&thread, network_test_wake_later, set));
+  N_NETWORK_TEST_OK(nexus_network_wait(set, NULL, 0U, -1, &ready_count));
+  N_NETWORK_TEST_OK(nexus_threads_join(thread));
+  N_NETWORK_TEST_CHECK(ready_count == 0U);
+  N_NETWORK_TEST_CHECK(nexus_network_wait_set_woken_take(set));
+  N_NETWORK_TEST_CHECK(!nexus_network_wait_set_woken_take(set));
+
+  /* A wake made before the wait ends it at once; several count as one. */
+  nexus_network_wait_set_wake(set);
+  nexus_network_wait_set_wake(set);
+  nexus_network_wait_set_wake(set);
+
+  start = nexus_time_get_monotonic();
+  N_NETWORK_TEST_OK(nexus_network_wait(set, NULL, 0U, -1, &ready_count));
+  N_NETWORK_TEST_OK(nexus_network_wait(set, NULL, 0U, 20, &ready_count));
+  elapsed = nexus_time_duration_between(start, nexus_time_get_monotonic());
+  N_NETWORK_TEST_CHECK(elapsed.nanoseconds >= nexus_time_duration_from_milliseconds(19).nanoseconds);
+
+  /* The woken state outlasts the unwoken wait above until it is taken. */
+  N_NETWORK_TEST_CHECK(nexus_network_wait_set_woken_take(set));
+  N_NETWORK_TEST_CHECK(!nexus_network_wait_set_woken_take(set));
+
+  /* A wake takes none of the capacity and is not counted as a ready entry. */
+  N_NETWORK_TEST_OK(nexus_network_socket_create(NNF_IPV4, NNP_UDP, TRUE, &entry.socket));
+  entry.events = NNE_WRITABLE;
+  nexus_network_wait_set_wake(set);
+  N_NETWORK_TEST_OK(nexus_network_wait(set, &entry, 1U, 1000, &ready_count));
+  N_NETWORK_TEST_CHECK(ready_count == 1U && entry.ready_events == NNE_WRITABLE);
+  N_NETWORK_TEST_CHECK(nexus_network_wait_set_woken_take(set));
+  N_NETWORK_TEST_OK(nexus_network_socket_close(&entry.socket));
+
+  nexus_network_wait_set_destroy(&set);
+
+  return 0;
+}
+
 #endif
 
 int main(void) {
@@ -386,6 +438,7 @@ int main(void) {
   N_NETWORK_TEST_CHECK(network_test_udp(NNF_IPV6) == 0);
   N_NETWORK_TEST_CHECK(network_test_refused() == 0);
   N_NETWORK_TEST_CHECK(network_test_interrupted_wait() == 0);
+  N_NETWORK_TEST_CHECK(network_test_wake() == 0);
   (void)puts("Nexus networking tests passed (IPv4/IPv6 TCP/UDP, backpressure, half-close, EINTR).");
 #else
   (void)puts("Nexus networking runtime tests require Linux.");

@@ -11627,6 +11627,7 @@ Description: readiness is a hint, not a reservation; use nonblocking sockets
   socket registrations. timeout_ms uses a monotonic deadline across EINTR.
 Ownership: caller destroys the set; it never owns sockets or entry storage.
 Thread-safety: one waiter per set; callers synchronize shared memory/errors.
+  Only nexus_network_wait_set_wake may be called from another thread.
 */
 typedef struct NexusNetworkWaitSet NexusNetworkWaitSet;
 /*
@@ -11654,7 +11655,8 @@ Summary: allocates readiness scratch space for capacity entries.
 Returns: newly owned wait set.
 Ownership: release with nexus_network_wait_set_destroy.
 Errors: zero capacity or allocation-size overflow assert. Allocation follows
-  Nexus memory's abort-on-exhaustion contract.
+  Nexus memory's abort-on-exhaustion contract. Panics when the OS refuses the
+  descriptor nexus_network_wait_set_wake signals through.
 Thread-safety: caller synchronizes shared memory machinery.
 Complexity: O(capacity) storage, allocated only here.
 */
@@ -11671,6 +11673,7 @@ Summary: waits for readiness on at most the set's configured capacity.
 Description:
   timeout_ms is -1 for unlimited wait, 0 for polling, positive for a relative
   timeout. Signals do not restart that timeout. Zero entries are allowed.
+  nexus_network_wait_set_wake ends the wait early.
   All ready_events and out_ready_count are cleared before waiting, including
   on failure. Error/hangup/invalid are returned even if not requested.
 Params:
@@ -11678,13 +11681,36 @@ Params:
   out_ready_count  borrowed output; number of entries with any ready event
 Ownership: borrows set, entries, their sockets, and output for the call.
 Errors: NULL set/output, invalid entries, excessive count, invalid input
-  event bits, or timeout below -1 assert. OS errno on poll/clock failure.
+  event bits, or timeout below -1 assert, as does an unexpected failure to
+  clear a wake. OS errno on poll/clock failure.
 Thread-safety: exclusive set access; sockets must not be closed during wait;
   shared error synchronization on failure.
 Complexity: O(count) time per scan, O(1) extra space; no Nexus allocation.
 */
 extern NEXUS_NODISCARD NexusError *nexus_network_wait(NexusNetworkWaitSet *set, NexusNetworkWaitEntry *entries, uint32 count, int32 timeout_ms,
                                                       uint32 *out_ready_count);
+/*
+Summary: makes the current or next nexus_network_wait on set return at once.
+Description: wakes made before a wait ends merge into one. The ended wait
+  succeeds and still reports any ready entries; the wake is not counted in
+  out_ready_count and uses none of the set's capacity.
+Ownership: borrows set for the call.
+Errors: NULL set asserts, as does an unexpected OS failure to signal.
+Thread-safety: callable from any thread, including during a wait; the set
+  must not be destroyed before the call returns.
+*/
+extern void nexus_network_wait_set_wake(NexusNetworkWaitSet *set);
+/*
+Summary: reports whether a wake has ended a wait on set, and clears that state.
+Description: a wake made before a wait is reported once that wait has ended;
+  until then it stays pending and this returns FALSE. The state persists over
+  later waits until taken.
+Returns: TRUE when a wake ended a wait since the last take.
+Ownership: borrows set for the call.
+Errors: NULL set asserts.
+Thread-safety: exclusive set access, as for nexus_network_wait.
+*/
+extern boolean nexus_network_wait_set_woken_take(NexusNetworkWaitSet *set);
 
 /* ---------------------------------------------------------------------------- */
 /* VERSION                                                                      */
