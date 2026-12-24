@@ -1593,6 +1593,17 @@ logs error's causal chain and a stack trace, then aborts. Never returns.
 the trace reads outermost/most-recent cause first, root cause last -- see
 nexus_program_errors_error_print for the format.
 
+### `NEXUS_PROGRAM_CHECK`
+
+```c
+#define NEXUS_PROGRAM_CHECK(error) ...
+```
+
+panics with an error's causal chain unless it is success. For programs and examples that
+have no way to go on; a library returns the error instead.
+
+evaluates error once.
+
 ## ASSERTIONS
 
 ### `NEXUS_ERROR_ASSERTION_FACILITY`
@@ -2350,6 +2361,22 @@ overflow uint_large.
 #define nexus_memory_reallocate(ptr, new_size) _nexus_memory_reallocate((ptr), (new_size), __FILE__, __LINE__)
 #define nexus_memory_deallocate(ptr)           _nexus_memory_deallocate((ptr), __FILE__, __LINE__)
 ```
+
+### `nexus_memory_bytes_find`
+
+```c
+extern uint_large nexus_memory_bytes_find(const void *bytes, uint_large size, byte value);
+```
+
+the index of the first byte equal to value, or size when there is none.
+
+**Returns:** that index, from 0.
+
+**Ownership:** borrows bytes for the call.
+
+**Errors:** NULL bytes with a size above 0 assert.
+
+**Complexity:** O(size).
 
 ### `nexus_memory_bytes_set`, `nexus_memory_bytes_clear`, `nexus_memory_bytes_copy`, `nexus_memory_bytes_move` and 2 more
 
@@ -10216,11 +10243,13 @@ extern void nexus_data_arena_release(NexusDataArena *arena);
 
 ### `nexus_data_arena_allocate`
 
-Summary: returns size zeroed bytes, eight-byte aligned, valid until release.
-
 ```c
 extern void *nexus_data_arena_allocate(NexusDataArena *arena, uint_large size);
 ```
+
+returns size zeroed bytes, eight-byte aligned, valid until release.
+
+a size of 0 gives a pointer that is not NULL and may not be read or written through.
 
 ### `nexus_data_arena_text_copy`
 
@@ -10659,6 +10688,40 @@ reading on always advances.
 - `out_value` out
 
 **Errors:** NULL text or out_value, or a length of 0, asserts.
+
+### `nexus_strings_utf8_is_valid`
+
+```c
+extern boolean nexus_strings_utf8_is_valid(const void *text, uint_large size);
+```
+
+TRUE when size bytes of text are well-formed UTF-8. A NUL byte is one character like any other.
+
+**Returns:** FALSE at any malformed sequence; TRUE for a size of 0.
+
+**Ownership:** borrows text for the call.
+
+**Errors:** a NULL text with a size above 0 asserts.
+
+**Complexity:** O(size).
+
+### `nexus_strings_bytes_equal_ignoring_case`
+
+```c
+extern boolean nexus_strings_bytes_equal_ignoring_case(const char *text, uint_large size, const char *string);
+```
+
+TRUE when the size bytes of text are string, ignoring ASCII case.
+
+for a piece of a longer text, which no NUL byte ends. A NUL byte among the size bytes matches nothing.
+
+**Returns:** whether they are equal; the sizes have to be.
+
+**Ownership:** borrows text and string for the call.
+
+**Errors:** a NULL string, or a NULL text with a size above 0, asserts.
+
+**Complexity:** O(size).
 
 ### `NexusStringFormatResult`
 
@@ -11458,10 +11521,10 @@ has no failure, is a value without a key inside an object or a second top-level 
 extern void nexus_json_writer_real64(NexusJsonWriter *writer, real64 value);
 ```
 
-writes a real with 17 significant digits, so that reading it back gives the same double.
+writes a real as the shortest text that reads back as the same double.
 
-\0.1 is written 0.10000000000000001. A whole value of small magnitude is written without fraction or
-exponent ("2"), and so parses with the integer field set.
+\0.1 is written 0.1. A whole value is written without fraction, and without an exponent when that is
+no longer ("2", "100"), and so parses with the integer field set.
 
 **Ownership:** borrows writer for the call.
 
@@ -12071,6 +12134,21 @@ binary-safe string-builder append; source must not alias builder storage.
 NULL/invalid arguments assert; capacity/length overflow returns a string
 capacity error, without changing length or existing text.
 
+### `nexus_strings_string_builder_push_bytes`
+
+```c
+extern void nexus_strings_string_builder_push_bytes(NexusStringBuilder *builder, const void *bytes, uint_large size);
+```
+
+appends size bytes to a growable builder, where an append cannot run out of room.
+
+nexus_strings_string_builder_append_bytes with nothing to check: a failure, which only a
+length beyond what the builder can count gives, panics.
+
+**Ownership:** borrows builder and bytes for the call; the builder keeps its own copy.
+
+**Errors:** a NULL or fixed builder asserts, as do NULL bytes with a size above 0.
+
 converts a complete string into the specified signed integer type.
 
 accepts base-10 integers with an optional sign.
@@ -12318,6 +12396,28 @@ extern NexusDuration nexus_time_duration_between(NexusTime start, NexusTime end)
 the signed interval from start to end (negative if end precedes start).
 
 **Errors:** NEXUS_PROGRAM_ASSERT (NEXUS_DEVELOPER_MODE only): start.clock_origin must equal end.clock_origin.
+
+### `nexus_time_timeout_ms_get`
+
+```c
+extern int32 nexus_time_timeout_ms_get(NexusTime deadline);
+```
+
+the milliseconds left until a monotonic deadline, for a call that waits.
+
+rounded up, so that a wait of that length does not end before the deadline and spin.
+
+**Returns:** 0 when the deadline has passed; at most INT32_MAX.
+
+**Errors:** as nexus_time_duration_between: the deadline is of the monotonic clock.
+
+### `nexus_time_timeout_ms_shorter`
+
+Summary: the shorter of two wait limits in milliseconds, of which -1 is none.
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_time_timeout_ms_shorter(int32 first_ms, int32 second_ms);
+```
 
 ### `nexus_time_add_duration`
 
@@ -12662,6 +12762,23 @@ genuinely UTC-epoch) and precision=NTP_UNKNOWN (nothing in a stat() call reports
 filesystem's actual timestamp granularity, so claiming otherwise would assert a precision
 that isn't real -- see NexusTimePrecision's NTP_UNKNOWN).
 
+### `nexus_filesystem_path_is_inside`
+
+```c
+extern boolean nexus_filesystem_path_is_inside(const NexusPath *directory, const NexusPath *path);
+```
+
+TRUE when path is directory or lies below it, judged by the text alone.
+
+nothing is looked up, so give both resolved (nexus_filesystem_path_resolve): "." and ".."
+and links are not followed.
+
+**Returns:** whether it is.
+
+**Ownership:** borrows both for the call.
+
+**Errors:** a NULL argument asserts.
+
 ### `nexus_filesystem_path_is_absolute`
 
 ```c
@@ -12903,6 +13020,35 @@ explicitly before mapping more bytes than the file currently contains.
 **Ownership:** caller owns the returned handle; close with nexus_filesystem_file_close.
 
 **Errors:** invalid mode asserts; returns an OS error if fopen fails.
+
+### `nexus_filesystem_file_open_beneath`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_open_beneath(const NexusPath *directory, const NexusPath *path, NexusFileHandle **out_handle,
+                                                                      NexusPathInfo *out_info);
+```
+
+opens a regular file below a directory for reading, following no link on the way down.
+
+For a path that was resolved and then checked, such as with
+nexus_filesystem_path_is_inside: a link put in its place since is refused
+rather than followed, so the file opened is below the directory. Never blocks,
+whatever the path names. Linux 5.6 or newer.
+
+**Params:**
+
+- `directory` a resolved directory, itself followed as given
+- `path` a resolved path below directory
+- `out_handle` out; open as NFM_READ_BINARY; NULL on failure
+- `out_info` out, nullable; what was opened; unchanged on failure
+
+**Ownership:** borrows the paths for the call. Release the handle with nexus_filesystem_file_close.
+
+**Errors:**
+
+a NULL directory, path or out_handle asserts. Returns NEXUS_FILESYSTEM_ERROR_NOT_REGULAR_FILE for
+what is not a file, and an OS error for a path that is not below directory, has a
+link in it or cannot be opened.
 
 ### `nexus_filesystem_file_size_get`
 
@@ -13434,6 +13580,23 @@ extern NEXUS_NODISCARD NexusError *nexus_filesystem_directory_create_parents(con
 ```
 
 like nexus_filesystem_directory_create, but creates every missing ancestor directory too (mkdir -p).
+
+### `nexus_filesystem_directory_temporary_create`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_directory_temporary_create(const char *prefix, NexusPath *out_path);
+```
+
+creates a new, empty directory under the system's temporary directory, open to this user alone.
+
+**Params:**
+
+- `prefix` the start of its name, without '/'
+- `out_path` out; resolved, as nexus_filesystem_path_resolve gives; left unchanged on failure
+
+**Ownership:** the directory is the caller's to delete.
+
+**Errors:** a NULL argument or a prefix with '/' asserts. Returns an OS error. Linux only.
 
 ### `nexus_filesystem_directory_delete`
 
@@ -16147,30 +16310,39 @@ typedef struct NexusNetworkWaitEntry {
   NexusNetworkSocket *socket;
   uint32              events;
   uint32              ready_events;
+  int32               descriptor;
 } NexusNetworkWaitEntry;
 ```
 
-one borrowed socket and its requested/returned readiness bitmasks.
+one borrowed socket, or native descriptor, and its requested/returned readiness bitmasks.
 
-**Ownership:** caller owns the entry; socket must stay live throughout wait.
+**Fields:**
+
+- `socket` always set it; NULL: descriptor is waited on instead
+- `descriptor` read only when socket is NULL: an open native descriptor, such as a
+  pipe end or what nexus_process_stdout_fd_get gives
+
+**Ownership:** caller owns the entry; what it names must stay open throughout the wait.
 
 ### `nexus_network_wait_set_create`
 
 ```c
-extern NexusNetworkWaitSet *nexus_network_wait_set_create(uint32 capacity);
+extern NEXUS_NODISCARD NexusError *nexus_network_wait_set_create(uint32 capacity, NexusNetworkWaitSet **out_set);
 ```
 
 allocates readiness scratch space for capacity entries.
 
-**Returns:** newly owned wait set.
+**Params:**
+
+- `out_set` out; NULL on failure
 
 **Ownership:** release with nexus_network_wait_set_destroy.
 
 **Errors:**
 
-zero capacity or allocation-size overflow assert. Allocation follows
-Nexus memory's abort-on-exhaustion contract. Panics when the OS refuses the
-descriptor nexus_network_wait_set_wake signals through.
+zero capacity, allocation-size overflow or a NULL out_set assert. Allocation
+follows Nexus memory's abort-on-exhaustion contract. Returns the OS error when it
+refuses the descriptor nexus_network_wait_set_wake signals through.
 
 **Thread-safety:** caller synchronizes shared memory machinery.
 
