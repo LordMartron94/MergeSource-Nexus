@@ -706,6 +706,7 @@ NexusNetworkWaitSet *nexus_network_wait_set_create(uint32 capacity) {
 
 void nexus_network_wait_set_destroy(NexusNetworkWaitSet **set) {
   NEXUS_PROGRAM_PRECONDITION(set != NULL && *set != NULL, "network_wait_set_destroy: NULL handle");
+  /* Destroy cannot fail, and nothing written to a wake descriptor is lost with it. */
   (void)close((*set)->wake_fd);
   nexus_memory_deallocate((*set)->descriptors);
   nexus_memory_deallocate(*set);

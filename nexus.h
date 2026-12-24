@@ -8052,26 +8052,16 @@ Description:
   A scalar call writes one value; object_begin and array_begin open a container that the matching end closes. Inside an
   object every value follows a key. The text is compact, is appended after what the builder holds, and is complete only
   once finish succeeds.
-  The first failure stops the writer: every later call does nothing, its misuse checks included, and finish returns
-  that failure. What the builder then holds is incomplete and must not be used. Failures are a full fixed builder,
-  nesting over 64 arrays or objects, a string or key that is not UTF-8, and what nexus_json_writer_real and
+  The first failure stops the writer: every later call writes nothing and skips its checks of call order, and finish
+  returns that failure. What the builder then holds is incomplete and must not be used. Failures are a full fixed
+  builder, nesting over 64 arrays or objects, a string or key that is not UTF-8, and what nexus_json_writer_real and
   nexus_json_writer_value refuse. So a written text is one nexus_json_parse reads, save that keys are not checked for
   repeats.
   The fields belong to the writer. Zero-initialization is not enough: use nexus_json_writer_create.
 Ownership: borrows the builder, which must outlive the writer; nothing is allocated, so there is no destroy. Strings
   and values are copied into the builder during the call.
-Errors: a NULL builder, writer, key, text or value, a writer not created, a value without a key inside an object, a key
-  outside an object or after a key, an end that does not match the open container or leaves a key without a value, a
-  second top-level value, and finish before one complete value are programmer errors (assert in every build).
 Thread-safety: none; one thread at a time. A kept failure lives in the Nexus error pool, so do not reset the pool
   between the writer's first call and its finish.
-Example:
-  writer = nexus_json_writer_create(&builder);
-  nexus_json_writer_object_begin(&writer);
-  nexus_json_writer_key(&writer, "cents");
-  nexus_json_writer_integer(&writer, 1250);
-  nexus_json_writer_object_end(&writer);
-  error = nexus_json_writer_finish(&writer);
 */
 typedef struct NexusJsonWriter {
   NexusStringBuilder *_builder;
@@ -8082,57 +8072,126 @@ typedef struct NexusJsonWriter {
   boolean             _keyed;
 } NexusJsonWriter;
 
-/* Summary: a writer that appends to builder. */
+/*
+Summary: nexus_json_writer_create makes a writer that appends to builder.
+Returns: the writer, by value.
+Ownership: borrows builder, which must outlive the writer.
+Errors: a NULL builder is a programmer error (asserts).
+Example:
+  writer = nexus_json_writer_create(&builder);
+  nexus_json_writer_object_begin(&writer);
+  nexus_json_writer_key(&writer, "cents");
+  nexus_json_writer_integer(&writer, 1250);
+  nexus_json_writer_object_end(&writer);
+  error = nexus_json_writer_finish(&writer);
+*/
 extern NexusJsonWriter nexus_json_writer_create(NexusStringBuilder *builder);
 
-/* Summary: opens an object. */
+/*
+Summary: opens an object.
+Ownership: borrows writer for the call.
+Errors: a NULL writer or one not created is a programmer error (asserts), and so, while the writer
+  has no failure, is a value without a key inside an object or a second top-level value (assert).
+*/
 extern void nexus_json_writer_object_begin(NexusJsonWriter *writer);
 
-/* Summary: closes the open object. */
+/*
+Summary: closes the open object.
+Ownership: borrows writer for the call.
+Errors: a NULL writer or one not created is a programmer error (asserts), and so, while the writer
+  has no failure, is an end with no open object or after a key without a value (assert).
+*/
 extern void nexus_json_writer_object_end(NexusJsonWriter *writer);
 
-/* Summary: opens an array. */
+/*
+Summary: opens an array.
+Ownership: borrows writer for the call.
+Errors: a NULL writer or one not created is a programmer error (asserts), and so, while the writer
+  has no failure, is a value without a key inside an object or a second top-level value (assert).
+*/
 extern void nexus_json_writer_array_begin(NexusJsonWriter *writer);
 
-/* Summary: closes the open array. */
+/*
+Summary: closes the open array.
+Ownership: borrows writer for the call.
+Errors: a NULL writer or one not created is a programmer error (asserts), and so, while the writer
+  has no failure, is an end with no open array or after a key without a value (assert).
+*/
 extern void nexus_json_writer_array_end(NexusJsonWriter *writer);
 
-/* Summary: writes the key of the open object's next value. */
+/*
+Summary: writes the key of the open object's next value.
+Ownership: borrows writer for the call. The key is copied, escaped.
+Errors: a NULL writer, a writer not created or a NULL key is a programmer error (asserts), and so,
+  while the writer has no failure, is a key outside an object or after a key (assert).
+*/
 extern void nexus_json_writer_key(NexusJsonWriter *writer, const char *key);
 
-/* Summary: writes a string, escaped. */
+/*
+Summary: writes a string, escaped.
+Ownership: borrows writer for the call. The text is copied.
+Errors: a NULL text is a programmer error (asserts); a NULL writer or one not created is a programmer error (asserts), and so, while the writer
+  has no failure, is a value without a key inside an object or a second top-level value (assert).
+*/
 extern void nexus_json_writer_string(NexusJsonWriter *writer, const char *text);
 
-/* Summary: writes an integer, exactly. */
+/*
+Summary: writes an integer, exactly.
+Ownership: borrows writer for the call.
+Errors: a NULL writer or one not created is a programmer error (asserts), and so, while the writer
+  has no failure, is a value without a key inside an object or a second top-level value (assert).
+*/
 extern void nexus_json_writer_integer(NexusJsonWriter *writer, int64 value);
 
-/* Summary: writes true or false. */
+/*
+Summary: writes true or false.
+Ownership: borrows writer for the call.
+Errors: a NULL writer or one not created is a programmer error (asserts), and so, while the writer
+  has no failure, is a value without a key inside an object or a second top-level value (assert).
+*/
 extern void nexus_json_writer_boolean(NexusJsonWriter *writer, boolean value);
 
-/* Summary: writes null. */
+/*
+Summary: writes null.
+Ownership: borrows writer for the call.
+Errors: a NULL writer or one not created is a programmer error (asserts), and so, while the writer
+  has no failure, is a value without a key inside an object or a second top-level value (assert).
+*/
 extern void nexus_json_writer_null(NexusJsonWriter *writer);
 
 /*
 Summary: writes a real with 17 significant digits, so that reading it back gives the same double.
-Description: 0.1 is written 0.10000000000000001. A whole value of small magnitude is written without fraction or
-  exponent ("2"), and so parses with the integer field set. An infinity or a NaN, which JSON cannot express, is a
-  failure.
+Description:
+  0.1 is written 0.10000000000000001. A whole value of small magnitude is written without fraction or
+  exponent ("2"), and so parses with the integer field set.
+Ownership: borrows writer for the call.
+Errors: an infinity or a NaN, which JSON cannot express, is a failure finish returns;
+  a NULL writer or one not created is a programmer error (asserts), and so, while the writer
+  has no failure, is a value without a key inside an object or a second top-level value (assert).
 */
 extern void nexus_json_writer_real(NexusJsonWriter *writer, real64 value);
 
 /*
 Summary: writes a whole value tree, such as nexus_json_parse returns.
-Description: a number is written from its text, so no digits change; its integer and real fields are not read. Strings
-  are escaped afresh and members keep their order, so parsing the result gives an equal tree. A number text that is not
-  a JSON number is a failure, as is a tree that nests past 64 levels together with the containers already open. In a
-  tree built by hand the range of a number and the repeating of a key are not checked.
+Description:
+  A number is written from its text, so no digits change; its integer and real fields are not read. Strings
+  are escaped afresh and members keep their order, so parsing the result gives an equal tree. In a tree
+  built by hand the range of a number and the repeating of a key are not checked.
+Ownership: borrows writer for the call. The value is borrowed and copied into the builder.
+Errors: a number text that is not a JSON number, and a tree that nests past 64 levels together with the
+  containers already open, are failures finish returns. A NULL value is a programmer error (asserts), and so
+  are a NULL writer, one not created and, in the tree, a NULL string, key or number text or an unknown
+  JSON value kind (assert). While the writer has no failure, so are a value without a key inside an object
+  and a second top-level value (assert).
 */
 extern void nexus_json_writer_value(NexusJsonWriter *writer, const NexusJson *value);
 
 /*
-Summary: the first failure, or success when one complete value was written.
-Errors: returns NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED for a full builder and NEXUS_JSON_ERROR_REFUSED for what the
-  writer refuses. Finishing before one complete value, with no failure kept, is a programmer error (asserts).
+Summary: nexus_json_writer_finish gives the first failure, or success when one complete value was written.
+Ownership: borrows writer for the call. A returned error lives in the Nexus error pool.
+Errors: returns NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED for a full builder and NEXUS_JSON_ERROR_REFUSED for what
+  the writer refuses. A NULL writer or one not created is a programmer error (asserts), as is finishing
+  before one complete value with no failure kept (asserts).
 */
 extern NEXUS_NODISCARD NexusError *nexus_json_writer_finish(NexusJsonWriter *writer);
 

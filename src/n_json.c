@@ -32,6 +32,22 @@ static void n_json_refuse(NexusJsonParser *parser, uint_large position, const ch
   parser->fault_position = position;
 }
 
+/* Summary: a parser at the start of size bytes of text, with no fault. */
+static NexusJsonParser n_json_parser_create(NexusDataArena *arena, const char *text, uint_large size) {
+  NexusJsonParser parser;
+
+  parser.arena          = arena;
+  parser.text           = text;
+  parser.size           = size;
+  parser.position       = 0;
+  parser.depth          = 0;
+  parser.ok             = TRUE;
+  parser.fault          = NULL;
+  parser.fault_position = 0;
+
+  return parser;
+}
+
 static void n_json_blank_skip(NexusJsonParser *parser) {
   while (parser->position < parser->size && (parser->text[parser->position] == ' ' || parser->text[parser->position] == '\t' ||
                                              parser->text[parser->position] == '\n' || parser->text[parser->position] == '\r')) {
@@ -615,16 +631,8 @@ NexusError *nexus_json_parse(NexusDataArena *arena, const char *text, uint_large
 
   *out_value = NULL;
 
-  parser.arena          = arena;
-  parser.text           = text;
-  parser.size           = size;
-  parser.position       = 0;
-  parser.depth          = 0;
-  parser.ok             = TRUE;
-  parser.fault          = NULL;
-  parser.fault_position = 0;
-
-  value = NULL;
+  parser = n_json_parser_create(arena, text, size);
+  value  = NULL;
   n_json_encoding_check(&parser);
 
   if (parser.ok) {
@@ -971,14 +979,7 @@ static void n_json_writer_number_text(NexusJsonWriter *writer, NexusDataArena *a
     return;
   }
 
-  parser.arena          = arena;
-  parser.text           = text;
-  parser.size           = nexus_strings_string_length_get(text);
-  parser.position       = 0;
-  parser.depth          = 0;
-  parser.ok             = TRUE;
-  parser.fault          = NULL;
-  parser.fault_position = 0;
+  parser = n_json_parser_create(arena, text, nexus_strings_string_length_get(text));
   (void)n_json_number(&parser);
 
   if (!parser.ok || parser.position != parser.size) {
