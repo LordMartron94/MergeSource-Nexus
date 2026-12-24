@@ -238,3 +238,12 @@ Backend headers and types are private. See the proposed decision
 Build target `nexus_hash_crypto_tests` and run
 `ctest --test-dir <build-directory> -R '^nexus_hash_crypto_tests$' --output-on-failure`
 for the focused crypto regression suite.
+
+## API reference
+
+The [API reference](docs/api/README.md) is generated from the public headers. To read it in a browser, run
+this from the Nexus directory and open the address it prints. It needs Python 3.9 or later and no packages.
+
+```sh
+python3 docs/api/serve.py
+```
