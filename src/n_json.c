@@ -675,7 +675,7 @@ const char *nexus_json_member_text_get(const NexusJson *object, const char *key)
   return value != NULL && value->kind == NJK_STRING ? value->text : NULL;
 }
 
-int64 nexus_json_member_integer_get(const NexusJson *object, const char *key, int64 fallback) {
+int64 nexus_json_member_int64_get(const NexusJson *object, const char *key, int64 fallback) {
   const NexusJson *value;
   uint_large       i;
 

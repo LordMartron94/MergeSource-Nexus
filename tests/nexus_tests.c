@@ -474,7 +474,7 @@ static int nexus_test_json(void) {
   }
 
   if (!nexus_strings_string_equals(nexus_json_member_text_get(root, "s"), "x\ny\xc3\xa9\xf0\x9f\x98\x80") ||
-      nexus_json_member_integer_get(nexus_json_member_get(root, "n"), "k", 0) != 7 || nexus_json_member_integer_get(root, "missing", 42) != 42) {
+      nexus_json_member_int64_get(nexus_json_member_get(root, "n"), "k", 0) != 7 || nexus_json_member_int64_get(root, "missing", 42) != 42) {
     return nexus_test_fail(9003);
   }
 

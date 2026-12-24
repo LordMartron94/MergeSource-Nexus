@@ -8013,7 +8013,7 @@ Description:
   Nothing is repaired or silently changed; nexus_json_parse lists what is refused.
   A number keeps its text as written, so no digits are lost, and has its nearest double in real. The integer field
   holds the exact value of a number written without fraction or exponent. It is 0 for a number written with either,
-  also a whole one such as 1.0 or 1e3, and nexus_json_member_integer_get answers its fallback for such a number.
+  also a whole one such as 1.0 or 1e3, and nexus_json_member_int64_get answers its fallback for such a number.
 Fields (NexusJson):
   kind           one of NexusJsonKind
   boolean_value  the value of a boolean
@@ -8075,51 +8075,51 @@ extern const NexusJson *nexus_json_member_get(const NexusJson *object, const cha
 extern const char *nexus_json_member_text_get(const NexusJson *object, const char *key);
 
 /* Summary: the integer of a number member, or fallback when it is absent, not a number or written with a fraction or exponent. */
-extern int64 nexus_json_member_integer_get(const NexusJson *object, const char *key, int64 fallback);
+extern int64 nexus_json_member_int64_get(const NexusJson *object, const char *key, int64 fallback);
 
 /*
 Summary: the integer of a number member as a narrower or unsigned type.
-Returns: fallback when nexus_json_member_integer_get would, and when the integer does not fit the type. A
+Returns: fallback when nexus_json_member_int64_get would, and when the integer does not fit the type. A
   uint64 above the int64 range cannot be read, because nexus_json_parse refuses it.
 */
 static NEXUS_MAYBE_UNUSED int8 nexus_json_member_int8_get(const NexusJson *object, const char *key, int8 fallback) {
-  int64 value = nexus_json_member_integer_get(object, key, fallback);
+  int64 value = nexus_json_member_int64_get(object, key, fallback);
 
   return value >= -128 && value <= 127 ? (int8)value : fallback;
 }
 
 static NEXUS_MAYBE_UNUSED int16 nexus_json_member_int16_get(const NexusJson *object, const char *key, int16 fallback) {
-  int64 value = nexus_json_member_integer_get(object, key, fallback);
+  int64 value = nexus_json_member_int64_get(object, key, fallback);
 
   return value >= -32768 && value <= 32767 ? (int16)value : fallback;
 }
 
 static NEXUS_MAYBE_UNUSED int32 nexus_json_member_int32_get(const NexusJson *object, const char *key, int32 fallback) {
-  int64 value = nexus_json_member_integer_get(object, key, fallback);
+  int64 value = nexus_json_member_int64_get(object, key, fallback);
 
   return value >= (-2147483647 - 1) && value <= 2147483647 ? (int32)value : fallback;
 }
 
 static NEXUS_MAYBE_UNUSED uint8 nexus_json_member_uint8_get(const NexusJson *object, const char *key, uint8 fallback) {
-  int64 value = nexus_json_member_integer_get(object, key, -1);
+  int64 value = nexus_json_member_int64_get(object, key, -1);
 
   return value >= 0 && (uint64)value <= 255U ? (uint8)value : fallback;
 }
 
 static NEXUS_MAYBE_UNUSED uint16 nexus_json_member_uint16_get(const NexusJson *object, const char *key, uint16 fallback) {
-  int64 value = nexus_json_member_integer_get(object, key, -1);
+  int64 value = nexus_json_member_int64_get(object, key, -1);
 
   return value >= 0 && (uint64)value <= 65535U ? (uint16)value : fallback;
 }
 
 static NEXUS_MAYBE_UNUSED uint32 nexus_json_member_uint32_get(const NexusJson *object, const char *key, uint32 fallback) {
-  int64 value = nexus_json_member_integer_get(object, key, -1);
+  int64 value = nexus_json_member_int64_get(object, key, -1);
 
   return value >= 0 && (uint64)value <= 4294967295U ? (uint32)value : fallback;
 }
 
 static NEXUS_MAYBE_UNUSED uint64 nexus_json_member_uint64_get(const NexusJson *object, const char *key, uint64 fallback) {
-  int64 value = nexus_json_member_integer_get(object, key, -1);
+  int64 value = nexus_json_member_int64_get(object, key, -1);
 
   return value >= 0 ? (uint64)value : fallback;
 }

@@ -109,8 +109,8 @@ static void n_json_tests_numbers(void) {
   nexus_data_arena_initialize(&arena);
 
   if (nexus_json_parse(&arena, "{\"a\":12.5,\"b\":1e3,\"c\":-4}", 25U, &value)->code != GLOBAL_NEXUS_ERROR_SUCCESS ||
-      nexus_json_member_integer_get(value, "a", 42) != 42 || nexus_json_member_integer_get(value, "b", 42) != 42 ||
-      nexus_json_member_integer_get(value, "c", 42) != -4) {
+      nexus_json_member_int64_get(value, "a", 42) != 42 || nexus_json_member_int64_get(value, "b", 42) != 42 ||
+      nexus_json_member_int64_get(value, "c", 42) != -4) {
     n_json_tests_failures++;
     (void)nexus_stdio_stderr_write_formatted("member integer lookup\n");
   }
