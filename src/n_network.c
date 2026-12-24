@@ -685,23 +685,31 @@ NexusError *nexus_network_socket_option_get(NexusNetworkSocket *socket, NexusNet
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
-NexusNetworkWaitSet *nexus_network_wait_set_create(uint32 capacity) {
+NexusError *nexus_network_wait_set_create(uint32 capacity, NexusNetworkWaitSet **out_set) {
   NexusNetworkWaitSet *set;
+  NexusError          *error;
+  int                  wake_fd;
 
-  NEXUS_PROGRAM_PRECONDITION(capacity > 0U && (uint_large)capacity + 1U <= (uint_large)((size_t)-1) / (uint_large)NEXUS_SIZEOF(struct pollfd),
-                             "network_wait_set_create: invalid capacity");
+  NEXUS_PROGRAM_PRECONDITION(out_set != NULL && capacity > 0U &&
+                                 (uint_large)capacity + 1U <= (uint_large)((size_t)-1) / (uint_large)NEXUS_SIZEOF(struct pollfd),
+                             "network_wait_set_create: invalid capacity or NULL output");
+  *out_set = NULL;
+  wake_fd  = eventfd(0U, EFD_CLOEXEC | EFD_NONBLOCK);
+
+  if (wake_fd < 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_wait_set_create: eventfd failed");
+
+    return error;
+  }
+
   set              = (NexusNetworkWaitSet *)nexus_memory_allocate(NEXUS_SIZEOF(*set));
   set->capacity    = capacity;
   set->descriptors = (struct pollfd *)nexus_memory_allocate(((uint_large)capacity + 1U) * (uint_large)NEXUS_SIZEOF(struct pollfd));
-  set->wake_fd     = eventfd(0U, EFD_CLOEXEC | EFD_NONBLOCK);
+  set->wake_fd     = wake_fd;
+  set->woken       = FALSE;
+  *out_set         = set;
 
-  set->woken = FALSE;
-
-  if (set->wake_fd < 0) {
-    NEXUS_PROGRAM_PANIC_ERROR(NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_wait_set_create: eventfd failed"));
-  }
-
-  return set;
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
 void nexus_network_wait_set_destroy(NexusNetworkWaitSet **set) {
@@ -756,10 +764,10 @@ NexusError *nexus_network_wait(NexusNetworkWaitSet *set, NexusNetworkWaitEntry *
   *out_ready_count = 0U;
 
   for (index = 0U; index < count; index++) {
-    NEXUS_PROGRAM_PRECONDITION(entries[index].socket != NULL, "network_wait: NULL socket entry");
+    NEXUS_PROGRAM_PRECONDITION(entries[index].socket != NULL || entries[index].descriptor >= 0, "network_wait: neither a socket nor a descriptor");
     NEXUS_PROGRAM_PRECONDITION((entries[index].events & ~(uint32)(NNE_READABLE | NNE_WRITABLE)) == 0U, "network_wait: invalid input events");
     entries[index].ready_events = 0U;
-    set->descriptors[index].fd  = entries[index].socket->fd;
+    set->descriptors[index].fd  = entries[index].socket != NULL ? entries[index].socket->fd : (int)entries[index].descriptor;
     set->descriptors[index].events =
         (short)(((entries[index].events & NNE_READABLE) != 0U ? POLLIN : 0) | ((entries[index].events & NNE_WRITABLE) != 0U ? POLLOUT : 0));
     set->descriptors[index].revents = 0;
@@ -1033,8 +1041,9 @@ NexusError *nexus_network_socket_option_get(NexusNetworkSocket *socket, NexusNet
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
-NexusNetworkWaitSet *nexus_network_wait_set_create(uint32 capacity) {
+NexusError *nexus_network_wait_set_create(uint32 capacity, NexusNetworkWaitSet **out_set) {
   (void)capacity;
+  (void)out_set;
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_network_wait_set_create");
 
   return NULL;

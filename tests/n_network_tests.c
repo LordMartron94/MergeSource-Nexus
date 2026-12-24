@@ -134,7 +134,7 @@ static int network_test_tcp(NexusNetworkFamily family, boolean nonblocking) {
   N_NETWORK_TEST_CHECK(option >= 4096);
   N_NETWORK_TEST_OK(nexus_network_socket_connect(client, &local, &outcome));
   N_NETWORK_TEST_CHECK(outcome == NNO_COMPLETE || outcome == NNO_IN_PROGRESS);
-  set               = nexus_network_wait_set_create(2U);
+  N_NETWORK_TEST_OK(nexus_network_wait_set_create(2U, &set));
   entries[0].socket = client;
   entries[0].events = NNE_WRITABLE;
   entries[1].socket = listener;
@@ -249,7 +249,7 @@ static int network_test_udp(NexusNetworkFamily family) {
   N_NETWORK_TEST_OK(nexus_network_socket_option_set(sender, NNSO_BROADCAST, 1));
   N_NETWORK_TEST_OK(nexus_network_socket_option_get(sender, NNSO_BROADCAST, &option));
   N_NETWORK_TEST_CHECK(option == 1);
-  set          = nexus_network_wait_set_create(1U);
+  N_NETWORK_TEST_OK(nexus_network_wait_set_create(1U, &set));
   entry.socket = receiver;
   entry.events = NNE_READABLE;
   N_NETWORK_TEST_OK(nexus_network_socket_receive_from(receiver, buffer, NEXUS_SIZEOF(buffer), &origin, &size, &outcome));
@@ -307,7 +307,7 @@ static int network_test_refused(void) {
 
   if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
     N_NETWORK_TEST_CHECK(outcome == NNO_IN_PROGRESS);
-    set          = nexus_network_wait_set_create(1U);
+    N_NETWORK_TEST_OK(nexus_network_wait_set_create(1U, &set));
     entry.socket = client;
     entry.events = NNE_WRITABLE;
     N_NETWORK_TEST_OK(nexus_network_wait(set, &entry, 1U, 1000, &ready_count));
@@ -357,7 +357,7 @@ static int network_test_interrupted_wait(void) {
   timer.it_value.tv_usec    = 1000;
   timer.it_interval.tv_usec = 1000;
   network_test_signal_count = 0;
-  set                       = nexus_network_wait_set_create(1U);
+  N_NETWORK_TEST_OK(nexus_network_wait_set_create(1U, &set));
   N_NETWORK_TEST_CHECK(setitimer(ITIMER_REAL, &timer, &previous_timer) == 0);
   start = nexus_time_get_monotonic();
   N_NETWORK_TEST_OK(nexus_network_wait(set, NULL, 0U, 20, &ready_count));
@@ -387,7 +387,7 @@ static int network_test_wake(void) {
   NexusDuration         elapsed;
   uint32                ready_count;
 
-  set = nexus_network_wait_set_create(1U);
+  N_NETWORK_TEST_OK(nexus_network_wait_set_create(1U, &set));
   N_NETWORK_TEST_CHECK(!nexus_network_wait_set_woken_take(set));
 
   N_NETWORK_TEST_OK(nexus_threads_create(&thread, network_test_wake_later, set));

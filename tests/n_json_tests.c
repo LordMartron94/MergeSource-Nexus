@@ -485,7 +485,13 @@ static void n_json_tests_writer_reals(void) {
   nexus_json_writer_real64(&writer, -2.5);
   nexus_json_writer_real64(&writer, 1e300);
   nexus_json_writer_array_end(&writer);
-  WRITTEN(&writer, &builder, "[0.10000000000000001,2,-2.5,1.0000000000000001e+300]");
+  WRITTEN(&writer, &builder, "[0.1,2,-2.5,1e300]");
+
+  /* At a power of two the nearest 16 digits do not read back, and the next ones up do. */
+  builder = nexus_strings_string_builder_create_growable(0U);
+  writer  = nexus_json_writer_create(&builder);
+  nexus_json_writer_real64(&writer, 7.120236347223045e-307);
+  WRITTEN(&writer, &builder, "7.120236347223045e-307");
 
   for (i = 0; i < NEXUS_SIZEOF(edges) / NEXUS_SIZEOF(edges[0]); i++) {
     if (!n_json_tests_real_round_trips(edges[i])) {

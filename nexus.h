@@ -1394,6 +1394,20 @@ Description: the trace reads outermost/most-recent cause first, root cause last 
     abort();                                                                                                                                         \
   } while (0)
 
+/*
+Summary: panics with an error's causal chain unless it is success. For programs and examples that
+  have no way to go on; a library returns the error instead.
+Description: evaluates error once.
+*/
+#define NEXUS_PROGRAM_CHECK(error)                                                                                                                   \
+  do {                                                                                                                                               \
+    NexusError *nexus_program_checked_ = (error);                                                                                                    \
+                                                                                                                                                     \
+    if (nexus_program_checked_->code != GLOBAL_NEXUS_ERROR_SUCCESS) {                                                                                \
+      NEXUS_PROGRAM_PANIC_ERROR(nexus_program_checked_);                                                                                             \
+    }                                                                                                                                                \
+  } while (0)
+
 /* ---------------------------------------------------------------------------- */
 /* ASSERTIONS                                                                   */
 /* ---------------------------------------------------------------------------- */
@@ -2160,6 +2174,15 @@ extern void *_nexus_memory_hijack_calloc(uint_large count, uint_large size, cons
 #define nexus_memory_allocate(size)            _nexus_memory_allocate((size), __FILE__, __LINE__)
 #define nexus_memory_reallocate(ptr, new_size) _nexus_memory_reallocate((ptr), (new_size), __FILE__, __LINE__)
 #define nexus_memory_deallocate(ptr)           _nexus_memory_deallocate((ptr), __FILE__, __LINE__)
+
+/*
+Summary: the index of the first byte equal to value, or size when there is none.
+Returns: that index, from 0.
+Ownership: borrows bytes for the call.
+Errors: NULL bytes with a size above 0 assert.
+Complexity: O(size).
+*/
+extern uint_large nexus_memory_bytes_find(const void *bytes, uint_large size, byte value);
 
 #define nexus_memory_bytes_set(ptr, size, value)                  _nexus_memory_bytes_set((ptr), (size), (value), __FILE__, __LINE__)
 #define nexus_memory_bytes_clear(ptr, size)                       _nexus_memory_bytes_set((ptr), (size), 0, __FILE__, __LINE__)
@@ -7373,7 +7396,10 @@ extern void nexus_data_arena_initialize(NexusDataArena *arena);
 /* Summary: frees every block; every pointer the arena returned expires. The arena may be initialized again. */
 extern void nexus_data_arena_release(NexusDataArena *arena);
 
-/* Summary: returns size zeroed bytes, eight-byte aligned, valid until release. */
+/*
+Summary: returns size zeroed bytes, eight-byte aligned, valid until release.
+Description: a size of 0 gives a pointer that is not NULL and may not be read or written through.
+*/
 extern void *nexus_data_arena_allocate(NexusDataArena *arena, uint_large size);
 
 /* Summary: copies size bytes of text into the arena and terminates the copy with a NUL byte. */
@@ -7694,6 +7720,25 @@ Params:
 Errors: NULL text or out_value, or a length of 0, asserts.
 */
 extern uint32 nexus_strings_utf8_decode(const byte *text, uint_large length, uint32 *out_value);
+
+/*
+Summary: TRUE when size bytes of text are well-formed UTF-8. A NUL byte is one character like any other.
+Returns: FALSE at any malformed sequence; TRUE for a size of 0.
+Ownership: borrows text for the call.
+Errors: a NULL text with a size above 0 asserts.
+Complexity: O(size).
+*/
+extern boolean nexus_strings_utf8_is_valid(const void *text, uint_large size);
+
+/*
+Summary: TRUE when the size bytes of text are string, ignoring ASCII case.
+Description: for a piece of a longer text, which no NUL byte ends. A NUL byte among the size bytes matches nothing.
+Returns: whether they are equal; the sizes have to be.
+Ownership: borrows text and string for the call.
+Errors: a NULL string, or a NULL text with a size above 0, asserts.
+Complexity: O(size).
+*/
+extern boolean nexus_strings_bytes_equal_ignoring_case(const char *text, uint_large size, const char *string);
 
 /* stb_sprintf.h is third-party and written with // comments, which -std=c89 -pedantic warns about on every inclusion. */
 #ifdef __clang__
@@ -8299,10 +8344,10 @@ Errors: a NULL writer or one not created is a programmer error (asserts), and so
 extern void nexus_json_writer_null(NexusJsonWriter *writer);
 
 /*
-Summary: writes a real with 17 significant digits, so that reading it back gives the same double.
+Summary: writes a real as the shortest text that reads back as the same double.
 Description:
-  0.1 is written 0.10000000000000001. A whole value of small magnitude is written without fraction or
-  exponent ("2"), and so parses with the integer field set.
+  0.1 is written 0.1. A whole value is written without fraction, and without an exponent when that is
+  no longer ("2", "100"), and so parses with the integer field set.
 Ownership: borrows writer for the call.
 Errors: an infinity or a NaN, which JSON cannot express, is a failure finish returns;
   a NULL writer or one not created is a programmer error (asserts), and so, while the writer
@@ -8713,6 +8758,15 @@ Errors: NULL/invalid arguments assert; capacity/length overflow returns a string
 */
 extern NEXUS_NODISCARD NexusError *nexus_strings_string_builder_append_bytes(NexusStringBuilder *builder, const byte *bytes, uint_large size);
 
+/*
+Summary: appends size bytes to a growable builder, where an append cannot run out of room.
+Description: nexus_strings_string_builder_append_bytes with nothing to check: a failure, which only a
+  length beyond what the builder can count gives, panics.
+Ownership: borrows builder and bytes for the call; the builder keeps its own copy.
+Errors: a NULL or fixed builder asserts, as do NULL bytes with a size above 0.
+*/
+extern void nexus_strings_string_builder_push_bytes(NexusStringBuilder *builder, const void *bytes, uint_large size);
+
 #include <ctype.h>
 
 /*
@@ -9067,6 +9121,17 @@ Summary: the signed interval from start to end (negative if end precedes start).
 Errors: NEXUS_PROGRAM_ASSERT (NEXUS_DEVELOPER_MODE only): start.clock_origin must equal end.clock_origin.
 */
 extern NexusDuration nexus_time_duration_between(NexusTime start, NexusTime end);
+/*
+Summary: the milliseconds left until a monotonic deadline, for a call that waits.
+Description: rounded up, so that a wait of that length does not end before the deadline and spin.
+Returns: 0 when the deadline has passed; at most INT32_MAX.
+Errors: as nexus_time_duration_between: the deadline is of the monotonic clock.
+*/
+extern int32 nexus_time_timeout_ms_get(NexusTime deadline);
+/* Summary: the shorter of two wait limits in milliseconds, of which -1 is none. */
+static NEXUS_MAYBE_UNUSED int32 nexus_time_timeout_ms_shorter(int32 first_ms, int32 second_ms) {
+  return second_ms < 0 || (first_ms >= 0 && first_ms < second_ms) ? first_ms : second_ms;
+}
 /*
 Summary: time offset by duration, saturating to TIMESTAMP_MAX_VAL / 0 instead of wrapping on overflow/underflow.
 */
@@ -9533,6 +9598,39 @@ static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_is_s
 #endif
 }
 
+#if NEXUS_PLATFORM_POSIX_API
+/* Summary: internal -- what a struct stat says, as a NexusPathInfo. */
+static NEXUS_MAYBE_UNUSED void _nexus_filesystem_path_info_from_stat(const struct stat *path_stat, NexusPathInfo *info) {
+  info->type            = nexus_filesystem_path_type_from_mode_bits((uint32)path_stat->st_mode);
+  info->size            = (uint64)path_stat->st_size;
+  info->owner_user_id   = (uint32)path_stat->st_uid;
+  info->owner_group_id  = (uint32)path_stat->st_gid;
+  info->hard_link_count = (uint64)path_stat->st_nlink;
+#  ifdef __MINGW32__
+  /* The Windows C runtime's struct stat has whole seconds only (st_atime, not st_atim). */
+  {
+    struct timespec access_timespec;
+    struct timespec modification_timespec;
+    struct timespec change_timespec;
+
+    access_timespec.tv_sec        = path_stat->st_atime;
+    access_timespec.tv_nsec       = 0;
+    modification_timespec.tv_sec  = path_stat->st_mtime;
+    modification_timespec.tv_nsec = 0;
+    change_timespec.tv_sec        = path_stat->st_ctime;
+    change_timespec.tv_nsec       = 0;
+    info->access_time             = nexus_time_from_timespec(access_timespec, NCO_REAL, NTP_SECOND);
+    info->modification_time       = nexus_time_from_timespec(modification_timespec, NCO_REAL, NTP_SECOND);
+    info->change_time             = nexus_time_from_timespec(change_timespec, NCO_REAL, NTP_SECOND);
+  }
+#  else
+  info->access_time       = nexus_time_from_timespec(path_stat->st_atim, NCO_REAL, NTP_UNKNOWN);
+  info->modification_time = nexus_time_from_timespec(path_stat->st_mtim, NCO_REAL, NTP_UNKNOWN);
+  info->change_time       = nexus_time_from_timespec(path_stat->st_ctim, NCO_REAL, NTP_UNKNOWN);
+#  endif
+}
+#endif
+
 /*
 Summary: struct stat's standard information about path, in one lstat call -- see NexusPathInfo.
 Description: a nonexistent path is a real NEXUS_PROGRAM_ERROR_FROM_ERRNO, same as
@@ -9554,33 +9652,7 @@ static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_info
     return error;
   }
 
-  info->type            = nexus_filesystem_path_type_from_mode_bits((uint32)path_stat.st_mode);
-  info->size            = (uint64)path_stat.st_size;
-  info->owner_user_id   = (uint32)path_stat.st_uid;
-  info->owner_group_id  = (uint32)path_stat.st_gid;
-  info->hard_link_count = (uint64)path_stat.st_nlink;
-#  if defined(__MINGW32__)
-  /* The Windows C runtime's struct stat has whole seconds only (st_atime, not st_atim). */
-  {
-    struct timespec access_timespec;
-    struct timespec modification_timespec;
-    struct timespec change_timespec;
-
-    access_timespec.tv_sec        = path_stat.st_atime;
-    access_timespec.tv_nsec       = 0;
-    modification_timespec.tv_sec  = path_stat.st_mtime;
-    modification_timespec.tv_nsec = 0;
-    change_timespec.tv_sec        = path_stat.st_ctime;
-    change_timespec.tv_nsec       = 0;
-    info->access_time             = nexus_time_from_timespec(access_timespec, NCO_REAL, NTP_SECOND);
-    info->modification_time       = nexus_time_from_timespec(modification_timespec, NCO_REAL, NTP_SECOND);
-    info->change_time             = nexus_time_from_timespec(change_timespec, NCO_REAL, NTP_SECOND);
-  }
-#  else
-  info->access_time       = nexus_time_from_timespec(path_stat.st_atim, NCO_REAL, NTP_UNKNOWN);
-  info->modification_time = nexus_time_from_timespec(path_stat.st_mtim, NCO_REAL, NTP_UNKNOWN);
-  info->change_time       = nexus_time_from_timespec(path_stat.st_ctim, NCO_REAL, NTP_UNKNOWN);
-#  endif
+  _nexus_filesystem_path_info_from_stat(&path_stat, info);
 
   NEXUS_PROGRAM_CONTEXT_POP();
   return &nexus_program_errors_success;
@@ -9589,6 +9661,16 @@ static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_info
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_path_info_get");
 #endif
 }
+
+/*
+Summary: TRUE when path is directory or lies below it, judged by the text alone.
+Description: nothing is looked up, so give both resolved (nexus_filesystem_path_resolve): "." and ".."
+  and links are not followed.
+Returns: whether it is.
+Ownership: borrows both for the call.
+Errors: a NULL argument asserts.
+*/
+extern boolean nexus_filesystem_path_is_inside(const NexusPath *directory, const NexusPath *path);
 
 /*
 Summary: TRUE if path is absolute (starts with '/' on POSIX).
@@ -9850,6 +9932,25 @@ Ownership: caller owns the returned handle; close with nexus_filesystem_file_clo
 Errors: invalid mode asserts; returns an OS error if fopen fails.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_open(const NexusPath *file_path, NexusFileMode mode, NexusFileHandle **out_file_handle);
+/*
+Summary: opens a regular file below a directory for reading, following no link on the way down.
+Description:
+  For a path that was resolved and then checked, such as with
+  nexus_filesystem_path_is_inside: a link put in its place since is refused
+  rather than followed, so the file opened is below the directory. Never blocks,
+  whatever the path names. Linux 5.6 or newer.
+Params:
+  directory  a resolved directory, itself followed as given
+  path  a resolved path below directory
+  out_handle  out; open as NFM_READ_BINARY; NULL on failure
+  out_info  out, nullable; what was opened; unchanged on failure
+Ownership: borrows the paths for the call. Release the handle with nexus_filesystem_file_close.
+Errors: a NULL directory, path or out_handle asserts. Returns NEXUS_FILESYSTEM_ERROR_NOT_REGULAR_FILE for
+  what is not a file, and an OS error for a path that is not below directory, has a
+  link in it or cannot be opened.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_open_beneath(const NexusPath *directory, const NexusPath *path, NexusFileHandle **out_handle,
+                                                                      NexusPathInfo *out_info);
 /*
 Summary: queries the OS-visible byte length of an open file.
 Description: does not move the stream position or flush buffered writes;
@@ -10172,6 +10273,15 @@ extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_unmap(NexusFileMapping 
 Summary: like nexus_filesystem_directory_create, but creates every missing ancestor directory too (mkdir -p).
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_directory_create_parents(const NexusPath *directory_path);
+/*
+Summary: creates a new, empty directory under the system's temporary directory, open to this user alone.
+Params:
+  prefix  the start of its name, without '/'
+  out_path  out; resolved, as nexus_filesystem_path_resolve gives; left unchanged on failure
+Ownership: the directory is the caller's to delete.
+Errors: a NULL argument or a prefix with '/' asserts. Returns an OS error. Linux only.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_directory_temporary_create(const char *prefix, NexusPath *out_path);
 /*
 Summary: deletes directory_path. Nonexistence is not an error. recursive=FALSE only removes an empty directory (same failure as POSIX rmdir on a non-empty one); recursive=TRUE deletes its contents first.
 Description: the recursive case classifies each entry via nexus_filesystem_path_is_directory
@@ -11958,25 +12068,31 @@ typedef enum NexusNetworkEvent {
   NNE_INVALID  = 16
 } NexusNetworkEvent;
 /*
-Summary: one borrowed socket and its requested/returned readiness bitmasks.
-Ownership: caller owns the entry; socket must stay live throughout wait.
+Summary: one borrowed socket, or native descriptor, and its requested/returned readiness bitmasks.
+Fields:
+  socket  always set it; NULL: descriptor is waited on instead
+  descriptor  read only when socket is NULL: an open native descriptor, such as a
+    pipe end or what nexus_process_stdout_fd_get gives
+Ownership: caller owns the entry; what it names must stay open throughout the wait.
 */
 typedef struct NexusNetworkWaitEntry {
   NexusNetworkSocket *socket;
   uint32              events;
   uint32              ready_events;
+  int32               descriptor;
 } NexusNetworkWaitEntry;
 /*
 Summary: allocates readiness scratch space for capacity entries.
-Returns: newly owned wait set.
+Params:
+  out_set  out; NULL on failure
 Ownership: release with nexus_network_wait_set_destroy.
-Errors: zero capacity or allocation-size overflow assert. Allocation follows
-  Nexus memory's abort-on-exhaustion contract. Panics when the OS refuses the
-  descriptor nexus_network_wait_set_wake signals through.
+Errors: zero capacity, allocation-size overflow or a NULL out_set assert. Allocation
+  follows Nexus memory's abort-on-exhaustion contract. Returns the OS error when it
+  refuses the descriptor nexus_network_wait_set_wake signals through.
 Thread-safety: caller synchronizes shared memory machinery.
 Complexity: O(capacity) storage, allocated only here.
 */
-extern NexusNetworkWaitSet *nexus_network_wait_set_create(uint32 capacity);
+extern NEXUS_NODISCARD NexusError *nexus_network_wait_set_create(uint32 capacity, NexusNetworkWaitSet **out_set);
 /*
 Summary: releases readiness storage and nulls the owner's handle slot.
 Ownership: consumes *set; borrows slot.

@@ -1302,3 +1302,18 @@ uint_large nexus_memory_summary_report_since(const NexusMemoryCheckpoint *checkp
   NEXUS_PROGRAM_PRECONDITION(checkpoint != NULL, "Memory checkpoint must not be NULL");
   return _nexus_memory_summary_report(checkpoint, buffer, buffer_size, hotspot_min_allocations);
 }
+
+uint_large nexus_memory_bytes_find(const void *bytes, uint_large size, byte value) {
+  const byte *at = (const byte *)bytes;
+  uint_large  i;
+
+  NEXUS_PROGRAM_PRECONDITION(bytes != NULL || size == 0U, "nexus_memory_bytes_find: NULL bytes");
+
+  for (i = 0U; i < size; i++) {
+    if (at[i] == value) {
+      break;
+    }
+  }
+
+  return i;
+}

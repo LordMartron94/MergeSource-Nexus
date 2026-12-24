@@ -3,7 +3,13 @@
 #ifdef NEXUS_PLATFORM_LINUX
 #  include <errno.h>
 #  include <fcntl.h>
+#  include <linux/limits.h>
+#  include <linux/openat2.h>
+#  include <stdio.h>
+#  include <stdlib.h>
 #  include <sys/file.h>
+#  include <sys/stat.h>
+#  include <sys/syscall.h>
 #  include <sys/types.h>
 #  include <unistd.h>
 
@@ -112,6 +118,109 @@ NexusError *nexus_filesystem_directory_sync(const NexusPath *directory_path) {
   (void)close(descriptor);
 
   return error;
+}
+
+NexusError *nexus_filesystem_directory_temporary_create(const char *prefix, NexusPath *out_path) {
+  NexusPath   path;
+  NexusError *error;
+  char        name[NAME_MAX + 1];
+
+  NEXUS_PROGRAM_PRECONDITION(prefix != NULL && out_path != NULL && !nexus_strings_string_contains(prefix, "/"),
+                             "nexus_filesystem_directory_temporary_create: NULL argument or '/' in the prefix");
+
+  error = nexus_filesystem_special_directory_get(NSD_TEMP, &path);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  (void)nexus_strings_string_format_with_truncation(name, NEXUS_SIZEOF(name), "%.200sXXXXXX", prefix);
+  nexus_filesystem_path_join(&path, name);
+
+  if (mkdtemp(path.buffer) == NULL) {
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("nexus_filesystem_directory_temporary_create: mkdtemp '%s'", path.buffer);
+  }
+
+  /* The temporary directory itself may be reached through a link. */
+  return nexus_filesystem_path_resolve(&path, out_path);
+}
+
+NexusError *nexus_filesystem_file_open_beneath(const NexusPath *directory, const NexusPath *path, NexusFileHandle **out_handle,
+                                               NexusPathInfo *out_info) {
+  struct open_how  how;
+  struct stat      opened;
+  const char      *relative;
+  NexusFileHandle *file;
+  NexusError      *error;
+  int              root;
+  int              descriptor;
+
+  NEXUS_PROGRAM_PRECONDITION(directory != NULL && path != NULL && out_handle != NULL, "nexus_filesystem_file_open_beneath: NULL argument");
+
+  *out_handle = NULL;
+
+  if (!nexus_filesystem_path_is_inside(directory, path)) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_NOT_REGULAR_FILE, "'%s' is not below '%s'", path->buffer, directory->buffer);
+  }
+
+  relative = path->buffer + directory->path_length;
+
+  for (; *relative == '/';) {
+    relative++;
+  }
+
+  if (*relative == '\0') {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_NOT_REGULAR_FILE, "'%s' is a directory", path->buffer);
+  }
+
+  root = open(directory->buffer, O_PATH | O_DIRECTORY | O_CLOEXEC);
+
+  if (root < 0) {
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("nexus_filesystem_file_open_beneath: open '%s'", directory->buffer);
+  }
+
+  nexus_memory_bytes_clear(&how, NEXUS_SIZEOF(how));
+  /* O_NONBLOCK: opening a pipe would wait for its other end. */
+  how.flags   = O_RDONLY | O_CLOEXEC | O_NONBLOCK | O_NOCTTY;
+  how.resolve = RESOLVE_BENEATH | RESOLVE_NO_SYMLINKS;
+  descriptor  = (int)syscall(SYS_openat2, root, relative, &how, sizeof(how));
+  error =
+      descriptor < 0 ? NEXUS_PROGRAM_ERROR_FROM_ERRNO("nexus_filesystem_file_open_beneath: open '%s'", path->buffer) : NEXUS_PROGRAM_ERROR_SUCCESS();
+  (void)close(root);
+
+  if (descriptor < 0) {
+    return error;
+  }
+
+  if (fstat(descriptor, &opened) != 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("nexus_filesystem_file_open_beneath: stat '%s'", path->buffer);
+    (void)close(descriptor);
+
+    return error;
+  }
+
+  if (!S_ISREG(opened.st_mode)) {
+    (void)close(descriptor);
+
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_NOT_REGULAR_FILE, "'%s' is not a regular file", path->buffer);
+  }
+
+  file = (NexusFileHandle *)fdopen(descriptor, "rb");
+
+  if (file == NULL) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("nexus_filesystem_file_open_beneath: fdopen '%s'", path->buffer);
+    (void)close(descriptor);
+
+    return error;
+  }
+
+  *out_handle = file;
+
+  if (out_info != NULL) {
+    _nexus_filesystem_path_info_from_stat(&opened, out_info);
+  }
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
 #endif
