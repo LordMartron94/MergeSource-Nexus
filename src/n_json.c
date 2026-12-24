@@ -69,17 +69,10 @@ static NexusJson *n_json_new(NexusJsonParser *parser, NexusJsonKind kind) {
 
 /* Summary: the bytes of the UTF-8 character that starts at at, or 0 when it is malformed. */
 static uint32 n_json_utf8_length(const byte *at, uint_large left) {
-  uint32 consumed;
   uint32 scalar;
+  uint32 consumed = nexus_strings_utf8_decode(at, left, &scalar);
 
-  consumed = nexus_strings_utf8_decode(at, left, &scalar);
-
-  /* The decoder answers U+FFFD for what is malformed; the character itself is written EF BF BD. */
-  if (scalar == 0xFFFD && !(consumed == 3 && at[0] == 0xEF)) {
-    return 0;
-  }
-
-  return consumed;
+  return nexus_strings_utf8_is_valid(at, consumed) ? consumed : 0U;
 }
 
 /* Summary: refuses the first NUL byte or malformed UTF-8 sequence of the whole text, inside a string or not. */
@@ -928,9 +921,7 @@ void nexus_json_writer_int64(NexusJsonWriter *writer, int64 value) {
   char digits[NEXUS_JSON_WRITER_NUMBER_SIZE];
 
   if (n_json_writer_item_begin(writer)) {
-    /* The magnitude is formatted unsigned: stb_sprintf negates the most negative int64 in signed arithmetic. */
-    (void)stbsp_snprintf(digits, NEXUS_JSON_WRITER_NUMBER_SIZE, "%s%llu", value < 0 ? "-" : "",
-                         value < 0 ? (uint64)0 - (uint64)value : (uint64)value);
+    (void)stbsp_snprintf(digits, NEXUS_JSON_WRITER_NUMBER_SIZE, "%lld", value);
     n_json_writer_put(writer, digits);
   }
 }
@@ -964,6 +955,54 @@ void nexus_json_writer_null(NexusJsonWriter *writer) {
   }
 }
 
+/* Summary: formats value with precision significant digits; TRUE when the text reads back as value. */
+static boolean n_json_writer_real_try(char *digits, real64 value, int32 precision) {
+  real64      read;
+  NexusError *error;
+
+  (void)stbsp_snprintf(digits, NEXUS_JSON_WRITER_NUMBER_SIZE, "%.*g", (int)precision, value);
+  error = nexus_strings_string_to_real64(digits, &read);
+
+  return error->code == GLOBAL_NEXUS_ERROR_SUCCESS && nexus_memory_bytes_equal(&read, &value, NEXUS_SIZEOF(value)) ? TRUE : FALSE;
+}
+
+/* Summary: the shortest text of a finite value that reads back as it. */
+static void n_json_writer_real_format(char *digits, real64 value) {
+  char        plain[NEXUS_JSON_WRITER_NUMBER_SIZE];
+  const char *exponent;
+  int32       precision;
+
+  /* 17 significant digits tell every double apart. */
+  for (precision = 1; precision < 17; precision++) {
+    if (n_json_writer_real_try(digits, value, precision)) {
+      break;
+    }
+  }
+
+  if (precision == 17) {
+    (void)stbsp_snprintf(digits, NEXUS_JSON_WRITER_NUMBER_SIZE, "%.17g", value);
+
+    return;
+  }
+
+  /* With few digits %g writes 100 as 1e+02: the digits that reach the decimal point can be shorter. */
+  exponent = nexus_strings_string_find(digits, "e+");
+
+  if (exponent != NULL) {
+    int32       magnitude = 0;
+    const char *digit;
+
+    for (digit = exponent + 2; *digit != '\0'; digit++) {
+      magnitude = (magnitude * 10) + (*digit - '0');
+    }
+
+    if (magnitude < 17 && n_json_writer_real_try(plain, value, magnitude + 1) &&
+        nexus_strings_string_length_get(plain) <= nexus_strings_string_length_get(digits)) {
+      nexus_memory_bytes_copy(plain, digits, NEXUS_SIZEOF(plain));
+    }
+  }
+}
+
 void nexus_json_writer_real64(NexusJsonWriter *writer, real64 value) {
   char digits[NEXUS_JSON_WRITER_NUMBER_SIZE];
 
@@ -977,8 +1016,7 @@ void nexus_json_writer_real64(NexusJsonWriter *writer, real64 value) {
     return;
   }
 
-  /* 17 significant digits tell every double apart. */
-  (void)stbsp_snprintf(digits, NEXUS_JSON_WRITER_NUMBER_SIZE, "%.17g", value);
+  n_json_writer_real_format(digits, value);
   n_json_writer_put(writer, digits);
 }
 

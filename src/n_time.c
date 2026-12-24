@@ -527,3 +527,16 @@ uint_large nexus_time_datetime_format(char *string, uint_large max_string_length
   NEXUS_PROGRAM_CONTEXT_POP();
   return written;
 }
+
+int32 nexus_time_timeout_ms_get(NexusTime deadline) {
+  int64 remaining = nexus_time_duration_between(nexus_time_get_monotonic(), deadline).nanoseconds;
+  int64 milliseconds;
+
+  if (remaining <= 0) {
+    return 0;
+  }
+
+  milliseconds = ((remaining - 1) / nexus_time_duration_from_milliseconds(1).nanoseconds) + 1;
+
+  return milliseconds > (int64)INT32_MAX_VAL ? INT32_MAX_VAL : (int32)milliseconds;
+}

@@ -2619,3 +2619,18 @@ failure:
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 #endif
 }
+
+boolean nexus_filesystem_path_is_inside(const NexusPath *directory, const NexusPath *path) {
+  uint_large length;
+
+  NEXUS_PROGRAM_PRECONDITION(directory != NULL && path != NULL, "nexus_filesystem_path_is_inside: NULL argument");
+
+  if (!nexus_strings_string_starts_with(path->buffer, directory->buffer)) {
+    return FALSE;
+  }
+
+  length = directory->path_length;
+
+  /* A directory that ends in '/', such as the root, already holds the separator. */
+  return (length > 0U && directory->buffer[length - 1U] == '/') || path->buffer[length] == '\0' || path->buffer[length] == '/' ? TRUE : FALSE;
+}

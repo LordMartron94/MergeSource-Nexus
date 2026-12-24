@@ -30,6 +30,14 @@ if(NOT TARGET External::stb)
     set_target_properties(nexus_stb PROPERTIES C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
 endif()
 
+# stb_sprintf negates the most negative int64 in signed arithmetic, which only wrapping defines. Also for
+# a target the parent project provides.
+get_target_property(nexus_stb_target External::stb ALIASED_TARGET)
+if(NOT nexus_stb_target)
+    set(nexus_stb_target External::stb)
+endif()
+target_compile_options(${nexus_stb_target} PRIVATE "$<$<COMPILE_LANG_AND_ID:C,GNU,Clang>:-fwrapv>")
+
 if(NOT TARGET External::xxhash)
     include(FetchContent)
     FetchContent_Declare(nexus_xxhash

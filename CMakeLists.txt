@@ -37,7 +37,7 @@ file(GLOB_RECURSE nexus_sources CONFIGURE_DEPENDS
 )
 # GNU declarations are private to the Linux backends that require them.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set_source_files_properties(src/n_network.c src/n_platform.c src/n_filesystem.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE=1)
+    set_source_files_properties(src/n_network.c src/n_platform.c src/n_filesystem.c src/n_filesystem_linux.c PROPERTIES COMPILE_DEFINITIONS _GNU_SOURCE=1)
 endif()
 add_library(nexus SHARED ${nexus_sources})
 add_library(Nexus::Nexus ALIAS nexus)
@@ -88,6 +88,7 @@ if(BUILD_TESTING AND nexus_test_sources)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_strings_number_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_strings_scan_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_json_tests.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_helpers_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_int128_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_int128_example.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_platform_tests.c"
@@ -128,6 +129,10 @@ if(BUILD_TESTING AND nexus_test_sources)
     add_executable(nexus_json_tests tests/n_json_tests.c)
     target_link_libraries(nexus_json_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
     add_test(NAME nexus_json_tests COMMAND nexus_json_tests)
+
+    add_executable(nexus_helpers_tests tests/n_helpers_tests.c)
+    target_link_libraries(nexus_helpers_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
+    add_test(NAME nexus_helpers_tests COMMAND nexus_helpers_tests)
 
     add_executable(nexus_int128_tests tests/n_int128_tests.c)
     target_link_libraries(nexus_int128_tests PRIVATE ${nexus_project_options} Nexus::Nexus)

@@ -1,3 +1,4 @@
+#include <ctype.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <string.h>
@@ -807,4 +808,49 @@ NexusError *nexus_strings_string_builder_append_bytes(NexusStringBuilder *builde
   builder->buffer[builder->length] = '\0';
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+boolean nexus_strings_utf8_is_valid(const void *text, uint_large size) {
+  const byte *bytes = (const byte *)text;
+  uint_large  position;
+  uint32      consumed;
+
+  NEXUS_PROGRAM_PRECONDITION(text != NULL || size == 0U, "text must not be NULL");
+
+  for (position = 0U; position < size; position += consumed) {
+    const byte *at = bytes + position;
+    uint32      scalar;
+
+    consumed = nexus_strings_utf8_decode(at, size - position, &scalar);
+
+    /* The decoder answers U+FFFD for what is malformed; the character itself is written EF BF BD. */
+    if (scalar == 0xFFFDU && !(consumed == 3U && at[0] == 0xEFU)) {
+      return FALSE;
+    }
+  }
+
+  return TRUE;
+}
+
+boolean nexus_strings_bytes_equal_ignoring_case(const char *text, uint_large size, const char *string) {
+  uint_large i;
+
+  NEXUS_PROGRAM_PRECONDITION((text != NULL || size == 0U) && string != NULL, "text and string must not be NULL");
+
+  for (i = 0U; i < size; i++) {
+    if (string[i] == '\0' || tolower((unsigned char)text[i]) != tolower((unsigned char)string[i])) {
+      return FALSE;
+    }
+  }
+
+  return string[size] == '\0' ? TRUE : FALSE;
+}
+
+void nexus_strings_string_builder_push_bytes(NexusStringBuilder *builder, const void *bytes, uint_large size) {
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(builder != NULL && builder->mode == NSBM_GROWABLE, "a growable builder is needed");
+
+  error = nexus_strings_string_builder_append_bytes(builder, (const byte *)bytes, size);
+  NEXUS_PROGRAM_CHECK(error);
 }

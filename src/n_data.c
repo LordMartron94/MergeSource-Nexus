@@ -3500,7 +3500,8 @@ void *nexus_data_arena_allocate(NexusDataArena *arena, uint_large size) {
 
   NEXUS_PROGRAM_PRECONDITION(arena != NULL && arena->blocks != NULL, "arena must be initialized");
 
-  size = (size + 7) & ~(uint_large)7;
+  /* Nothing is asked for as one byte is: the caller gets a pointer of its own, never NULL. */
+  size = (size == 0U ? 8U : size + 7U) & ~(uint_large)7;
 
   if (size > arena->remaining) {
     block_size = size > NEXUS_DATA_ARENA_BLOCK_SIZE ? size : NEXUS_DATA_ARENA_BLOCK_SIZE;
