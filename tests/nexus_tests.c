@@ -1299,6 +1299,8 @@ static int nexus_test_random(void) {
   return nexus_test_random_seeds();
 }
 
+static int nexus_test_identity_key(void);
+
 static int nexus_test_identity(void) {
   NexusUUID            namespace_uuid;
   NexusUUID            uuid;
@@ -1341,7 +1343,46 @@ static int nexus_test_identity(void) {
   if (string[14] != '4' || (string[19] != '8' && string[19] != '9' && string[19] != 'a' && string[19] != 'b')) {
     return nexus_test_fail(35);
   }
-  return 0;
+
+  if (!nexus_identity_uuid_is_nil(nexus_identity_uuid_nil()) || nexus_identity_uuid_is_nil(nexus_identity_uuid_max()) ||
+      nexus_identity_uuid_is_nil(uuid)) {
+    return nexus_test_fail(36);
+  }
+
+  return nexus_test_identity_key();
+}
+
+static int nexus_test_identity_key(void) {
+  NexusDataWordMap *map;
+  NexusUUID         uuids[3];
+  uint_large        key[NEXUS_UUID_KEY_WORDS];
+  uint32            index;
+  int               result = 0;
+
+  /* Each UUID differs from the first in one half only. */
+  uuids[0]    = nexus_identity_uuid_max();
+  uuids[1]    = uuids[0];
+  uuids[1].lo = 0U;
+  uuids[2]    = uuids[0];
+  uuids[2].hi = 0U;
+  map         = nexus_data_word_map_create(NEXUS_UUID_KEY_WORDS, 1U, 3U);
+
+  for (index = 0U; index < 3U; index++) {
+    nexus_identity_uuid_key_write(uuids[index], key);
+    *nexus_data_word_map_insert(map, key) = (uint_large)index;
+  }
+
+  for (index = 0U; index < 3U; index++) {
+    nexus_identity_uuid_key_write(uuids[index], key);
+
+    if (nexus_data_word_map_get(map, key) == NULL || *nexus_data_word_map_get(map, key) != (uint_large)index) {
+      result = nexus_test_fail(37);
+    }
+  }
+
+  nexus_data_word_map_destroy(map);
+
+  return result;
 }
 
 static int nexus_test_data_contiguous(void) {

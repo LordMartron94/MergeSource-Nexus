@@ -3570,6 +3570,31 @@ Returns: NexusUUID with every bit set.
 */
 extern NexusUUID nexus_identity_uuid_max(void);
 
+/* Summary: TRUE when uuid is the Nil UUID. */
+static NEXUS_MAYBE_UNUSED boolean nexus_identity_uuid_is_nil(NexusUUID uuid) {
+  return uuid.hi == 0U && uuid.lo == 0U ? TRUE : FALSE;
+}
+
+/* The words of a UUID as a NexusDataWordMap key. */
+#define NEXUS_UUID_KEY_WORDS (128U / NEXUS_ARCHITECTURE_BITS)
+
+/*
+Summary: writes uuid as the key of a word map with NEXUS_UUID_KEY_WORDS key words.
+Params: out_key  out; equal for equal UUIDs only. The order of the words may
+  differ between architectures, so do not store it.
+*/
+static NEXUS_MAYBE_UNUSED void nexus_identity_uuid_key_write(NexusUUID uuid, uint_large out_key[NEXUS_UUID_KEY_WORDS]) {
+#if NEXUS_ARCHITECTURE_BITS == 64
+  out_key[0] = uuid.lo;
+  out_key[1] = uuid.hi;
+#else
+  out_key[0] = (uint_large)uuid.lo;
+  out_key[1] = (uint_large)(uuid.lo >> 32U);
+  out_key[2] = (uint_large)uuid.hi;
+  out_key[3] = (uint_large)(uuid.hi >> 32U);
+#endif
+}
+
 /*
 Summary: writes uuid as 16 network-byte-order bytes.
 Params: out_bytes  out; exactly 16 bytes are written

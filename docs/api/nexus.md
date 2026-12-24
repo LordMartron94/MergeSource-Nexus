@@ -4637,6 +4637,35 @@ returns the all-one Max UUID.
 
 **Returns:** NexusUUID with every bit set.
 
+### `nexus_identity_uuid_is_nil`
+
+Summary: TRUE when uuid is the Nil UUID.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_identity_uuid_is_nil(NexusUUID uuid);
+```
+
+### `NEXUS_UUID_KEY_WORDS`
+
+The words of a UUID as a NexusDataWordMap key.
+
+```c
+#define NEXUS_UUID_KEY_WORDS (128U / NEXUS_ARCHITECTURE_BITS)
+```
+
+### `nexus_identity_uuid_key_write`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_identity_uuid_key_write(NexusUUID uuid, uint_large out_key[NEXUS_UUID_KEY_WORDS]);
+```
+
+writes uuid as the key of a word map with NEXUS_UUID_KEY_WORDS key words.
+
+**Params:**
+
+- `out_key` out; equal for equal UUIDs only. The order of the words may
+  differ between architectures, so do not store it.
+
 ### `nexus_identity_uuid_bytes_write`
 
 ```c
