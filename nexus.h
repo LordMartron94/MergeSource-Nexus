@@ -2177,6 +2177,7 @@ extern void *_nexus_memory_hijack_calloc(uint_large count, uint_large size, cons
 
 /*
 Summary: the index of the first byte equal to value, or size when there is none.
+Returns: that index, from 0.
 Ownership: borrows bytes for the call.
 Errors: NULL bytes with a size above 0 assert.
 Complexity: O(size).
@@ -7722,6 +7723,7 @@ extern uint32 nexus_strings_utf8_decode(const byte *text, uint_large length, uin
 
 /*
 Summary: TRUE when size bytes of text are well-formed UTF-8. A NUL byte is one character like any other.
+Returns: FALSE at any malformed sequence; TRUE for a size of 0.
 Ownership: borrows text for the call.
 Errors: a NULL text with a size above 0 asserts.
 Complexity: O(size).
@@ -7731,6 +7733,7 @@ extern boolean nexus_strings_utf8_is_valid(const void *text, uint_large size);
 /*
 Summary: TRUE when the size bytes of text are string, ignoring ASCII case.
 Description: for a piece of a longer text, which no NUL byte ends. A NUL byte among the size bytes matches nothing.
+Returns: whether they are equal; the sizes have to be.
 Ownership: borrows text and string for the call.
 Errors: a NULL string, or a NULL text with a size above 0, asserts.
 Complexity: O(size).
@@ -9663,6 +9666,7 @@ static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_info
 Summary: TRUE when path is directory or lies below it, judged by the text alone.
 Description: nothing is looked up, so give both resolved (nexus_filesystem_path_resolve): "." and ".."
   and links are not followed.
+Returns: whether it is.
 Ownership: borrows both for the call.
 Errors: a NULL argument asserts.
 */
