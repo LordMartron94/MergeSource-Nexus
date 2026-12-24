@@ -278,6 +278,559 @@ static boolean n_json_tests_sound(const NexusJson *value) {
   return TRUE;
 }
 
+/* Summary: finishes the writer and expects the builder to hold exactly expected, which the parser reads. */
+static void n_json_tests_written(uint32 line, NexusJsonWriter *writer, NexusStringBuilder *builder, const char *expected) {
+  NexusError *error;
+  const char *text;
+
+  error = nexus_json_writer_finish(writer);
+  text  = nexus_strings_string_builder_string_get(builder);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_strings_string_equals(text, expected) ||
+      !n_json_tests_accepts(text, nexus_strings_string_length_get(text))) {
+    (void)nexus_stdio_stderr_write_formatted("line %u: expected %s, wrote %s\n", line, expected, text);
+    n_json_tests_failures++;
+  }
+
+  nexus_strings_string_builder_destroy(builder);
+  nexus_program_errors_pool_reset();
+}
+
+#define WRITTEN(writer, builder, expected) n_json_tests_written(__LINE__, (writer), (builder), (expected))
+
+static void n_json_tests_writer_shapes(void) {
+  NexusStringBuilder builder;
+  NexusJsonWriter    writer;
+
+  builder = nexus_strings_string_builder_create_growable(0U);
+  writer  = nexus_json_writer_create(&builder);
+  nexus_json_writer_object_begin(&writer);
+  nexus_json_writer_key(&writer, "s");
+  nexus_json_writer_string(&writer, "a\"b\\c\n\x01\xc3\xa9");
+  nexus_json_writer_key(&writer, "i\t");
+  nexus_json_writer_array_begin(&writer);
+  nexus_json_writer_integer(&writer, -(int64)(~(uint64)0 >> 1) - 1);
+  nexus_json_writer_integer(&writer, (int64)(~(uint64)0 >> 1));
+  nexus_json_writer_boolean(&writer, TRUE);
+  nexus_json_writer_boolean(&writer, FALSE);
+  nexus_json_writer_null(&writer);
+  nexus_json_writer_object_begin(&writer);
+  nexus_json_writer_object_end(&writer);
+  nexus_json_writer_array_begin(&writer);
+  nexus_json_writer_array_end(&writer);
+  nexus_json_writer_array_end(&writer);
+  nexus_json_writer_key(&writer, "o");
+  nexus_json_writer_object_begin(&writer);
+  nexus_json_writer_key(&writer, "");
+  nexus_json_writer_integer(&writer, 0);
+  nexus_json_writer_object_end(&writer);
+  nexus_json_writer_object_end(&writer);
+  WRITTEN(&writer, &builder,
+          "{\"s\":\"a\\\"b\\\\c\\n\\u0001\xc3\xa9\",\"i\\t\":[-9223372036854775808,9223372036854775807,true,false,null,{},[]],"
+          "\"o\":{\"\":0}}");
+
+  /* A scalar is a whole document; what the builder already held stays in front of it. */
+  builder = nexus_strings_string_builder_create_growable(0U);
+  writer  = nexus_json_writer_create(&builder);
+  nexus_json_writer_string(&writer, "");
+  WRITTEN(&writer, &builder, "\"\"");
+
+  builder = nexus_strings_string_builder_create_growable(0U);
+
+  if (nexus_strings_string_builder_append(&builder, " ")->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    n_json_tests_failures++;
+  }
+
+  writer = nexus_json_writer_create(&builder);
+  nexus_json_writer_array_begin(&writer);
+  nexus_json_writer_array_end(&writer);
+  WRITTEN(&writer, &builder, " []");
+}
+
+/* Summary: the same value: kinds, every scalar field, the doubles bit for bit, and the members in order. */
+static boolean n_json_tests_equal(const NexusJson *left, const NexusJson *right) {
+  uint32 i;
+
+  if (left->kind != right->kind || left->count != right->count || left->boolean_value != right->boolean_value || left->integer != right->integer ||
+      !nexus_memory_bytes_equal(&left->real, &right->real, sizeof(left->real))) {
+    return FALSE;
+  }
+
+  if (left->kind == NJK_STRING || left->kind == NJK_NUMBER) {
+    return nexus_strings_string_equals(left->text, right->text);
+  }
+
+  for (i = 0; i < left->count; i++) {
+    if (left->kind == NJK_OBJECT && !nexus_strings_string_equals(left->keys[i], right->keys[i])) {
+      return FALSE;
+    }
+
+    if (!n_json_tests_equal(left->items[i], right->items[i])) {
+      return FALSE;
+    }
+  }
+
+  return TRUE;
+}
+
+/* Summary: TRUE when the value is written, read again and equal to itself. */
+static boolean n_json_tests_round_trips(NexusDataArena *arena, const NexusJson *value) {
+  NexusStringBuilder builder;
+  NexusJsonWriter    writer;
+  const NexusJson   *again;
+  const char        *text;
+  boolean            same;
+
+  builder = nexus_strings_string_builder_create_growable(0U);
+  writer  = nexus_json_writer_create(&builder);
+  nexus_json_writer_value(&writer, value);
+  same = nexus_json_writer_finish(&writer)->code == GLOBAL_NEXUS_ERROR_SUCCESS;
+  text = nexus_strings_string_builder_string_get(&builder);
+  same = same && nexus_json_parse(arena, text, nexus_strings_string_length_get(text), &again)->code == GLOBAL_NEXUS_ERROR_SUCCESS &&
+         n_json_tests_equal(value, again);
+  nexus_strings_string_builder_destroy(&builder);
+
+  return same;
+}
+
+static void n_json_tests_writer_values(void) {
+  static const char *documents[] = {
+      "null",
+      "true",
+      "-0",
+      "-0.0",
+      "12.50",
+      "1E+03",
+      "123456789012345678901234567890.5",
+      "0.1000000000000000055511151231257827021181583404541015625",
+      "4.9406564584124654e-324",
+      "1.7976931348623157e308",
+      "[-9223372036854775808,9223372036854775807,[],{}]",
+      "{\"z\":1,\"a\":{\"\\u00e9\":[\"\\ud83d\\ude00\\b\\f\\u001f\",false,null]},\"\":\"\"}",
+  };
+  NexusStringBuilder builder;
+  NexusJsonWriter    writer;
+  NexusDataArena     arena;
+  const NexusJson   *value;
+  uint32             i;
+
+  for (i = 0; i < NEXUS_SIZEOF(documents) / NEXUS_SIZEOF(documents[0]); i++) {
+    nexus_data_arena_initialize(&arena);
+
+    if (nexus_json_parse(&arena, documents[i], nexus_strings_string_length_get(documents[i]), &value)->code != GLOBAL_NEXUS_ERROR_SUCCESS ||
+        !n_json_tests_round_trips(&arena, value)) {
+      (void)nexus_stdio_stderr_write_formatted("no round trip: %s\n", documents[i]);
+      n_json_tests_failures++;
+    }
+
+    nexus_data_arena_release(&arena);
+    nexus_program_errors_pool_reset();
+  }
+
+  /* Numbers keep their digits, and a value goes wherever a scalar does. */
+  nexus_data_arena_initialize(&arena);
+  builder = nexus_strings_string_builder_create_growable(0U);
+  writer  = nexus_json_writer_create(&builder);
+
+  if (nexus_json_parse(&arena, "[ 12.50 , 1E+03 ]", 17U, &value)->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    n_json_tests_failures++;
+  } else {
+    nexus_json_writer_object_begin(&writer);
+    nexus_json_writer_key(&writer, "a");
+    nexus_json_writer_value(&writer, value);
+    nexus_json_writer_key(&writer, "b");
+    nexus_json_writer_value(&writer, value->items[0]);
+    nexus_json_writer_object_end(&writer);
+    WRITTEN(&writer, &builder, "{\"a\":[12.50,1E+03],\"b\":12.50}");
+  }
+
+  nexus_data_arena_release(&arena);
+}
+
+/* Summary: the writer's text for the real reads back as the same double, bit for bit. */
+static boolean n_json_tests_real_round_trips(real64 real) {
+  NexusStringBuilder builder;
+  NexusJsonWriter    writer;
+  NexusDataArena     arena;
+  const NexusJson   *value;
+  char               text[64];
+  boolean            same;
+
+  nexus_data_arena_initialize(&arena);
+  builder = nexus_strings_string_builder_create_fixed(text, sizeof(text));
+  writer  = nexus_json_writer_create(&builder);
+  nexus_json_writer_real(&writer, real);
+  same = nexus_json_writer_finish(&writer)->code == GLOBAL_NEXUS_ERROR_SUCCESS &&
+         nexus_json_parse(&arena, text, nexus_strings_string_length_get(text), &value)->code == GLOBAL_NEXUS_ERROR_SUCCESS &&
+         value->kind == NJK_NUMBER && nexus_memory_bytes_equal(&value->real, &real, sizeof(real));
+  nexus_data_arena_release(&arena);
+  nexus_program_errors_pool_reset();
+
+  return same;
+}
+
+static void n_json_tests_writer_reals(void) {
+  static const real64 edges[] = {
+      0.0, -0.0, 0.1, -2.5, 1e16, 1e17, 9223372036854775807.0, 1.7976931348623157e308, 2.2250738585072014e-308, 4.9406564584124654e-324};
+  NexusStringBuilder   builder;
+  NexusJsonWriter      writer;
+  NexusRandomGenerator generator;
+  uint32               i;
+
+  builder = nexus_strings_string_builder_create_growable(0U);
+  writer  = nexus_json_writer_create(&builder);
+  nexus_json_writer_array_begin(&writer);
+  nexus_json_writer_real(&writer, 0.1);
+  nexus_json_writer_real(&writer, 2.0);
+  nexus_json_writer_real(&writer, -2.5);
+  nexus_json_writer_real(&writer, 1e300);
+  nexus_json_writer_array_end(&writer);
+  WRITTEN(&writer, &builder, "[0.10000000000000001,2,-2.5,1.0000000000000001e+300]");
+
+  for (i = 0; i < NEXUS_SIZEOF(edges) / NEXUS_SIZEOF(edges[0]); i++) {
+    if (!n_json_tests_real_round_trips(edges[i])) {
+      (void)nexus_stdio_stderr_write_formatted("real %u changed\n", i);
+      n_json_tests_failures++;
+    }
+  }
+
+  /* Every bit pattern that is a number, with denormals made common. */
+  nexus_random_generator_initialize_lcg64(&generator, 2U);
+
+  for (i = 0; i < 100000U; i++) {
+    uint32 high;
+    uint32 low;
+    uint64 bits;
+    real64 real;
+
+    if (nexus_random_generator_uint32_get(&generator, &high)->code != GLOBAL_NEXUS_ERROR_SUCCESS ||
+        nexus_random_generator_uint32_get(&generator, &low)->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+      n_json_tests_failures++;
+
+      return;
+    }
+
+    bits = ((uint64)(i % 4U == 0U ? high & 0x800fffffU : high) << 32) | low;
+    nexus_memory_bytes_copy(&bits, &real, sizeof(real));
+
+    if (nexus_real_is_finite((f_real)real) && !n_json_tests_real_round_trips(real)) {
+      (void)nexus_stdio_stderr_write_formatted("real round %u changed\n", i);
+      n_json_tests_failures++;
+
+      return;
+    }
+  }
+}
+
+/* Summary: any byte string is either written and read back unchanged, or refused. */
+static void n_json_tests_writer_strings(void) {
+  static const char    pieces[] = "a\"\\/\b\f\n\r\t\x01\x1f\x7f\x80\xbf\xc3\xa9\xed\xa0\xef\xf0\x9f\x98\xf4";
+  NexusRandomGenerator generator;
+  uint32               round;
+  uint32               written;
+
+  written = 0;
+  nexus_random_generator_initialize_lcg64(&generator, 3U);
+
+  for (round = 0; round < 40000U; round++) {
+    NexusStringBuilder builder;
+    NexusJsonWriter    writer;
+    NexusDataArena     arena;
+    const NexusJson   *value;
+    NexusError        *error;
+    const char        *text;
+    char               raw[8];
+    uint32             random;
+    uint32             i;
+
+    for (i = 0; i < sizeof(raw); i++) {
+      if (nexus_random_generator_uint32_get(&generator, &random)->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+        n_json_tests_failures++;
+
+        return;
+      }
+
+      raw[i] = i + 1U == sizeof(raw) || random % 8U == 0U ? '\0' : pieces[(random >> 8) % (sizeof(pieces) - 1U)];
+    }
+
+    nexus_data_arena_initialize(&arena);
+    builder = nexus_strings_string_builder_create_growable(0U);
+    writer  = nexus_json_writer_create(&builder);
+    nexus_json_writer_object_begin(&writer);
+    nexus_json_writer_key(&writer, raw);
+    nexus_json_writer_string(&writer, raw);
+    nexus_json_writer_object_end(&writer);
+    error = nexus_json_writer_finish(&writer);
+    text  = nexus_strings_string_builder_string_get(&builder);
+
+    if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
+      written++;
+
+      if (nexus_json_parse(&arena, text, nexus_strings_string_length_get(text), &value)->code != GLOBAL_NEXUS_ERROR_SUCCESS ||
+          !nexus_strings_string_equals(value->keys[0], raw) || !nexus_strings_string_equals(value->items[0]->text, raw)) {
+        (void)nexus_stdio_stderr_write_formatted("string round %u changed\n", round);
+        n_json_tests_failures++;
+      }
+    } else if (error->code != GLOBAL_NEXUS_JSON_ERROR_REFUSED) {
+      n_json_tests_failures++;
+    }
+
+    nexus_strings_string_builder_destroy(&builder);
+    nexus_data_arena_release(&arena);
+    nexus_program_errors_pool_reset();
+  }
+
+  /* Both ways were taken. */
+  if (written == 0U || written == round) {
+    (void)nexus_stdio_stderr_write_formatted("string rounds: %u of %u written\n", written, round);
+    n_json_tests_failures++;
+  }
+}
+
+/* Summary: writes one of everything; fourteen calls, so a failure anywhere has later calls after it. */
+static void n_json_tests_writer_fill(NexusJsonWriter *writer) {
+  nexus_json_writer_object_begin(writer);
+  nexus_json_writer_key(writer, "s\n");
+  nexus_json_writer_string(writer, "a\"\x01");
+  nexus_json_writer_key(writer, "l");
+  nexus_json_writer_array_begin(writer);
+  nexus_json_writer_integer(writer, -12);
+  nexus_json_writer_real(writer, 0.5);
+  nexus_json_writer_boolean(writer, TRUE);
+  nexus_json_writer_null(writer);
+  nexus_json_writer_array_end(writer);
+  nexus_json_writer_key(writer, "n");
+  nexus_json_writer_integer(writer, 7);
+  nexus_json_writer_object_end(writer);
+}
+
+/* Summary: finish reports code, again when asked again, and a call after the failure changes nothing. */
+static void n_json_tests_writer_failed(uint32 line, NexusJsonWriter *writer, const NexusStringBuilder *builder, NexusErrorCode code) {
+  NexusError *first;
+  uint_large  length;
+
+  length = nexus_strings_string_builder_length_get(builder);
+  nexus_json_writer_null(writer);
+  nexus_json_writer_key(writer, "later");
+  nexus_json_writer_object_end(writer);
+  nexus_json_writer_array_end(writer);
+  nexus_json_writer_array_begin(writer);
+
+  first = nexus_json_writer_finish(writer);
+
+  if (first->code != code || nexus_json_writer_finish(writer) != first || nexus_strings_string_builder_length_get(builder) != length) {
+    (void)nexus_stdio_stderr_write_formatted("line %u: failure not kept\n", line);
+    n_json_tests_failures++;
+  }
+
+  nexus_program_errors_pool_reset();
+}
+
+#define FAILED(writer, builder, code) n_json_tests_writer_failed(__LINE__, (writer), (builder), (code))
+
+static void n_json_tests_writer_failures(void) {
+  static const char  expected[] = "{\"s\\n\":\"a\\\"\\u0001\",\"l\":[-12,0.5,true,null],\"n\":7}";
+  static const char *numbers[]  = {"", "1,5", "01", "1.", "+1", " 1", "1 ", "1}", "NaN", "Infinity", "1e999", "9223372036854775808"};
+  NexusStringBuilder builder;
+  NexusJsonWriter    writer;
+  NexusJson          number;
+  NexusJson          holder;
+  NexusJson         *items[1];
+  char              *text;
+  real64             zero;
+  real64             bad[3];
+  uint_large         capacity;
+  uint32             i;
+
+  /* Every fixed buffer too small, each in an allocation of its own size so a write past it is seen. */
+  for (capacity = 1; capacity <= sizeof(expected); capacity++) {
+    text    = (char *)nexus_memory_allocate(capacity);
+    builder = nexus_strings_string_builder_create_fixed(text, capacity);
+    writer  = nexus_json_writer_create(&builder);
+    n_json_tests_writer_fill(&writer);
+
+    if (capacity < sizeof(expected)) {
+      FAILED(&writer, &builder, GLOBAL_NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED);
+    } else if (nexus_json_writer_finish(&writer)->code != GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_strings_string_equals(text, expected)) {
+      (void)nexus_stdio_stderr_write_formatted("exact capacity wrote %s\n", text);
+      n_json_tests_failures++;
+    }
+
+    nexus_memory_deallocate(text);
+  }
+
+  zero   = 0.0;
+  bad[0] = 1.0 / zero;
+  bad[1] = -1.0 / zero;
+  bad[2] = bad[0] + bad[1];
+
+  for (i = 0; i < 3U; i++) {
+    builder = nexus_strings_string_builder_create_growable(0U);
+    writer  = nexus_json_writer_create(&builder);
+    nexus_json_writer_array_begin(&writer);
+    nexus_json_writer_real(&writer, bad[i]);
+    FAILED(&writer, &builder, GLOBAL_NEXUS_JSON_ERROR_REFUSED);
+    nexus_strings_string_builder_destroy(&builder);
+  }
+
+  /* A hand-built number the parser would not read. */
+  nexus_memory_bytes_clear(&number, sizeof(number));
+  number.kind = NJK_NUMBER;
+
+  for (i = 0; i < NEXUS_SIZEOF(numbers) / NEXUS_SIZEOF(numbers[0]); i++) {
+    builder     = nexus_strings_string_builder_create_growable(0U);
+    writer      = nexus_json_writer_create(&builder);
+    number.text = numbers[i];
+    nexus_json_writer_value(&writer, &number);
+    FAILED(&writer, &builder, GLOBAL_NEXUS_JSON_ERROR_REFUSED);
+    nexus_strings_string_builder_destroy(&builder);
+  }
+
+  /* 64 open containers are written and read, the 65th is refused, from a call or from a value. */
+  nexus_memory_bytes_clear(&holder, sizeof(holder));
+  holder.kind  = NJK_ARRAY;
+  holder.items = items;
+  items[0]     = &holder;
+
+  for (capacity = 63; capacity <= 65U; capacity++) {
+    builder = nexus_strings_string_builder_create_growable(0U);
+    writer  = nexus_json_writer_create(&builder);
+
+    for (i = 0; i < capacity; i++) {
+      nexus_json_writer_array_begin(&writer);
+    }
+
+    if (capacity > 64U) {
+      FAILED(&writer, &builder, GLOBAL_NEXUS_JSON_ERROR_REFUSED);
+    } else {
+      for (i = 0; i < capacity; i++) {
+        nexus_json_writer_array_end(&writer);
+      }
+
+      if (nexus_json_writer_finish(&writer)->code != GLOBAL_NEXUS_ERROR_SUCCESS ||
+          !n_json_tests_accepts(nexus_strings_string_builder_string_get(&builder), nexus_strings_string_builder_length_get(&builder))) {
+        n_json_tests_failures++;
+      }
+    }
+
+    nexus_strings_string_builder_destroy(&builder);
+  }
+
+  /* A tree that holds itself ends at the same limit. */
+  holder.count = 1;
+  builder      = nexus_strings_string_builder_create_growable(0U);
+  writer       = nexus_json_writer_create(&builder);
+  nexus_json_writer_value(&writer, &holder);
+  FAILED(&writer, &builder, GLOBAL_NEXUS_JSON_ERROR_REFUSED);
+  nexus_strings_string_builder_destroy(&builder);
+}
+
+static void n_json_tests_misuse_value_without_key(NexusJsonWriter *writer) {
+  nexus_json_writer_object_begin(writer);
+  nexus_json_writer_integer(writer, 1);
+}
+
+static void n_json_tests_misuse_container_without_key(NexusJsonWriter *writer) {
+  nexus_json_writer_object_begin(writer);
+  nexus_json_writer_array_begin(writer);
+}
+
+static void n_json_tests_misuse_key_outside_object(NexusJsonWriter *writer) {
+  nexus_json_writer_array_begin(writer);
+  nexus_json_writer_key(writer, "a");
+}
+
+static void n_json_tests_misuse_key_at_top(NexusJsonWriter *writer) {
+  nexus_json_writer_key(writer, "a");
+}
+
+static void n_json_tests_misuse_key_after_key(NexusJsonWriter *writer) {
+  nexus_json_writer_object_begin(writer);
+  nexus_json_writer_key(writer, "a");
+  nexus_json_writer_key(writer, "b");
+}
+
+static void n_json_tests_misuse_end_of_nothing(NexusJsonWriter *writer) {
+  nexus_json_writer_array_end(writer);
+}
+
+static void n_json_tests_misuse_end_after_end(NexusJsonWriter *writer) {
+  nexus_json_writer_object_begin(writer);
+  nexus_json_writer_object_end(writer);
+  nexus_json_writer_object_end(writer);
+}
+
+static void n_json_tests_misuse_wrong_end(NexusJsonWriter *writer) {
+  nexus_json_writer_array_begin(writer);
+  nexus_json_writer_object_end(writer);
+}
+
+static void n_json_tests_misuse_end_after_key(NexusJsonWriter *writer) {
+  nexus_json_writer_object_begin(writer);
+  nexus_json_writer_key(writer, "a");
+  nexus_json_writer_object_end(writer);
+}
+
+static void n_json_tests_misuse_second_value(NexusJsonWriter *writer) {
+  nexus_json_writer_null(writer);
+  nexus_json_writer_null(writer);
+}
+
+static void n_json_tests_misuse_second_container(NexusJsonWriter *writer) {
+  nexus_json_writer_array_begin(writer);
+  nexus_json_writer_array_end(writer);
+  nexus_json_writer_array_begin(writer);
+}
+
+static void n_json_tests_misuse_finish_open(NexusJsonWriter *writer) {
+  nexus_json_writer_array_begin(writer);
+  (void)nexus_json_writer_finish(writer)->code;
+}
+
+static void n_json_tests_misuse_finish_empty(NexusJsonWriter *writer) {
+  (void)nexus_json_writer_finish(writer)->code;
+}
+
+static void n_json_tests_misuse_not_created(NexusJsonWriter *writer) {
+  nexus_memory_bytes_clear(writer, sizeof(*writer));
+  nexus_json_writer_null(writer);
+}
+
+typedef void NJsonTestsMisuse(NexusJsonWriter *writer);
+
+static void n_json_tests_writer_misuse(void) {
+  static NJsonTestsMisuse *const cases[] = {n_json_tests_misuse_value_without_key,  n_json_tests_misuse_container_without_key,
+                                            n_json_tests_misuse_key_outside_object, n_json_tests_misuse_key_at_top,
+                                            n_json_tests_misuse_key_after_key,      n_json_tests_misuse_end_of_nothing,
+                                            n_json_tests_misuse_end_after_end,      n_json_tests_misuse_wrong_end,
+                                            n_json_tests_misuse_end_after_key,      n_json_tests_misuse_second_value,
+                                            n_json_tests_misuse_second_container,   n_json_tests_misuse_finish_open,
+                                            n_json_tests_misuse_finish_empty,       n_json_tests_misuse_not_created};
+  static uint32                  i;
+  /* NOLINTNEXTLINE(misc-include-cleaner): <nexus.h> provides what the recovery API needs. */
+  jmp_buf recovery_point;
+
+  for (i = 0; i < NEXUS_SIZEOF(cases) / NEXUS_SIZEOF(cases[0]); i++) {
+    static char        text[64];
+    NexusStringBuilder builder;
+    NexusJsonWriter    writer;
+
+    builder = nexus_strings_string_builder_create_fixed(text, sizeof(text));
+    writer  = nexus_json_writer_create(&builder);
+
+    if (setjmp(recovery_point) == 0) { /* NOLINT(misc-include-cleaner) */
+      nexus_program_recovery_arm(&recovery_point);
+      cases[i](&writer);
+      nexus_program_recovery_disarm();
+      (void)nexus_stdio_stderr_write_formatted("misuse %u did not assert\n", i);
+      n_json_tests_failures++;
+    }
+
+    nexus_program_recovery_disarm();
+    nexus_program_errors_pool_reset();
+  }
+}
+
 /* Summary: damaged documents, the same ones on every run; each is read or refused, never half of both. */
 static void n_json_tests_damage(void) {
   static const char   *seeds[]  = {"{\"a\":[1,-2.5e+3,true,false,null],\"b\":{\"c\":\"x\\n\\u00e9\\ud83d\\ude00\"}}",
@@ -350,6 +903,9 @@ static void n_json_tests_damage(void) {
                                                   : error->code != GLOBAL_NEXUS_JSON_ERROR_REFUSED || value != NULL) {
       (void)nexus_stdio_stderr_write_formatted("damage round %u: inconsistent result\n", round);
       n_json_tests_failures++;
+    } else if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && !n_json_tests_round_trips(&arena, value)) {
+      (void)nexus_stdio_stderr_write_formatted("damage round %u: no round trip\n", round);
+      n_json_tests_failures++;
     }
 
     nexus_data_arena_release(&arena);
@@ -363,6 +919,12 @@ static void n_json_tests_damage(void) {
 }
 
 int main(void) {
+  n_json_tests_writer_shapes();
+  n_json_tests_writer_values();
+  n_json_tests_writer_reals();
+  n_json_tests_writer_strings();
+  n_json_tests_writer_failures();
+  n_json_tests_writer_misuse();
   n_json_tests_structure();
   n_json_tests_numbers();
   n_json_tests_strings();

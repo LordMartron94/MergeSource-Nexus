@@ -7972,7 +7972,7 @@ Summary: like nexus_strings_string_builder_append, but format+... printf-style.
 extern NEXUS_NODISCARD NexusError *nexus_strings_string_builder_append_formatted(NexusStringBuilder *builder, const char *format, ...);
 
 /*
-Summary: JSON (RFC 8259) read strictly into an arena, and written as quoted strings.
+Summary: JSON (RFC 8259) read strictly into an arena, and written into a string builder.
 Description:
   nexus_json_parse builds the whole value tree in the arena the caller owns, so there is nothing to free but the arena.
   Strings are decoded to UTF-8 (\u escapes, surrogate pairs included). An object keeps its members in order.
@@ -8045,6 +8045,96 @@ extern int64 nexus_json_member_integer_get(const NexusJson *object, const char *
 
 /* Summary: appends text to a string builder as a JSON string literal (quoted, with the escapes JSON needs); UTF-8 passes through. */
 extern NEXUS_NODISCARD NexusError *nexus_json_quote_append(NexusStringBuilder *builder, const char *text);
+
+/*
+Summary: writes one JSON value into a caller's string builder, keeping the first failure so only finish is checked.
+Description:
+  A scalar call writes one value; object_begin and array_begin open a container that the matching end closes. Inside an
+  object every value follows a key. The text is compact, is appended after what the builder holds, and is complete only
+  once finish succeeds.
+  The first failure stops the writer: every later call does nothing, its misuse checks included, and finish returns
+  that failure. What the builder then holds is incomplete and must not be used. Failures are a full fixed builder,
+  nesting over 64 arrays or objects, a string or key that is not UTF-8, and what nexus_json_writer_real and
+  nexus_json_writer_value refuse. So a written text is one nexus_json_parse reads, save that keys are not checked for
+  repeats.
+  The fields belong to the writer. Zero-initialization is not enough: use nexus_json_writer_create.
+Ownership: borrows the builder, which must outlive the writer; nothing is allocated, so there is no destroy. Strings
+  and values are copied into the builder during the call.
+Errors: a NULL builder, writer, key, text or value, a writer not created, a value without a key inside an object, a key
+  outside an object or after a key, an end that does not match the open container or leaves a key without a value, a
+  second top-level value, and finish before one complete value are programmer errors (assert in every build).
+Thread-safety: none; one thread at a time. A kept failure lives in the Nexus error pool, so do not reset the pool
+  between the writer's first call and its finish.
+Example:
+  writer = nexus_json_writer_create(&builder);
+  nexus_json_writer_object_begin(&writer);
+  nexus_json_writer_key(&writer, "cents");
+  nexus_json_writer_integer(&writer, 1250);
+  nexus_json_writer_object_end(&writer);
+  error = nexus_json_writer_finish(&writer);
+*/
+typedef struct NexusJsonWriter {
+  NexusStringBuilder *_builder;
+  NexusError         *_error;
+  uint32              _depth;
+  uint64              _object_levels;
+  uint64              _filled_levels;
+  boolean             _keyed;
+} NexusJsonWriter;
+
+/* Summary: a writer that appends to builder. */
+extern NexusJsonWriter nexus_json_writer_create(NexusStringBuilder *builder);
+
+/* Summary: opens an object. */
+extern void nexus_json_writer_object_begin(NexusJsonWriter *writer);
+
+/* Summary: closes the open object. */
+extern void nexus_json_writer_object_end(NexusJsonWriter *writer);
+
+/* Summary: opens an array. */
+extern void nexus_json_writer_array_begin(NexusJsonWriter *writer);
+
+/* Summary: closes the open array. */
+extern void nexus_json_writer_array_end(NexusJsonWriter *writer);
+
+/* Summary: writes the key of the open object's next value. */
+extern void nexus_json_writer_key(NexusJsonWriter *writer, const char *key);
+
+/* Summary: writes a string, escaped. */
+extern void nexus_json_writer_string(NexusJsonWriter *writer, const char *text);
+
+/* Summary: writes an integer, exactly. */
+extern void nexus_json_writer_integer(NexusJsonWriter *writer, int64 value);
+
+/* Summary: writes true or false. */
+extern void nexus_json_writer_boolean(NexusJsonWriter *writer, boolean value);
+
+/* Summary: writes null. */
+extern void nexus_json_writer_null(NexusJsonWriter *writer);
+
+/*
+Summary: writes a real with 17 significant digits, so that reading it back gives the same double.
+Description: 0.1 is written 0.10000000000000001. A whole value of small magnitude is written without fraction or
+  exponent ("2"), and so parses with the integer field set. An infinity or a NaN, which JSON cannot express, is a
+  failure.
+*/
+extern void nexus_json_writer_real(NexusJsonWriter *writer, real64 value);
+
+/*
+Summary: writes a whole value tree, such as nexus_json_parse returns.
+Description: a number is written from its text, so no digits change; its integer and real fields are not read. Strings
+  are escaped afresh and members keep their order, so parsing the result gives an equal tree. A number text that is not
+  a JSON number is a failure, as is a tree that nests past 64 levels together with the containers already open. In a
+  tree built by hand the range of a number and the repeating of a key are not checked.
+*/
+extern void nexus_json_writer_value(NexusJsonWriter *writer, const NexusJson *value);
+
+/*
+Summary: the first failure, or success when one complete value was written.
+Errors: returns NEXUS_STRINGS_ERROR_CAPACITY_EXCEEDED for a full builder and NEXUS_JSON_ERROR_REFUSED for what the
+  writer refuses. Finishing before one complete value, with no failure kept, is a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD NexusError *nexus_json_writer_finish(NexusJsonWriter *writer);
 
 /*
 Summary: writes byte_count as a human-readable IEC binary size (B, KiB, MiB, GiB, TiB -- 1024-based).
