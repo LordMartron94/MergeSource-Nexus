@@ -14804,7 +14804,7 @@ destroying.
 #define NEXUS_ERROR_THREADS_FACILITY NEXUS_PROGRAM_ERROR_FACILITY_IDENTIFIER_CREATE('T', 'H', 'R', 'D')
 ```
 
-the facility identifier for synthetic threads-subsystem errors -- currently just sending on a closed NexusChannel, which isn't an OS errno condition.
+the facility identifier for the threads subsystem's own errors, those not passed through from errno.
 
 ### `NexusThreadsErrorCategory`
 
@@ -14821,7 +14821,9 @@ categories within NexusThreadsError; currently just NTEC_GENERIC.
 ### `NEXUS_THREADS_ERROR_LIST`
 
 ```c
-#define NEXUS_THREADS_ERROR_LIST(X, library, facility) X(NEXUS_THREADS_ERROR_CHANNEL_CLOSED, NTEC_GENERIC, 1, library, facility)
+#define NEXUS_THREADS_ERROR_LIST(X, library, facility)                                                                                               \
+  X(NEXUS_THREADS_ERROR_CHANNEL_CLOSED, NTEC_GENERIC, 1, library, facility)                                                                          \
+  X(NEXUS_THREADS_ERROR_PRIORITY_NOT_LOWERED, NTEC_GENERIC, 2, library, facility)
 ```
 
 ### `NexusThreadsError`
@@ -14916,6 +14918,34 @@ thread and its handle leak.
 **Ownership:** success consumes thread; failure preserves it for a later join.
 
 **Errors:** NULL thread asserts; otherwise returns the OS join error.
+
+### `nexus_threads_priority_lower`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_threads_priority_lower(void);
+```
+
+lowers the calling thread's scheduling priority, so it gives way to the process's other threads when they want the same processors.
+
+```text
+for background work such as a long search:
+  static void search_worker(void *user_data) {
+    NexusError *error = nexus_threads_priority_lower();
+    if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) { ... log it and search at normal priority ... }
+    ...
+  }
+The thread stays low until it ends; an unprivileged thread cannot raise itself again on every platform, so there is no call that does.
+Call it from a thread you own, never from a NexusThreadsPool job: nexus_threads_pool_group_wait and range_run also run jobs on the
+calling thread, which would stay low. Calling it again changes nothing.
+Linux: nice 19. Windows: THREAD_PRIORITY_LOWEST. macOS: QOS_CLASS_UTILITY.
+Whether a thread created by a lowered thread starts low differs between platforms (it does on Linux): call this in each thread that must be low.
+```
+
+**Errors:** GLOBAL_NEXUS_THREADS_ERROR_PRIORITY_NOT_LOWERED when the operating system refuses; the message carries its error number.
+
+**Thread-safety:** affects only the calling thread.
+
+**Platform:** Linux, Windows and macOS only.
 
 ### `nexus_threads_mutex_create`
 
