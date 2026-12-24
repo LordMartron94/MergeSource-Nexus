@@ -94,6 +94,7 @@ if(BUILD_TESTING AND nexus_test_sources)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_platform_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_line_editor_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_executable_snapshot_tests.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_threads_priority_tests.c"
     )
     add_executable(nexus_tests ${nexus_test_sources})
     target_link_libraries(nexus_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
@@ -186,6 +187,11 @@ if(BUILD_TESTING AND nexus_test_sources)
     target_link_libraries(nexus_network_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
     add_test(NAME nexus_network_tests COMMAND nexus_network_tests)
     set_tests_properties(nexus_network_tests PROPERTIES TIMEOUT 30 SKIP_RETURN_CODE 77)
+
+    add_executable(nexus_threads_priority_tests tests/n_threads_priority_tests.c)
+    target_link_libraries(nexus_threads_priority_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
+    add_test(NAME nexus_threads_priority_tests COMMAND nexus_threads_priority_tests)
+    set_tests_properties(nexus_threads_priority_tests PROPERTIES TIMEOUT 30)
 
     add_executable(nexus_mapping_tests tests/n_mapping_tests.c)
     target_link_libraries(nexus_mapping_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
