@@ -50,10 +50,10 @@ static int network_test_addresses(void) {
   saved = address;
   error = nexus_network_address_parse("127.0.0.1", 0U, 4U, &address);
   N_NETWORK_TEST_CHECK(error->code == GLOBAL_NEXUS_NETWORK_ERROR_INVALID_ADDRESS && address.family == saved.family && address.port == saved.port &&
-                       address.scope_id == saved.scope_id && memcmp(address.bytes, saved.bytes, sizeof(saved.bytes)) == 0);
+                       address.scope_id == saved.scope_id && memcmp(address.bytes, saved.bytes, NEXUS_SIZEOF(saved.bytes)) == 0);
   error = nexus_network_address_parse("not an IP", 0U, 0U, &address);
   N_NETWORK_TEST_CHECK(error->code == GLOBAL_NEXUS_NETWORK_ERROR_INVALID_ADDRESS && address.family == saved.family && address.port == saved.port &&
-                       address.scope_id == saved.scope_id && memcmp(address.bytes, saved.bytes, sizeof(saved.bytes)) == 0);
+                       address.scope_id == saved.scope_id && memcmp(address.bytes, saved.bytes, NEXUS_SIZEOF(saved.bytes)) == 0);
   error = nexus_network_address_format(&address, host, 2U);
   N_NETWORK_TEST_CHECK(error->code == GLOBAL_NEXUS_NETWORK_ERROR_BUFFER_TOO_SMALL && host[0] == '\0');
 
@@ -74,7 +74,7 @@ static int network_test_addresses(void) {
   error       = nexus_network_addresses_resolve(NULL, 0U, NNF_ANY, NNP_TCP, TRUE, resolved, 1U, &count);
   N_NETWORK_TEST_CHECK(error->code == GLOBAL_NEXUS_NETWORK_ERROR_BUFFER_TOO_SMALL && count == 2U);
   N_NETWORK_TEST_CHECK(resolved[0].family == saved.family && resolved[0].port == saved.port && resolved[0].scope_id == saved.scope_id &&
-                       memcmp(resolved[0].bytes, saved.bytes, sizeof(saved.bytes)) == 0);
+                       memcmp(resolved[0].bytes, saved.bytes, NEXUS_SIZEOF(saved.bytes)) == 0);
   N_NETWORK_TEST_OK(nexus_network_addresses_resolve(NULL, 0U, NNF_ANY, NNP_TCP, TRUE, resolved, 8U, &count));
   N_NETWORK_TEST_CHECK(count == 2U);
 

@@ -114,8 +114,8 @@ NexusProcessArguments *nexus_process_arguments_create(void) {
 
 void nexus_process_arguments_append(NexusProcessArguments *arguments, const char *argument) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_arguments_append");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(arguments != NULL, "process_arguments_append: arguments must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(argument != NULL, "process_arguments_append: argument must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(arguments != NULL, "process_arguments_append: arguments must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(argument != NULL, "process_arguments_append: argument must not be NULL");
 
   n_process_entries_append(arguments->entries, n_process_text_copy(argument, (uint_large)nexus_strings_string_length_get(argument)));
 
@@ -128,8 +128,8 @@ void nexus_process_arguments_append_formatted(NexusProcessArguments *arguments, 
   char   *argument;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_arguments_append_formatted");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(arguments != NULL, "process_arguments_append_formatted: arguments must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(format != NULL, "process_arguments_append_formatted: format must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(arguments != NULL, "process_arguments_append_formatted: arguments must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(format != NULL, "process_arguments_append_formatted: format must not be NULL");
 
   /* Two independent va_start/va_end pairs, one to measure and one to write: -std=c89 has no
      va_copy, and a va_list cannot be walked twice (see nexus_strings_string_builder_append_formatted). */
@@ -154,7 +154,7 @@ const char *const *nexus_process_arguments_array_get(const NexusProcessArguments
   const char *const *array;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_arguments_array_get");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(arguments != NULL, "process_arguments_array_get: arguments must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(arguments != NULL, "process_arguments_array_get: arguments must not be NULL");
 
   array = (const char *const *)nexus_data_list_data_get_const(arguments->entries);
 
@@ -187,11 +187,11 @@ void nexus_process_environment_set(NexusProcessEnvironment *environment, const c
   char      *entry;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_set");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_set: environment must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name != NULL, "process_environment_set: name must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(value != NULL, "process_environment_set: value must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name[0] != '\0', "process_environment_set: name must not be empty");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(!nexus_strings_string_contains(name, "="), "process_environment_set: name '%s' must not contain '='", name);
+  NEXUS_PROGRAM_PRECONDITION(environment != NULL, "process_environment_set: environment must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(name != NULL, "process_environment_set: name must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(value != NULL, "process_environment_set: value must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(name[0] != '\0', "process_environment_set: name must not be empty");
+  NEXUS_PROGRAM_PRECONDITION(!nexus_strings_string_contains(name, "="), "process_environment_set: name '%s' must not contain '='", name);
 
   name_length  = (uint_large)nexus_strings_string_length_get(name);
   value_length = (uint_large)nexus_strings_string_length_get(value);
@@ -218,12 +218,11 @@ void nexus_process_environment_set_formatted(NexusProcessEnvironment *environmen
   char      *entry;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_set_formatted");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_set_formatted: environment must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name != NULL, "process_environment_set_formatted: name must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(format != NULL, "process_environment_set_formatted: format must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name[0] != '\0', "process_environment_set_formatted: name must not be empty");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(!nexus_strings_string_contains(name, "="), "process_environment_set_formatted: name '%s' must not contain '='",
-                                    name);
+  NEXUS_PROGRAM_PRECONDITION(environment != NULL, "process_environment_set_formatted: environment must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(name != NULL, "process_environment_set_formatted: name must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(format != NULL, "process_environment_set_formatted: format must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(name[0] != '\0', "process_environment_set_formatted: name must not be empty");
+  NEXUS_PROGRAM_PRECONDITION(!nexus_strings_string_contains(name, "="), "process_environment_set_formatted: name '%s' must not contain '='", name);
 
   name_length = (uint_large)nexus_strings_string_length_get(name);
 
@@ -249,10 +248,10 @@ void nexus_process_environment_set_formatted(NexusProcessEnvironment *environmen
 
 void nexus_process_environment_unset(NexusProcessEnvironment *environment, const char *name) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_unset");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_unset: environment must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name != NULL, "process_environment_unset: name must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(name[0] != '\0', "process_environment_unset: name must not be empty");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(!nexus_strings_string_contains(name, "="), "process_environment_unset: name '%s' must not contain '='", name);
+  NEXUS_PROGRAM_PRECONDITION(environment != NULL, "process_environment_unset: environment must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(name != NULL, "process_environment_unset: name must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(name[0] != '\0', "process_environment_unset: name must not be empty");
+  NEXUS_PROGRAM_PRECONDITION(!nexus_strings_string_contains(name, "="), "process_environment_unset: name '%s' must not contain '='", name);
 
   n_process_environment_entry_place(environment->entries, name, (uint_large)nexus_strings_string_length_get(name), NULL);
 
@@ -263,7 +262,7 @@ const char *const *nexus_process_environment_array_get(const NexusProcessEnviron
   const char *const *array;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_environment_array_get");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(environment != NULL, "process_environment_array_get: environment must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(environment != NULL, "process_environment_array_get: environment must not be NULL");
 
   array = (const char *const *)nexus_data_list_data_get_const(environment->entries);
 
@@ -473,13 +472,13 @@ static void n_process_child_run(const NexusProcessSpawnOptions *options, const c
   if ((stdin_child_fd >= 0 && dup2(stdin_child_fd, STDIN_FILENO) < 0) || (stdout_child_fd >= 0 && dup2(stdout_child_fd, STDOUT_FILENO) < 0) ||
       (stderr_child_fd >= 0 && dup2(stderr_child_fd, STDERR_FILENO) < 0)) {
     failure_errno = errno;
-    (void)write(error_pipe_write_fd, &failure_errno, sizeof(failure_errno));
+    (void)write(error_pipe_write_fd, &failure_errno, NEXUS_SIZEOF(failure_errno));
     _exit(127);
   }
 
   if (options->working_directory != NULL && chdir(options->working_directory) != 0) {
     failure_errno = errno;
-    (void)write(error_pipe_write_fd, &failure_errno, sizeof(failure_errno));
+    (void)write(error_pipe_write_fd, &failure_errno, NEXUS_SIZEOF(failure_errno));
     _exit(127);
   }
 
@@ -487,7 +486,7 @@ static void n_process_child_run(const NexusProcessSpawnOptions *options, const c
 
   /* execve only returns on failure. */
   failure_errno = errno;
-  (void)write(error_pipe_write_fd, &failure_errno, sizeof(failure_errno));
+  (void)write(error_pipe_write_fd, &failure_errno, NEXUS_SIZEOF(failure_errno));
   _exit(127);
 }
 
@@ -557,10 +556,10 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
   NexusProcess *process;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_spawn");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(options != NULL, "process_spawn: options must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_process != NULL, "process_spawn: out_process must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(options->argv != NULL && options->argv[0] != NULL,
-                                    "process_spawn: options->argv must be non-NULL with a non-NULL argv[0]");
+  NEXUS_PROGRAM_PRECONDITION(options != NULL, "process_spawn: options must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_process != NULL, "process_spawn: out_process must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(options->argv != NULL && options->argv[0] != NULL,
+                             "process_spawn: options->argv must be non-NULL with a non-NULL argv[0]");
 
   /* Before any descriptor is opened, so a program that cannot be found has nothing to clean up. */
   resolve_errno = n_process_program_resolve(options->argv[0], options->envp, program_path, NEXUS_SIZEOF(program_path), &program);
@@ -684,7 +683,7 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
 
   /* Blocks until the child either exec's (pipe closes via O_CLOEXEC, read returns 0) or reports
      a setup/exec errno -- both happen within microseconds of fork, never an open-ended wait. */
-  bytes_read = read(error_pipe_fds[0], &child_errno, sizeof(child_errno));
+  bytes_read = read(error_pipe_fds[0], &child_errno, NEXUS_SIZEOF(child_errno));
   (void)close(error_pipe_fds[0]);
 
   if (bytes_read > 0) {
@@ -801,9 +800,9 @@ NexusError *nexus_process_poll(NexusProcess *process, NexusProcessExitStatus *ou
   NexusError   *error;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_poll");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(process != NULL, "process_poll: process must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_status != NULL, "process_poll: out_status must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_has_exited != NULL, "process_poll: out_has_exited must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(process != NULL, "process_poll: process must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_status != NULL, "process_poll: out_status must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_has_exited != NULL, "process_poll: out_has_exited must not be NULL");
 
   if (process->has_exited) {
     *out_status     = process->exit_status;
@@ -843,9 +842,9 @@ NexusError *nexus_process_wait(NexusProcess *process, int32 timeout_milliseconds
   NexusError   *error;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_wait");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(process != NULL, "process_wait: process must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_status != NULL, "process_wait: out_status must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_has_exited != NULL, "process_wait: out_has_exited must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(process != NULL, "process_wait: process must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_status != NULL, "process_wait: out_status must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_has_exited != NULL, "process_wait: out_has_exited must not be NULL");
 
   if (process->has_exited) {
     *out_status     = process->exit_status;
@@ -915,15 +914,15 @@ NexusError *nexus_process_communicate(NexusProcess *process, const void *stdin_d
   NexusError   *error;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_communicate");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(process != NULL, "process_communicate: process must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_status != NULL, "process_communicate: out_status must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_has_exited != NULL, "process_communicate: out_has_exited must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS((out_stdout != NULL) == (process->stdout_fd >= 0),
-                                    "process_communicate: out_stdout must be given if and only if stdout_mode was NEXUS_PROCESS_STREAM_PIPE");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS((out_stderr != NULL) == (process->stderr_fd >= 0),
-                                    "process_communicate: out_stderr must be given if and only if stderr_mode was NEXUS_PROCESS_STREAM_PIPE");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(stdin_size == 0 || process->stdin_fd >= 0,
-                                    "process_communicate: stdin_data/stdin_size given but stdin_mode was not NEXUS_PROCESS_STREAM_PIPE");
+  NEXUS_PROGRAM_PRECONDITION(process != NULL, "process_communicate: process must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_status != NULL, "process_communicate: out_status must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_has_exited != NULL, "process_communicate: out_has_exited must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION((out_stdout != NULL) == (process->stdout_fd >= 0),
+                             "process_communicate: out_stdout must be given if and only if stdout_mode was NEXUS_PROCESS_STREAM_PIPE");
+  NEXUS_PROGRAM_PRECONDITION((out_stderr != NULL) == (process->stderr_fd >= 0),
+                             "process_communicate: out_stderr must be given if and only if stderr_mode was NEXUS_PROCESS_STREAM_PIPE");
+  NEXUS_PROGRAM_PRECONDITION(stdin_size == 0 || process->stdin_fd >= 0,
+                             "process_communicate: stdin_data/stdin_size given but stdin_mode was not NEXUS_PROCESS_STREAM_PIPE");
 
   if (process->has_exited) {
     *out_status     = process->exit_status;
@@ -997,7 +996,7 @@ NexusError *nexus_process_communicate(NexusProcess *process, const void *stdin_d
     }
 
     if (stdout_index >= 0 && (poll_targets[stdout_index].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-      io_result = read(process->stdout_fd, read_buffer, sizeof(read_buffer));
+      io_result = read(process->stdout_fd, read_buffer, NEXUS_SIZEOF(read_buffer));
       if (io_result < 0) {
         error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("process_communicate: reading stdout failed for pid %ld", (long)process->pid);
         NEXUS_PROGRAM_CONTEXT_POP();
@@ -1012,7 +1011,7 @@ NexusError *nexus_process_communicate(NexusProcess *process, const void *stdin_d
     }
 
     if (stderr_index >= 0 && (poll_targets[stderr_index].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-      io_result = read(process->stderr_fd, read_buffer, sizeof(read_buffer));
+      io_result = read(process->stderr_fd, read_buffer, NEXUS_SIZEOF(read_buffer));
       if (io_result < 0) {
         error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("process_communicate: reading stderr failed for pid %ld", (long)process->pid);
         NEXUS_PROGRAM_CONTEXT_POP();
@@ -1046,8 +1045,8 @@ NexusError *nexus_process_signal(NexusProcess *process, NexusProcessSignal signa
   NexusError *error;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_signal");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(process != NULL, "process_signal: process must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(signal < NEXUS_PROCESS_SIGNAL_COUNT, "process_signal: invalid NexusProcessSignal: %d", (int)signal);
+  NEXUS_PROGRAM_PRECONDITION(process != NULL, "process_signal: process must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(signal < NEXUS_PROCESS_SIGNAL_COUNT, "process_signal: invalid NexusProcessSignal: %d", (int)signal);
 
   native_signal = n_process_native_signal_number_get(signal);
   if (n_process_pidfd_send_signal(process->pidfd, native_signal) != 0) {

@@ -645,8 +645,8 @@ typedef float f_real;
 
 #define NEXUS_SIZEOF(type)                             ((size_t)sizeof(type))
 #define NEXUS_OFFSETOF(type, field)                    ((size_t)offsetof(type, field))
-#define NEXUS_ARRAY_SIZE_BYTES(array)                  ((size_t)sizeof(array))
-#define NEXUS_ARRAY_SIZE_ELEMENTS(array)               ((uint64)sizeof(array) / (uint64)sizeof((array)[0]))
+#define NEXUS_ARRAY_SIZE_BYTES(array)                  (NEXUS_SIZEOF(array))
+#define NEXUS_ARRAY_SIZE_ELEMENTS(array)               ((uint64)NEXUS_SIZEOF(array) / (uint64)NEXUS_SIZEOF((array)[0]))
 #define NEXUS_MEMORY_OFFSET(base_pointer, byte_offset) ((void *)((byte *)(base_pointer) + (size_t)(byte_offset)))
 
 /*
@@ -669,11 +669,11 @@ template<> struct NexusSizeofOrZero_<void> {
 #endif
 
 #define NEXUS_ALIGNOF(type)                                                                                                                          \
-  ((size_t)(sizeof(struct {                                                                                                                          \
+  ((size_t)(NEXUS_SIZEOF(struct {                                                                                                                    \
               char c;                                                                                                                                \
               type t;                                                                                                                                \
             }) -                                                                                                                                     \
-            sizeof(type)))
+            NEXUS_SIZEOF(type)))
 
 /* ---------------------------------------------------------------------------- */
 /* INDEX FLATTENING                                                             */
@@ -946,7 +946,7 @@ Description: folds to 0 when the check passes and fails the build (illegal bitfi
 */
 #define NEXUS_INTERNAL_ERROR_IDENTIFIER_VALIDATE_UNPACKED(c1, c2, c3, c4)                                                                            \
   (0 *                                                                                                                                               \
-   sizeof(                                                                                                                                           \
+   NEXUS_SIZEOF(                                                                                                                                     \
        char[(((c1) >= 'A' && (c1) <= 'Z') && ((c2) >= 'A' && (c2) <= 'Z') && ((c3) >= 'A' && (c3) <= 'Z') && ((c4) >= 'A' && (c4) <= 'Z')) ? 1       \
                                                                                                                                            : -1]))
 
@@ -958,7 +958,8 @@ Description: same fold-to-0-or-fail-the-build idiom as
   validate against 2^20-1 via this, category and local code inside NEXUS_ERROR_LOCAL
   against their own narrower bounds).
 */
-#define NEXUS_INTERNAL_ERROR_IDENTIFIER_VALIDATE_PACKED(identifier, max) (0 * sizeof(char[((identifier) >= 0 && (identifier) <= (max)) ? 1 : -1]))
+#define NEXUS_INTERNAL_ERROR_IDENTIFIER_VALIDATE_PACKED(identifier, max)                                                                             \
+  (0 * NEXUS_SIZEOF(char[((identifier) >= 0 && (identifier) <= (max)) ? 1 : -1]))
 
 /*
 Summary: packs four A-Z characters into a 20-bit NexusErrorIdentifier; shared by the library/facility macros below.
@@ -7522,6 +7523,39 @@ extern f_real nexus_real_round_to_decimals(f_real value, uint32 decimal_places, 
 /* ---------------------------------------------------------------------------- */
 /* ============================================================================ */
 
+/*
+Summary: nexus_strings_character_is_digit, _is_letter and _is_alphanumeric classify one ASCII byte, whatever the locale.
+Returns: TRUE for '0' to '9', for 'a' to 'z' and 'A' to 'Z', and for either, respectively.
+*/
+static NEXUS_MAYBE_UNUSED boolean nexus_strings_character_is_digit(char character) {
+  return character >= '0' && character <= '9' ? TRUE : FALSE;
+}
+
+static NEXUS_MAYBE_UNUSED boolean nexus_strings_character_is_letter(char character) {
+  return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ? TRUE : FALSE;
+}
+
+static NEXUS_MAYBE_UNUSED boolean nexus_strings_character_is_alphanumeric(char character) {
+  return nexus_strings_character_is_digit(character) || nexus_strings_character_is_letter(character) ? TRUE : FALSE;
+}
+
+/* Summary: the value of a hexadecimal digit of either case, or -1 for any other byte. */
+static NEXUS_MAYBE_UNUSED int32 nexus_strings_character_hex_value(char character) {
+  if (nexus_strings_character_is_digit(character)) {
+    return character - '0';
+  }
+
+  if (character >= 'a' && character <= 'f') {
+    return character - 'a' + 10;
+  }
+
+  if (character >= 'A' && character <= 'F') {
+    return character - 'A' + 10;
+  }
+
+  return -1;
+}
+
 static NEXUS_MAYBE_UNUSED uint64 nexus_strings_string_length_get(const char *string) {
   const char *cursor = string;
 
@@ -8043,6 +8077,77 @@ extern const char *nexus_json_member_text_get(const NexusJson *object, const cha
 /* Summary: the integer of a number member, or fallback when it is absent, not a number or written with a fraction or exponent. */
 extern int64 nexus_json_member_integer_get(const NexusJson *object, const char *key, int64 fallback);
 
+/*
+Summary: the integer of a number member as a narrower or unsigned type.
+Returns: fallback when nexus_json_member_integer_get would, and when the integer does not fit the type. A
+  uint64 above the int64 range cannot be read, because nexus_json_parse refuses it.
+*/
+static NEXUS_MAYBE_UNUSED int8 nexus_json_member_int8_get(const NexusJson *object, const char *key, int8 fallback) {
+  int64 value = nexus_json_member_integer_get(object, key, fallback);
+
+  return value >= -128 && value <= 127 ? (int8)value : fallback;
+}
+
+static NEXUS_MAYBE_UNUSED int16 nexus_json_member_int16_get(const NexusJson *object, const char *key, int16 fallback) {
+  int64 value = nexus_json_member_integer_get(object, key, fallback);
+
+  return value >= -32768 && value <= 32767 ? (int16)value : fallback;
+}
+
+static NEXUS_MAYBE_UNUSED int32 nexus_json_member_int32_get(const NexusJson *object, const char *key, int32 fallback) {
+  int64 value = nexus_json_member_integer_get(object, key, fallback);
+
+  return value >= (-2147483647 - 1) && value <= 2147483647 ? (int32)value : fallback;
+}
+
+static NEXUS_MAYBE_UNUSED uint8 nexus_json_member_uint8_get(const NexusJson *object, const char *key, uint8 fallback) {
+  int64 value = nexus_json_member_integer_get(object, key, -1);
+
+  return value >= 0 && (uint64)value <= 255U ? (uint8)value : fallback;
+}
+
+static NEXUS_MAYBE_UNUSED uint16 nexus_json_member_uint16_get(const NexusJson *object, const char *key, uint16 fallback) {
+  int64 value = nexus_json_member_integer_get(object, key, -1);
+
+  return value >= 0 && (uint64)value <= 65535U ? (uint16)value : fallback;
+}
+
+static NEXUS_MAYBE_UNUSED uint32 nexus_json_member_uint32_get(const NexusJson *object, const char *key, uint32 fallback) {
+  int64 value = nexus_json_member_integer_get(object, key, -1);
+
+  return value >= 0 && (uint64)value <= 4294967295U ? (uint32)value : fallback;
+}
+
+static NEXUS_MAYBE_UNUSED uint64 nexus_json_member_uint64_get(const NexusJson *object, const char *key, uint64 fallback) {
+  int64 value = nexus_json_member_integer_get(object, key, -1);
+
+  return value >= 0 ? (uint64)value : fallback;
+}
+
+/* Summary: the double of a number member, however it is written, or fallback when it is absent or not a number. */
+static NEXUS_MAYBE_UNUSED real64 nexus_json_member_real64_get(const NexusJson *object, const char *key, real64 fallback) {
+  const NexusJson *value = nexus_json_member_get(object, key);
+
+  return value != NULL && value->kind == NJK_NUMBER ? value->real : fallback;
+}
+
+/*
+Summary: like nexus_json_member_real64_get, rounded to a float.
+Returns: fallback also for a finite number beyond the range of a float.
+*/
+static NEXUS_MAYBE_UNUSED real32 nexus_json_member_real32_get(const NexusJson *object, const char *key, real32 fallback) {
+  real64 value = nexus_json_member_real64_get(object, key, (real64)fallback);
+
+  return value >= -(real64)REAL32_MAX_VAL && value <= (real64)REAL32_MAX_VAL ? (real32)value : fallback;
+}
+
+/* Summary: the value of a true or false member, or fallback when it is absent or neither. */
+static NEXUS_MAYBE_UNUSED boolean nexus_json_member_boolean_get(const NexusJson *object, const char *key, boolean fallback) {
+  const NexusJson *value = nexus_json_member_get(object, key);
+
+  return value != NULL && value->kind == NJK_BOOLEAN ? value->boolean_value : fallback;
+}
+
 /* Summary: appends text to a string builder as a JSON string literal (quoted, with the escapes JSON needs); UTF-8 passes through. */
 extern NEXUS_NODISCARD NexusError *nexus_json_quote_append(NexusStringBuilder *builder, const char *text);
 
@@ -8054,8 +8159,8 @@ Description:
   once finish succeeds.
   The first failure stops the writer: every later call writes nothing and skips its checks of call order, and finish
   returns that failure. What the builder then holds is incomplete and must not be used. Failures are a full fixed
-  builder, nesting over 64 arrays or objects, a string or key that is not UTF-8, and what nexus_json_writer_real and
-  nexus_json_writer_value refuse. So a written text is one nexus_json_parse reads, save that keys are not checked for
+  builder, nesting over 64 arrays or objects, a string or key that is not UTF-8, and what nexus_json_writer_real64,
+  nexus_json_writer_uint64 and nexus_json_writer_value refuse. So a written text is one nexus_json_parse reads, save that keys are not checked for
   repeats.
   The fields belong to the writer. Zero-initialization is not enough: use nexus_json_writer_create.
 Ownership: borrows the builder, which must outlive the writer; nothing is allocated, so there is no destroy. Strings
@@ -8081,7 +8186,7 @@ Example:
   writer = nexus_json_writer_create(&builder);
   nexus_json_writer_object_begin(&writer);
   nexus_json_writer_key(&writer, "cents");
-  nexus_json_writer_integer(&writer, 1250);
+  nexus_json_writer_int64(&writer, 1250);
   nexus_json_writer_object_end(&writer);
   error = nexus_json_writer_finish(&writer);
 */
@@ -8136,12 +8241,46 @@ Errors: a NULL text is a programmer error (asserts); a NULL writer or one not cr
 extern void nexus_json_writer_string(NexusJsonWriter *writer, const char *text);
 
 /*
-Summary: writes an integer, exactly.
+Summary: writes a signed integer, exactly.
 Ownership: borrows writer for the call.
 Errors: a NULL writer or one not created is a programmer error (asserts), and so, while the writer
   has no failure, is a value without a key inside an object or a second top-level value (assert).
 */
-extern void nexus_json_writer_integer(NexusJsonWriter *writer, int64 value);
+extern void nexus_json_writer_int64(NexusJsonWriter *writer, int64 value);
+
+/*
+Summary: writes an unsigned integer, exactly.
+Description: a value above the int64 range is a failure finish returns, since nexus_json_parse would refuse the text.
+Ownership: borrows writer for the call.
+Errors: a NULL writer or one not created is a programmer error (asserts), and so, while the writer
+  has no failure, is a value without a key inside an object or a second top-level value (assert).
+*/
+extern void nexus_json_writer_uint64(NexusJsonWriter *writer, uint64 value);
+
+/* Summary: the narrower integer types; each behaves as the 64-bit writer of its signedness. */
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_int8(NexusJsonWriter *writer, int8 value) {
+  nexus_json_writer_int64(writer, value);
+}
+
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_int16(NexusJsonWriter *writer, int16 value) {
+  nexus_json_writer_int64(writer, value);
+}
+
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_int32(NexusJsonWriter *writer, int32 value) {
+  nexus_json_writer_int64(writer, value);
+}
+
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_uint8(NexusJsonWriter *writer, uint8 value) {
+  nexus_json_writer_uint64(writer, value);
+}
+
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_uint16(NexusJsonWriter *writer, uint16 value) {
+  nexus_json_writer_uint64(writer, value);
+}
+
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_uint32(NexusJsonWriter *writer, uint32 value) {
+  nexus_json_writer_uint64(writer, value);
+}
 
 /*
 Summary: writes true or false.
@@ -8169,7 +8308,12 @@ Errors: an infinity or a NaN, which JSON cannot express, is a failure finish ret
   a NULL writer or one not created is a programmer error (asserts), and so, while the writer
   has no failure, is a value without a key inside an object or a second top-level value (assert).
 */
-extern void nexus_json_writer_real(NexusJsonWriter *writer, real64 value);
+extern void nexus_json_writer_real64(NexusJsonWriter *writer, real64 value);
+
+/* Summary: nexus_json_writer_real64 for a float, which widens exactly, so reading it back gives the same float. */
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_real32(NexusJsonWriter *writer, real32 value) {
+  nexus_json_writer_real64(writer, (real64)value);
+}
 
 /*
 Summary: writes a whole value tree, such as nexus_json_parse returns.
@@ -8747,7 +8891,7 @@ Thread-safety: inherits the Nexus memory and error systems' policies.
                                                                                                                                                      \
     buffer = stack_buffer;                                                                                                                           \
                                                                                                                                                      \
-    if (string_size >= sizeof(stack_buffer)) {                                                                                                       \
+    if (string_size >= NEXUS_SIZEOF(stack_buffer)) {                                                                                                 \
       buffer = (char *)nexus_memory_allocate(string_size + 1);                                                                                       \
     }                                                                                                                                                \
                                                                                                                                                      \

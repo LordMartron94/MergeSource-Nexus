@@ -9,8 +9,8 @@ NexusError *nexus_stack_create(uint_large usable_size, NexusStack *out_stack) {
   NexusError *error;
 
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_stack_create");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_stack != NULL, "stack_create: out_stack must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(usable_size > 0, "stack_create: usable_size must be > 0");
+  NEXUS_PROGRAM_PRECONDITION(out_stack != NULL, "stack_create: out_stack must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(usable_size > 0, "stack_create: usable_size must be > 0");
 
   page_size = nexus_memory_page_size_get();
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(usable_size <= UINT_LARGE_MAX_VAL - (page_size - 1), "stack_create: usable_size overflows page alignment");

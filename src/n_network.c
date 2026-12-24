@@ -46,7 +46,7 @@ static socklen_t n_network_address_native_get(const NexusNetworkAddress *address
     ipv4->sin_port   = htons(address->port);
     nexus_memory_bytes_copy(address->bytes, &ipv4->sin_addr, 4U);
 
-    return (socklen_t)sizeof(*ipv4);
+    return (socklen_t)NEXUS_SIZEOF(*ipv4);
   }
 
   {
@@ -58,7 +58,7 @@ static socklen_t n_network_address_native_get(const NexusNetworkAddress *address
     ipv6->sin6_scope_id = address->scope_id;
     nexus_memory_bytes_copy(address->bytes, &ipv6->sin6_addr, 16U);
 
-    return (socklen_t)sizeof(*ipv6);
+    return (socklen_t)NEXUS_SIZEOF(*ipv6);
   }
 }
 
@@ -114,7 +114,7 @@ NexusError *nexus_network_address_format(const NexusNetworkAddress *address, cha
   NEXUS_PROGRAM_PRECONDITION(capacity > 0U, "network_address_format: zero capacity");
   out_host[0] = '\0';
 
-  if (inet_ntop(address->family == NNF_IPV4 ? AF_INET : AF_INET6, address->bytes, host, (socklen_t)sizeof(host)) == NULL) {
+  if (inet_ntop(address->family == NNF_IPV4 ? AF_INET : AF_INET6, address->bytes, host, (socklen_t)NEXUS_SIZEOF(host)) == NULL) {
     return NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_address_format: inet_ntop failed");
   }
 
@@ -156,7 +156,7 @@ NexusError *nexus_network_addresses_resolve(const char *host, uint16 port, Nexus
   hints.ai_socktype = protocol == NNP_TCP ? SOCK_STREAM : SOCK_DGRAM;
   hints.ai_protocol = protocol == NNP_TCP ? IPPROTO_TCP : IPPROTO_UDP;
   hints.ai_flags    = AI_NUMERICSERV | (passive ? AI_PASSIVE : 0);
-  (void)snprintf(service, sizeof(service), "%u", (unsigned int)port);
+  (void)snprintf(service, NEXUS_SIZEOF(service), "%u", (unsigned int)port);
   results = NULL;
   result  = getaddrinfo(host, service, &hints, &results);
 
@@ -233,7 +233,7 @@ NexusError *nexus_network_socket_create(NexusNetworkFamily family, NexusNetworkP
   if (family == NNF_IPV6) {
     enabled = 1;
 
-    if (setsockopt(descriptor, IPPROTO_IPV6, IPV6_V6ONLY, &enabled, (socklen_t)sizeof(enabled)) != 0) {
+    if (setsockopt(descriptor, IPPROTO_IPV6, IPV6_V6ONLY, &enabled, (socklen_t)NEXUS_SIZEOF(enabled)) != 0) {
       error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_socket_create: IPV6_V6ONLY failed");
       (void)close(descriptor);
 
@@ -321,7 +321,7 @@ NexusError *nexus_network_socket_accept(NexusNetworkSocket *listener, boolean no
   *out_socket  = NULL;
   *out_outcome = NNO_COMPLETE;
   nexus_memory_bytes_clear(&native, NEXUS_SIZEOF(native));
-  length = (socklen_t)sizeof(native);
+  length = (socklen_t)NEXUS_SIZEOF(native);
 
   do {
     descriptor = accept4(listener->fd, (struct sockaddr *)(void *)&native, &length, SOCK_CLOEXEC | (nonblocking ? SOCK_NONBLOCK : 0));
@@ -405,7 +405,7 @@ NexusError *nexus_network_socket_connect_finish(NexusNetworkSocket *socket, Nexu
     return NEXUS_PROGRAM_ERROR_SUCCESS();
   }
 
-  length = (socklen_t)sizeof(pending_error);
+  length = (socklen_t)NEXUS_SIZEOF(pending_error);
 
   if (getsockopt(socket->fd, SOL_SOCKET, SO_ERROR, &pending_error, &length) != 0) {
     return NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_socket_connect_finish: SO_ERROR failed");
@@ -426,7 +426,7 @@ NexusError *nexus_network_socket_local_address_get(NexusNetworkSocket *socket, N
 
   NEXUS_PROGRAM_PRECONDITION(socket != NULL && out_address != NULL, "network_socket_local_address_get: NULL pointer");
   nexus_memory_bytes_clear(&native, NEXUS_SIZEOF(native));
-  length = (socklen_t)sizeof(native);
+  length = (socklen_t)NEXUS_SIZEOF(native);
 
   if (getsockname(socket->fd, (struct sockaddr *)(void *)&native, &length) != 0) {
     return NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_socket_local_address_get: getsockname failed");
@@ -443,7 +443,7 @@ NexusError *nexus_network_socket_peer_address_get(NexusNetworkSocket *socket, Ne
 
   NEXUS_PROGRAM_PRECONDITION(socket != NULL && out_address != NULL, "network_socket_peer_address_get: NULL pointer");
   nexus_memory_bytes_clear(&native, NEXUS_SIZEOF(native));
-  length = (socklen_t)sizeof(native);
+  length = (socklen_t)NEXUS_SIZEOF(native);
 
   if (getpeername(socket->fd, (struct sockaddr *)(void *)&native, &length) != 0) {
     return NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_socket_peer_address_get: getpeername failed");
@@ -562,7 +562,7 @@ NexusError *nexus_network_socket_receive_from(NexusNetworkSocket *socket, void *
   *out_size    = 0U;
   *out_outcome = NNO_COMPLETE;
   nexus_memory_bytes_clear(&native, NEXUS_SIZEOF(native));
-  length = (socklen_t)sizeof(native);
+  length = (socklen_t)NEXUS_SIZEOF(native);
 
   do {
     result = recvfrom(socket->fd, bytes, (size_t)capacity, MSG_TRUNC, (struct sockaddr *)(void *)&native, &length);
@@ -659,7 +659,7 @@ NexusError *nexus_network_socket_option_set(NexusNetworkSocket *socket, NexusNet
                              "network_socket_option_set: invalid value");
   native_value = (int)value;
 
-  if (setsockopt(socket->fd, level, native_option, &native_value, (socklen_t)sizeof(native_value)) != 0) {
+  if (setsockopt(socket->fd, level, native_option, &native_value, (socklen_t)NEXUS_SIZEOF(native_value)) != 0) {
     return NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_socket_option_set: setsockopt failed");
   }
 
@@ -674,7 +674,7 @@ NexusError *nexus_network_socket_option_get(NexusNetworkSocket *socket, NexusNet
 
   n_network_socket_option_native_get(socket, option, &level, &native_option);
   NEXUS_PROGRAM_PRECONDITION(out_value != NULL, "network_socket_option_get: NULL output");
-  length = (socklen_t)sizeof(native_value);
+  length = (socklen_t)NEXUS_SIZEOF(native_value);
 
   if (getsockopt(socket->fd, level, native_option, &native_value, &length) != 0) {
     return NEXUS_PROGRAM_ERROR_FROM_ERRNO("network_socket_option_get: getsockopt failed");
@@ -688,11 +688,11 @@ NexusError *nexus_network_socket_option_get(NexusNetworkSocket *socket, NexusNet
 NexusNetworkWaitSet *nexus_network_wait_set_create(uint32 capacity) {
   NexusNetworkWaitSet *set;
 
-  NEXUS_PROGRAM_PRECONDITION(capacity > 0U && (uint_large)capacity + 1U <= (uint_large)((size_t)-1) / (uint_large)sizeof(struct pollfd),
+  NEXUS_PROGRAM_PRECONDITION(capacity > 0U && (uint_large)capacity + 1U <= (uint_large)((size_t)-1) / (uint_large)NEXUS_SIZEOF(struct pollfd),
                              "network_wait_set_create: invalid capacity");
   set              = (NexusNetworkWaitSet *)nexus_memory_allocate(NEXUS_SIZEOF(*set));
   set->capacity    = capacity;
-  set->descriptors = (struct pollfd *)nexus_memory_allocate(((uint_large)capacity + 1U) * (uint_large)sizeof(struct pollfd));
+  set->descriptors = (struct pollfd *)nexus_memory_allocate(((uint_large)capacity + 1U) * (uint_large)NEXUS_SIZEOF(struct pollfd));
   set->wake_fd     = eventfd(0U, EFD_CLOEXEC | EFD_NONBLOCK);
 
   set->woken = FALSE;
@@ -721,7 +721,7 @@ void nexus_network_wait_set_wake(NexusNetworkWaitSet *set) {
   increment = 1U;
 
   for (;;) {
-    written = (int64)write(set->wake_fd, &increment, sizeof(increment));
+    written = (int64)write(set->wake_fd, &increment, NEXUS_SIZEOF(increment));
 
     if (written >= 0 || errno != EINTR) {
       break;
@@ -729,7 +729,7 @@ void nexus_network_wait_set_wake(NexusNetworkWaitSet *set) {
   }
 
   /* EAGAIN means the counter is full, so a wake is already pending. */
-  NEXUS_PROGRAM_ASSERT_ALWAYS(written == (int64)sizeof(increment) || errno == EAGAIN, "network_wait_set_wake: eventfd write failed");
+  NEXUS_PROGRAM_ASSERT_ALWAYS(written == (int64)NEXUS_SIZEOF(increment) || errno == EAGAIN, "network_wait_set_wake: eventfd write failed");
 }
 
 boolean nexus_network_wait_set_woken_take(NexusNetworkWaitSet *set) {
@@ -827,7 +827,7 @@ NexusError *nexus_network_wait(NexusNetworkWaitSet *set, NexusNetworkWaitEntry *
     uint64 wakes;
 
     /* One read empties the counter, so every wake so far merges into this wait. */
-    NEXUS_PROGRAM_ASSERT_ALWAYS(read(set->wake_fd, &wakes, sizeof(wakes)) == (ssize_t)sizeof(wakes), "network_wait: eventfd read failed");
+    NEXUS_PROGRAM_ASSERT_ALWAYS(read(set->wake_fd, &wakes, NEXUS_SIZEOF(wakes)) == (ssize_t)NEXUS_SIZEOF(wakes), "network_wait: eventfd read failed");
     set->woken = TRUE;
   }
 

@@ -131,18 +131,20 @@ static int nexus_test_platform_descriptor_pipe(void) {
     return nexus_test_fail(1220);
   }
 
-  if (nexus_platform_descriptor_write(writer, text, sizeof(text) - 1U, &count)->code != GLOBAL_NEXUS_ERROR_SUCCESS || count != sizeof(text) - 1U) {
+  if (nexus_platform_descriptor_write(writer, text, NEXUS_SIZEOF(text) - 1U, &count)->code != GLOBAL_NEXUS_ERROR_SUCCESS ||
+      count != NEXUS_SIZEOF(text) - 1U) {
     return nexus_test_fail(1221);
   }
 
-  if (nexus_platform_descriptor_read(reader, buffer, sizeof(buffer), &count, &ended)->code != GLOBAL_NEXUS_ERROR_SUCCESS ||
-      count != sizeof(text) - 1U || ended || !nexus_memory_bytes_equal(buffer, text, count)) {
+  if (nexus_platform_descriptor_read(reader, buffer, NEXUS_SIZEOF(buffer), &count, &ended)->code != GLOBAL_NEXUS_ERROR_SUCCESS ||
+      count != NEXUS_SIZEOF(text) - 1U || ended || !nexus_memory_bytes_equal(buffer, text, count)) {
     return nexus_test_fail(1222);
   }
 
   (void)nexus_platform_descriptor_close(writer);
 
-  if (nexus_platform_descriptor_read(reader, buffer, sizeof(buffer), &count, &ended)->code != GLOBAL_NEXUS_ERROR_SUCCESS || count != 0U || !ended) {
+  if (nexus_platform_descriptor_read(reader, buffer, NEXUS_SIZEOF(buffer), &count, &ended)->code != GLOBAL_NEXUS_ERROR_SUCCESS || count != 0U ||
+      !ended) {
     return nexus_test_fail(1223);
   }
 
@@ -155,7 +157,7 @@ static int nexus_test_platform_descriptor_pipe(void) {
 
   (void)nexus_platform_descriptor_close(reader);
 
-  if (nexus_platform_descriptor_write(writer, text, sizeof(text) - 1U, &count)->code == GLOBAL_NEXUS_ERROR_SUCCESS || count != 0U) {
+  if (nexus_platform_descriptor_write(writer, text, NEXUS_SIZEOF(text) - 1U, &count)->code == GLOBAL_NEXUS_ERROR_SUCCESS || count != 0U) {
     return nexus_test_fail(1225);
   }
 
@@ -230,11 +232,11 @@ static int nexus_test_errors_wrap(void) {
   }
 
 #ifdef NEXUS_PLATFORM_LINUX
-  if (getcwd(working_directory, sizeof(working_directory)) == NULL) {
+  if (getcwd(working_directory, NEXUS_SIZEOF(working_directory)) == NULL) {
     return nexus_test_fail(1310);
   }
 
-  formatted = nexus_strings_string_format_with_truncation(source_file, sizeof(source_file), "%s%schild/source.c", working_directory,
+  formatted = nexus_strings_string_format_with_truncation(source_file, NEXUS_SIZEOF(source_file), "%s%schild/source.c", working_directory,
                                                           working_directory[1] == '\0' ? "" : "/");
 
   if (formatted.truncated) {
@@ -246,63 +248,65 @@ static int nexus_test_errors_wrap(void) {
   displayed.code            = GLOBAL_NEXUS_ERROR_POOL_CAPACITY_REACHED;
   displayed.message         = "source display";
   displayed.contained_error = NULL;
-  rendered_length           = nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+  rendered_length           = nexus_program_errors_error_print(&displayed, rendered, NEXUS_SIZEOF(rendered));
 
-  if (rendered_length >= sizeof(rendered) || !nexus_strings_string_contains(rendered, "at child/source.c:42") || displayed.file != source_file) {
+  if (rendered_length >= NEXUS_SIZEOF(rendered) || !nexus_strings_string_contains(rendered, "at child/source.c:42") ||
+      displayed.file != source_file) {
     return nexus_test_fail(1312);
   }
 
-  if (nexus_program_errors_error_print(&displayed, truncated, sizeof(truncated)) != rendered_length || truncated[sizeof(truncated) - 1] != '\0') {
+  if (nexus_program_errors_error_print(&displayed, truncated, NEXUS_SIZEOF(truncated)) != rendered_length ||
+      truncated[NEXUS_SIZEOF(truncated) - 1] != '\0') {
     return nexus_test_fail(1313);
   }
 
   displayed.code = GLOBAL_NEXUS_ERROR_FORWARD;
-  (void)nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+  (void)nexus_program_errors_error_print(&displayed, rendered, NEXUS_SIZEOF(rendered));
 
   if (!nexus_strings_string_contains(rendered, "at child/source.c:42")) {
     return nexus_test_fail(1314);
   }
 
-  formatted = nexus_strings_string_format_with_truncation(source_file, sizeof(source_file), "%s-other/source.c", working_directory);
+  formatted = nexus_strings_string_format_with_truncation(source_file, NEXUS_SIZEOF(source_file), "%s-other/source.c", working_directory);
 
   if (formatted.truncated) {
     return nexus_test_fail(1315);
   }
 
-  (void)nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+  (void)nexus_program_errors_error_print(&displayed, rendered, NEXUS_SIZEOF(rendered));
 
   if (!nexus_strings_string_contains(rendered, working_directory[1] == '\0' ? source_file + 1 : source_file)) {
     return nexus_test_fail(1316);
   }
 
   displayed.file = "relative/source.c";
-  (void)nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+  (void)nexus_program_errors_error_print(&displayed, rendered, NEXUS_SIZEOF(rendered));
 
   if (!nexus_strings_string_contains(rendered, "at relative/source.c:42")) {
     return nexus_test_fail(1317);
   }
 
-  formatted = nexus_strings_string_format_with_truncation(source_file, sizeof(source_file), "%s\\outside.c", working_directory);
+  formatted = nexus_strings_string_format_with_truncation(source_file, NEXUS_SIZEOF(source_file), "%s\\outside.c", working_directory);
 
   if (formatted.truncated) {
     return nexus_test_fail(1318);
   }
 
   displayed.file = source_file;
-  (void)nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+  (void)nexus_program_errors_error_print(&displayed, rendered, NEXUS_SIZEOF(rendered));
 
   if (!nexus_strings_string_contains(rendered, working_directory[1] == '\0' ? source_file + 1 : source_file)) {
     return nexus_test_fail(1319);
   }
 
-  formatted = nexus_strings_string_format_with_truncation(source_file, sizeof(source_file), "%s%schild/../../outside.c", working_directory,
+  formatted = nexus_strings_string_format_with_truncation(source_file, NEXUS_SIZEOF(source_file), "%s%schild/../../outside.c", working_directory,
                                                           working_directory[1] == '\0' ? "" : "/");
 
   if (formatted.truncated) {
     return nexus_test_fail(1320);
   }
 
-  (void)nexus_program_errors_error_print(&displayed, rendered, sizeof(rendered));
+  (void)nexus_program_errors_error_print(&displayed, rendered, NEXUS_SIZEOF(rendered));
 
   if (!nexus_strings_string_contains(rendered, working_directory[1] == '\0' ? source_file + 1 : source_file)) {
     return nexus_test_fail(1321);
@@ -457,8 +461,8 @@ static int nexus_test_json(void) {
 
   nexus_data_arena_initialize(&arena);
 
-  if (nexus_json_parse(&arena, text, sizeof(text) - 1U, &root)->code != GLOBAL_NEXUS_ERROR_SUCCESS || root == NULL || root->kind != NJK_OBJECT ||
-      root->count != 3U) {
+  if (nexus_json_parse(&arena, text, NEXUS_SIZEOF(text) - 1U, &root)->code != GLOBAL_NEXUS_ERROR_SUCCESS || root == NULL ||
+      root->kind != NJK_OBJECT || root->count != 3U) {
     return nexus_test_fail(9001);
   }
 
@@ -1354,12 +1358,12 @@ static int nexus_test_data_contiguous(void) {
   const int           *items;
   uint_large           index;
 
-  array = nexus_data_array_view_create(values, sizeof(int), 3U);
+  array = nexus_data_array_view_create(values, NEXUS_SIZEOF(int), 3U);
   if (nexus_data_array_data_get(&array) != (void *)values || nexus_data_array_data_get_const(&array) != (const void *)values) {
     return nexus_test_fail(70);
   }
 
-  list = nexus_data_list_create(sizeof(int), 0U);
+  list = nexus_data_list_create(NEXUS_SIZEOF(int), 0U);
   if (nexus_data_list_data_get(list) != NULL) {
     return nexus_test_fail(71);
   }
@@ -1381,7 +1385,7 @@ static int nexus_test_data_contiguous(void) {
   }
   nexus_data_list_destroy(pointer_list);
 
-  stack = nexus_data_stack_create(sizeof(int), 0U);
+  stack = nexus_data_stack_create(NEXUS_SIZEOF(int), 0U);
   for (value = 1; value <= 3; value++) {
     nexus_data_stack_push(stack, &value);
   }
@@ -1392,7 +1396,7 @@ static int nexus_test_data_contiguous(void) {
   nexus_data_stack_destroy(stack);
 
   /* wrap the queue: fill 4 slots, drop 3, add 3 so head sits at slot 3 and the data straddles the end */
-  queue = nexus_data_queue_create(sizeof(int), 4U);
+  queue = nexus_data_queue_create(NEXUS_SIZEOF(int), 4U);
   if (nexus_data_queue_linearize(queue) == NULL) {
     return nexus_test_fail(75);
   }
@@ -1417,7 +1421,7 @@ static int nexus_test_data_contiguous(void) {
   nexus_data_queue_destroy(queue);
 
   /* overwrite-on-full ring: after 5 pushes into 3 slots the retained values are 3,4,5 with head mid-buffer */
-  ringbuffer = nexus_data_ringbuffer_create(sizeof(int), 3U);
+  ringbuffer = nexus_data_ringbuffer_create(NEXUS_SIZEOF(int), 3U);
   for (value = 1; value <= 5; value++) {
     nexus_data_ringbuffer_push(ringbuffer, &value);
   }
@@ -1732,12 +1736,13 @@ static int nexus_test_data(void) {
   int                     out_value;
   boolean                 inserted;
 
-  array = nexus_data_array_view_create(values, sizeof(int), 4U);
+  array = nexus_data_array_view_create(values, NEXUS_SIZEOF(int), 4U);
   nexus_data_array_sort(&array, nexus_test_compare_ints, NULL);
   if (values[0] != 1 || values[3] != 4 || !nexus_data_array_binary_search(&array, &values[2], nexus_test_compare_ints, NULL, NULL)) {
     return nexus_test_fail(40);
   }
-  list  = nexus_data_list_create(sizeof(int), 0U);
+
+  list  = nexus_data_list_create(NEXUS_SIZEOF(int), 0U);
   value = 7;
   nexus_data_list_append(list, &value);
   value = 8;
@@ -1746,14 +1751,14 @@ static int nexus_test_data(void) {
     return nexus_test_fail(41);
   }
   nexus_data_list_destroy(list);
-  queue = nexus_data_queue_create(sizeof(int), 1U);
+  queue = nexus_data_queue_create(NEXUS_SIZEOF(int), 1U);
   value = 9;
   nexus_data_queue_push(queue, &value);
   if (!nexus_data_queue_pop(queue, &out_value) || out_value != 9) {
     return nexus_test_fail(42);
   }
   nexus_data_queue_destroy(queue);
-  ringbuffer = nexus_data_ringbuffer_create(sizeof(int), 2U);
+  ringbuffer = nexus_data_ringbuffer_create(NEXUS_SIZEOF(int), 2U);
   value      = 1;
   nexus_data_ringbuffer_push(ringbuffer, &value);
   value = 2;
@@ -1763,7 +1768,7 @@ static int nexus_test_data(void) {
     return nexus_test_fail(43);
   }
   nexus_data_ringbuffer_destroy(ringbuffer);
-  priority_queue = nexus_data_priority_queue_create(sizeof(int), 0U, nexus_test_compare_ints, NULL);
+  priority_queue = nexus_data_priority_queue_create(NEXUS_SIZEOF(int), 0U, nexus_test_compare_ints, NULL);
   value          = 4;
   nexus_data_priority_queue_push(priority_queue, &value);
   value = 1;
@@ -1772,7 +1777,7 @@ static int nexus_test_data(void) {
     return nexus_test_fail(44);
   }
   nexus_data_priority_queue_destroy(priority_queue);
-  nexus_data_hashmap_config_initialize(&config, sizeof(key), sizeof(value));
+  nexus_data_hashmap_config_initialize(&config, NEXUS_SIZEOF(key), NEXUS_SIZEOF(value));
   config.seed_is_set = TRUE;
   config.seed        = 7U;
   error              = nexus_data_hashmap_create(&config, &hashmap);
@@ -1864,7 +1869,7 @@ static int nexus_test_process_run_captured(const NexusProcessSpawnOptions *optio
     return 1;
   }
 
-  capture = nexus_data_list_create(sizeof(byte), 0U);
+  capture = nexus_data_list_create(NEXUS_SIZEOF(byte), 0U);
   error   = nexus_process_communicate(process, NULL, 0U, capture, NULL, -1, &status, &has_exited);
 
   if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code || !has_exited || status.kind != NEXUS_PROCESS_EXIT_NORMAL || status.detail != 0) {
@@ -1932,7 +1937,7 @@ static int nexus_test_process_configuration(void) {
     return nexus_test_fail(2200);
   }
 
-  (void)nexus_strings_string_format_with_truncation(buffer, sizeof(buffer), "%s", "alpha");
+  (void)nexus_strings_string_format_with_truncation(buffer, NEXUS_SIZEOF(buffer), "%s", "alpha");
   nexus_process_arguments_append(arguments, buffer);
   buffer[0] = 'Z'; /* a later change to the caller's buffer must not reach the copy */
   nexus_process_arguments_append_formatted(arguments, "--%s=%u", "beta", 7U);
@@ -1944,16 +1949,16 @@ static int nexus_test_process_configuration(void) {
     return nexus_test_fail(2201);
   }
 
-  for (index = 0U; index < sizeof(long_text) - 1U; index++) {
+  for (index = 0U; index < NEXUS_SIZEOF(long_text) - 1U; index++) {
     long_text[index] = (char)('a' + (index % 26U));
   }
 
-  long_text[sizeof(long_text) - 1U] = '\0';
+  long_text[NEXUS_SIZEOF(long_text) - 1U] = '\0';
   nexus_process_arguments_append_formatted(arguments, "%s", long_text);
   array = nexus_process_arguments_array_get(arguments);
 
-  if (array[5] == NULL || nexus_strings_string_length_get(array[5]) != sizeof(long_text) - 1U || !nexus_strings_string_equals(array[5], long_text) ||
-      array[6] != NULL) {
+  if (array[5] == NULL || nexus_strings_string_length_get(array[5]) != NEXUS_SIZEOF(long_text) - 1U ||
+      !nexus_strings_string_equals(array[5], long_text) || array[6] != NULL) {
     return nexus_test_fail(2202);
   }
 
@@ -1969,7 +1974,7 @@ static int nexus_test_process_configuration(void) {
   array = nexus_process_arguments_array_get(arguments);
 
   for (index = 0U; index < 200U; index++) {
-    (void)nexus_strings_string_format_with_truncation(buffer, sizeof(buffer), "argument-%u", (uint32)index);
+    (void)nexus_strings_string_format_with_truncation(buffer, NEXUS_SIZEOF(buffer), "argument-%u", (uint32)index);
 
     if (array[index] == NULL || !nexus_strings_string_equals(array[index], buffer)) {
       return nexus_test_fail(2203);
@@ -2098,7 +2103,7 @@ static int nexus_test_process_configuration(void) {
   options.stdin_mode        = NEXUS_PROCESS_STREAM_DISCARD;
   options.stdout_mode       = NEXUS_PROCESS_STREAM_PIPE;
   options.stderr_mode       = NEXUS_PROCESS_STREAM_INHERIT;
-  step                      = nexus_test_process_run_captured(&options, arguments, environment, output, sizeof(output));
+  step                      = nexus_test_process_run_captured(&options, arguments, environment, output, NEXUS_SIZEOF(output));
 
   if (step != 0 || !nexus_strings_string_equals(output, "--flag|two words|configured|gone")) {
     return nexus_test_fail(2231);
@@ -2114,7 +2119,7 @@ static int nexus_test_process_configuration(void) {
 
   options.argv = nexus_process_arguments_array_get(arguments);
   options.envp = nexus_process_environment_array_get(environment);
-  step         = nexus_test_process_run_captured(&options, arguments, environment, output, sizeof(output));
+  step         = nexus_test_process_run_captured(&options, arguments, environment, output, NEXUS_SIZEOF(output));
 
   if (step != 0 || !nexus_strings_string_equals(output, "empty")) {
     return nexus_test_fail(2232);
@@ -2127,7 +2132,7 @@ static int nexus_test_process_configuration(void) {
 
   options.argv = nexus_process_arguments_array_get(arguments);
   options.envp = NULL;
-  step         = nexus_test_process_run_captured(&options, arguments, NULL, output, sizeof(output));
+  step         = nexus_test_process_run_captured(&options, arguments, NULL, output, NEXUS_SIZEOF(output));
 
   if (step != 0 || !nexus_strings_string_equals(output, "present")) {
     return nexus_test_fail(2233);
@@ -2223,13 +2228,15 @@ static int nexus_test_process(void) {
   if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
     return nexus_test_fail(56);
   }
-  stdout_capture = nexus_data_list_create(sizeof(byte), 0U);
+
+  stdout_capture = nexus_data_list_create(NEXUS_SIZEOF(byte), 0U);
   error          = nexus_process_communicate(process, NULL, 0U, stdout_capture, NULL, -1, &status, &has_exited);
   if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code || !has_exited || status.kind != NEXUS_PROCESS_EXIT_NORMAL || status.detail != 0 ||
-      nexus_data_list_length_get(stdout_capture) != (uint_large)(sizeof(expected_stdout) - 1U)) {
+      nexus_data_list_length_get(stdout_capture) != (uint_large)(NEXUS_SIZEOF(expected_stdout) - 1U)) {
     return nexus_test_fail(57);
   }
-  for (i = 0; i < sizeof(expected_stdout) - 1U; i++) {
+
+  for (i = 0; i < NEXUS_SIZEOF(expected_stdout) - 1U; i++) {
     if (*(const byte *)nexus_data_list_at_const(stdout_capture, i) != (byte)expected_stdout[i]) {
       return nexus_test_fail(57);
     }
@@ -2309,8 +2316,8 @@ static int nexus_test_process_lookup(void) {
   char        search[1024];
   char        original_path[8192];
   char        original_directory[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1];
-  uint_large  directory_count = (uint_large)(sizeof(directories) / sizeof(directories[0]));
-  uint_large  program_count   = (uint_large)(sizeof(programs) / sizeof(programs[0]));
+  uint_large  directory_count = (uint_large)(NEXUS_SIZEOF(directories) / NEXUS_SIZEOF(directories[0]));
+  uint_large  program_count   = (uint_large)(NEXUS_SIZEOF(programs) / NEXUS_SIZEOF(programs[0]));
   uint_large  i;
   boolean     had_path;
   int         file;
@@ -2324,15 +2331,16 @@ static int nexus_test_process_lookup(void) {
   /* Fixtures: a directory named like the program, a file that is not executable, and the one real program, which exits 7. */
   result = 0;
   for (i = 0U; i < directory_count && result == 0; i++) {
-    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, directories[i]);
+    (void)nexus_strings_string_format_with_truncation(path, NEXUS_SIZEOF(path), "%s/%s", root, directories[i]);
     if (mkdir(path, 0755) != 0) {
       result = nexus_test_fail(2250);
     }
   }
   for (i = 0U; i < program_count && result == 0; i++) {
-    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, programs[i].name);
+    (void)nexus_strings_string_format_with_truncation(path, NEXUS_SIZEOF(path), "%s/%s", root, programs[i].name);
     file = open(path, O_WRONLY | O_CREAT | O_EXCL, programs[i].mode);
-    if (file < 0 || write(file, script, sizeof(script) - 1U) != (ssize_t)(sizeof(script) - 1U) || fchmod(file, programs[i].mode) != 0) {
+
+    if (file < 0 || write(file, script, NEXUS_SIZEOF(script) - 1U) != (ssize_t)(NEXUS_SIZEOF(script) - 1U) || fchmod(file, programs[i].mode) != 0) {
       result = nexus_test_fail(2250);
     }
     if (file >= 0) {
@@ -2357,7 +2365,7 @@ static int nexus_test_process_lookup(void) {
 
   /* envp NULL searches this process's own PATH: the case of a program that spawns "clang" and sets no environment of its own. */
   if (result == 0) {
-    error = nexus_environment_variable_get("PATH", original_path, sizeof(original_path), &had_path);
+    error = nexus_environment_variable_get("PATH", original_path, NEXUS_SIZEOF(original_path), &had_path);
     if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
       result = nexus_test_fail(2254);
     } else {
@@ -2375,20 +2383,20 @@ static int nexus_test_process_lookup(void) {
   }
 
   /* A directory and a file that is not executable are skipped; the later regular executable wins. */
-  (void)nexus_strings_string_format_with_truncation(search, sizeof(search), "PATH=%s/skipped:%s/denied:%s/bin", root, root, root);
+  (void)nexus_strings_string_format_with_truncation(search, NEXUS_SIZEOF(search), "PATH=%s/skipped:%s/denied:%s/bin", root, root, root);
   if (result == 0 && nexus_test_process_lookup_run("nexus-test-program", search, NULL) != 7) {
     result = nexus_test_fail(2256);
   }
 
   /* Only a file that is not executable matches: not a program. */
-  (void)nexus_strings_string_format_with_truncation(search, sizeof(search), "PATH=%s/denied", root);
+  (void)nexus_strings_string_format_with_truncation(search, NEXUS_SIZEOF(search), "PATH=%s/denied", root);
   if (result == 0 && nexus_test_process_lookup_run("nexus-test-program", search, NULL) != -1) {
     result = nexus_test_fail(2257);
   }
 
   /* A relative PATH entry means this process's directory, even though the child changes directory before it execs. */
   if (result == 0) {
-    if (getcwd(original_directory, sizeof(original_directory)) == NULL || chdir(root) != 0) {
+    if (getcwd(original_directory, NEXUS_SIZEOF(original_directory)) == NULL || chdir(root) != 0) {
       result = nexus_test_fail(2258);
     } else {
       if (nexus_test_process_lookup_run("nexus-test-program", "PATH=bin", "/") != 7) {
@@ -2401,17 +2409,17 @@ static int nexus_test_process_lookup(void) {
   }
 
   /* A name containing '/' is a path, used as given: PATH is not consulted. */
-  (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/bin/nexus-test-program", root);
+  (void)nexus_strings_string_format_with_truncation(path, NEXUS_SIZEOF(path), "%s/bin/nexus-test-program", root);
   if (result == 0 && nexus_test_process_lookup_run(path, "PATH=/nexus-test-missing-directory", NULL) != 7) {
     result = nexus_test_fail(2260);
   }
 
   for (i = program_count; i > 0U; i--) {
-    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, programs[i - 1U].name);
+    (void)nexus_strings_string_format_with_truncation(path, NEXUS_SIZEOF(path), "%s/%s", root, programs[i - 1U].name);
     (void)unlink(path);
   }
   for (i = directory_count; i > 0U; i--) {
-    (void)nexus_strings_string_format_with_truncation(path, sizeof(path), "%s/%s", root, directories[i - 1U]);
+    (void)nexus_strings_string_format_with_truncation(path, NEXUS_SIZEOF(path), "%s/%s", root, directories[i - 1U]);
     (void)rmdir(path);
   }
   (void)rmdir(root);
@@ -2456,7 +2464,7 @@ static int nexus_test_strings_utf8(void) {
     }
   }
 
-  for (index = 0U; index < (uint32)(sizeof(broken) / sizeof(broken[0])); index++) {
+  for (index = 0U; index < (uint32)(NEXUS_SIZEOF(broken) / NEXUS_SIZEOF(broken[0])); index++) {
     if (nexus_strings_utf8_decode((const byte *)broken[index].text, broken[index].length, &decoded) != broken[index].taken ||
         decoded != broken[index].value) {
       return nexus_test_fail(651);
@@ -2919,7 +2927,7 @@ static int nexus_test_keys_real64(void) {
   static const real64 ascending[] = {-1.7976931348623157e308, -2.5, -1.0, -4.9e-324, -0.0, 0.0, 4.9e-324, 1.0, 2.5, 1.7976931348623157e308};
   uint32              index;
 
-  for (index = 1; index < (uint32)(sizeof(ascending) / sizeof(ascending[0])); index++) {
+  for (index = 1; index < (uint32)(NEXUS_SIZEOF(ascending) / NEXUS_SIZEOF(ascending[0])); index++) {
     if (nexus_data_keys_real64_get(ascending[index - 1U]) >= nexus_data_keys_real64_get(ascending[index])) {
       return nexus_test_fail(628);
     }
@@ -3883,7 +3891,7 @@ static int nexus_test_data_pointers(void) {
   NexusDataSlabbedHashMap       *slabbed_hashmap;
   NexusDataHashMapConfig         config;
   NexusError                    *error;
-  byte                           unaligned[(2U * sizeof(void *)) + 1U];
+  byte                           unaligned[(2U * NEXUS_SIZEOF(void *)) + 1U];
   int                            values[64];
   int                            index;
   int                            key;

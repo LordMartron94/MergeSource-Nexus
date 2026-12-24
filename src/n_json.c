@@ -17,6 +17,9 @@ typedef struct NexusJsonKey {
   uint_large  position;
 } NexusJsonKey;
 
+#define NEXUS_JSON_TRUE               "true"
+#define NEXUS_JSON_FALSE              "false"
+#define NEXUS_JSON_NULL               "null"
 #define NEXUS_JSON_DEPTH_MAX          64
 #define NEXUS_JSON_EXPONENT_LIMIT     ((int64)1000000000 * 100000000)
 #define NEXUS_JSON_EXPONENT_TEXT_SIZE 32
@@ -107,22 +110,6 @@ static void n_json_encoding_check(NexusJsonParser *parser) {
   }
 }
 
-static int32 n_json_hex(char value) {
-  if (value >= '0' && value <= '9') {
-    return value - '0';
-  }
-
-  if (value >= 'a' && value <= 'f') {
-    return value - 'a' + 10;
-  }
-
-  if (value >= 'A' && value <= 'F') {
-    return value - 'A' + 10;
-  }
-
-  return -1;
-}
-
 /* Summary: the UTF-16 unit of the \uXXXX escape whose backslash is at the position, which moves past it. */
 static uint32 n_json_unit(NexusJsonParser *parser) {
   uint_large start;
@@ -136,7 +123,7 @@ static uint32 n_json_unit(NexusJsonParser *parser) {
   for (i = 0; i < 4; i++) {
     int32 digit;
 
-    digit = parser->position < parser->size ? n_json_hex(parser->text[parser->position]) : -1;
+    digit = parser->position < parser->size ? nexus_strings_character_hex_value(parser->text[parser->position]) : -1;
 
     if (digit < 0) {
       n_json_refuse(parser, start, "unknown escape");
@@ -209,8 +196,12 @@ static const char *n_json_string(NexusJsonParser *parser) {
   out    = (char *)nexus_data_arena_allocate(parser->arena, end - parser->position + 1);
   length = 0;
 
-  for (; parser->ok && parser->position < parser->size && parser->text[parser->position] != '"';) {
+  for (;;) {
     char value;
+
+    if (!parser->ok || parser->position >= parser->size || parser->text[parser->position] == '"') {
+      break;
+    }
 
     value = parser->text[parser->position];
 
@@ -297,8 +288,10 @@ static uint_large n_json_digits_skip(NexusJsonParser *parser) {
 
   start = parser->position;
 
-  for (; parser->position < parser->size && parser->text[parser->position] >= '0' && parser->text[parser->position] <= '9';) {
-    parser->position++;
+  for (;; parser->position++) {
+    if (parser->position >= parser->size || !nexus_strings_character_is_digit(parser->text[parser->position])) {
+      break;
+    }
   }
 
   if (parser->position == start) {
@@ -317,15 +310,17 @@ static NexusJson *n_json_number(NexusJsonParser *parser) {
   NexusJson  *value;
   NexusError *error;
   char       *normalized;
-  uint_large  start;
-  uint_large  integer_start;
-  uint_large  integer_length;
-  uint_large  fraction_start;
-  uint_large  fraction_length;
-  uint_large  length;
-  int64       exponent;
-  boolean     negative_exponent;
-  boolean     written_as_integer;
+
+  uint_large start;
+  uint_large integer_start;
+  uint_large integer_length;
+  uint_large fraction_start;
+  uint_large fraction_length;
+  uint_large length;
+
+  int64   exponent;
+  boolean negative_exponent;
+  boolean written_as_integer;
 
   value              = n_json_new(parser, NJK_NUMBER);
   start              = parser->position;
@@ -428,7 +423,10 @@ static int32 n_json_key_compare(const void *left, const void *right, void *user_
   first  = (const NexusJsonKey *)left;
   second = (const NexusJsonKey *)right;
 
-  for (i = 0; first->text[i] != '\0' && first->text[i] == second->text[i]; i++) {
+  for (i = 0;; i++) {
+    if (first->text[i] == '\0' || first->text[i] != second->text[i]) {
+      break;
+    }
   }
 
   if (first->text[i] != second->text[i]) {
@@ -602,15 +600,15 @@ static NexusJson *n_json_value(NexusJsonParser *parser) {
   }
 
   if (first == 't') {
-    return n_json_word(parser, "true", NJK_BOOLEAN, TRUE);
+    return n_json_word(parser, NEXUS_JSON_TRUE, NJK_BOOLEAN, TRUE);
   }
 
   if (first == 'f') {
-    return n_json_word(parser, "false", NJK_BOOLEAN, FALSE);
+    return n_json_word(parser, NEXUS_JSON_FALSE, NJK_BOOLEAN, FALSE);
   }
 
   if (first == 'n') {
-    return n_json_word(parser, "null", NJK_NULL, FALSE);
+    return n_json_word(parser, NEXUS_JSON_NULL, NJK_NULL, FALSE);
   }
 
   if (first == '-' || (first >= '0' && first <= '9')) {
@@ -791,7 +789,7 @@ static void n_json_writer_quoted(NexusJsonWriter *writer, const char *text) {
 
 /* Summary: TRUE when the writer still writes; asserts that it was created. */
 static boolean n_json_writer_live(const NexusJsonWriter *writer) {
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(writer != NULL && writer->_builder != NULL, "the JSON writer must come from nexus_json_writer_create");
+  NEXUS_PROGRAM_PRECONDITION(writer != NULL && writer->_builder != NULL, "the JSON writer must come from nexus_json_writer_create");
 
   return writer->_error == NULL;
 }
@@ -812,9 +810,9 @@ static boolean n_json_writer_item_begin(NexusJsonWriter *writer) {
   level = n_json_writer_level(writer);
 
   if (writer->_depth == 0) {
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS((writer->_filled_levels & level) == 0, "a JSON text holds one top-level value");
+    NEXUS_PROGRAM_PRECONDITION((writer->_filled_levels & level) == 0, "a JSON text holds one top-level value");
   } else if ((writer->_object_levels & level) != 0) {
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(writer->_keyed, "a value inside a JSON object needs a key");
+    NEXUS_PROGRAM_PRECONDITION(writer->_keyed, "a value inside a JSON object needs a key");
     writer->_keyed = FALSE;
   } else if ((writer->_filled_levels & level) != 0) {
     n_json_writer_put(writer, ",");
@@ -846,15 +844,13 @@ static void n_json_writer_container_begin(NexusJsonWriter *writer, boolean is_ob
 }
 
 static void n_json_writer_container_end(NexusJsonWriter *writer, boolean is_object) {
-  boolean open_is_object;
-
   if (!n_json_writer_live(writer)) {
     return;
   }
 
-  open_is_object = (writer->_object_levels & n_json_writer_level(writer)) != 0;
-
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(writer->_depth > 0 && open_is_object == is_object && !writer->_keyed, "unbalanced end of a JSON object or array");
+  NEXUS_PROGRAM_PRECONDITION(writer->_depth > 0 && ((writer->_object_levels & n_json_writer_level(writer)) != 0) == (is_object != FALSE) &&
+                                 !writer->_keyed,
+                             "unbalanced end of a JSON object or array");
 
   writer->_depth--;
 
@@ -869,7 +865,7 @@ static void n_json_writer_container_end(NexusJsonWriter *writer, boolean is_obje
 NexusJsonWriter nexus_json_writer_create(NexusStringBuilder *builder) {
   NexusJsonWriter writer;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(builder != NULL, "builder must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(builder != NULL, "builder must not be NULL");
 
   writer._builder       = builder;
   writer._error         = NULL;
@@ -900,7 +896,7 @@ void nexus_json_writer_array_end(NexusJsonWriter *writer) {
 void nexus_json_writer_key(NexusJsonWriter *writer, const char *key) {
   uint64 level;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(key != NULL, "key must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(key != NULL, "key must not be NULL");
 
   if (!n_json_writer_live(writer)) {
     return;
@@ -908,8 +904,8 @@ void nexus_json_writer_key(NexusJsonWriter *writer, const char *key) {
 
   level = n_json_writer_level(writer);
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(writer->_depth > 0 && (writer->_object_levels & level) != 0 && !writer->_keyed,
-                                    "a JSON key belongs inside an object, before its value");
+  NEXUS_PROGRAM_PRECONDITION(writer->_depth > 0 && (writer->_object_levels & level) != 0 && !writer->_keyed,
+                             "a JSON key belongs inside an object, before its value");
 
   if ((writer->_filled_levels & level) != 0) {
     n_json_writer_put(writer, ",");
@@ -921,14 +917,14 @@ void nexus_json_writer_key(NexusJsonWriter *writer, const char *key) {
 }
 
 void nexus_json_writer_string(NexusJsonWriter *writer, const char *text) {
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(text != NULL, "text must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(text != NULL, "text must not be NULL");
 
   if (n_json_writer_item_begin(writer)) {
     n_json_writer_quoted(writer, text);
   }
 }
 
-void nexus_json_writer_integer(NexusJsonWriter *writer, int64 value) {
+void nexus_json_writer_int64(NexusJsonWriter *writer, int64 value) {
   char digits[NEXUS_JSON_WRITER_NUMBER_SIZE];
 
   if (n_json_writer_item_begin(writer)) {
@@ -939,19 +935,36 @@ void nexus_json_writer_integer(NexusJsonWriter *writer, int64 value) {
   }
 }
 
+void nexus_json_writer_uint64(NexusJsonWriter *writer, uint64 value) {
+  char digits[NEXUS_JSON_WRITER_NUMBER_SIZE];
+
+  if (!n_json_writer_item_begin(writer)) {
+    return;
+  }
+
+  if (value > (uint64)INT64_MAX_VAL) {
+    n_json_writer_refuse(writer, "an integer outside int64");
+
+    return;
+  }
+
+  (void)stbsp_snprintf(digits, NEXUS_JSON_WRITER_NUMBER_SIZE, "%llu", value);
+  n_json_writer_put(writer, digits);
+}
+
 void nexus_json_writer_boolean(NexusJsonWriter *writer, boolean value) {
   if (n_json_writer_item_begin(writer)) {
-    n_json_writer_put(writer, value ? "true" : "false");
+    n_json_writer_put(writer, value ? NEXUS_JSON_TRUE : NEXUS_JSON_FALSE);
   }
 }
 
 void nexus_json_writer_null(NexusJsonWriter *writer) {
   if (n_json_writer_item_begin(writer)) {
-    n_json_writer_put(writer, "null");
+    n_json_writer_put(writer, NEXUS_JSON_NULL);
   }
 }
 
-void nexus_json_writer_real(NexusJsonWriter *writer, real64 value) {
+void nexus_json_writer_real64(NexusJsonWriter *writer, real64 value) {
   char digits[NEXUS_JSON_WRITER_NUMBER_SIZE];
 
   if (!n_json_writer_item_begin(writer)) {
@@ -973,7 +986,7 @@ void nexus_json_writer_real(NexusJsonWriter *writer, real64 value) {
 static void n_json_writer_number_text(NexusJsonWriter *writer, NexusDataArena *arena, const char *text) {
   NexusJsonParser parser;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(text != NULL, "a JSON number value needs its text");
+  NEXUS_PROGRAM_PRECONDITION(text != NULL, "a JSON number value needs its text");
 
   if (!n_json_writer_item_begin(writer)) {
     return;
@@ -995,7 +1008,7 @@ static void n_json_writer_number_text(NexusJsonWriter *writer, NexusDataArena *a
 static void n_json_writer_tree(NexusJsonWriter *writer, NexusDataArena *arena, const NexusJson *value) {
   uint32 i;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(value != NULL, "value must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(value != NULL, "value must not be NULL");
 
   if (!n_json_writer_live(writer)) {
     return;
@@ -1029,7 +1042,7 @@ static void n_json_writer_tree(NexusJsonWriter *writer, NexusDataArena *arena, c
     n_json_writer_container_end(writer, value->kind == NJK_OBJECT);
     break;
   default:
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "unknown JSON value kind");
+    NEXUS_PROGRAM_PANIC("unknown JSON value kind");
     break;
   }
 }
@@ -1048,8 +1061,8 @@ NexusError *nexus_json_writer_finish(NexusJsonWriter *writer) {
     return writer->_error;
   }
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(writer->_depth == 0 && (writer->_filled_levels & 1U) != 0,
-                                    "finish needs one complete JSON value: nothing open, something written");
+  NEXUS_PROGRAM_PRECONDITION(writer->_depth == 0 && (writer->_filled_levels & 1U) != 0,
+                             "finish needs one complete JSON value: nothing open, something written");
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }

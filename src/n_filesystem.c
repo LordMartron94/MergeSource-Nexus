@@ -170,7 +170,7 @@ boolean nexus_filesystem_path_extension_is_any_of(const NexusPath *path, const N
   uint_large  i;
 
   NEXUS_PROGRAM_PRECONDITION(extensions != NULL, "extensions must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION(extensions->element_size == sizeof(const char *), "extensions must contain string pointers");
+  NEXUS_PROGRAM_PRECONDITION(extensions->element_size == NEXUS_SIZEOF(const char *), "extensions must contain string pointers");
 
   path_extension = nexus_filesystem_path_extension_get(path);
 
@@ -237,7 +237,7 @@ NexusError *nexus_filesystem_file_open(const NexusPath *file_path, NexusFileMode
     break;
   default:
     /* An out-of-range enum must never be silently reinterpreted as a valid mode. */
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "invalid NexusFileMode: %d", (int)mode);
+    NEXUS_PROGRAM_PANIC("invalid NexusFileMode: %d", (int)mode);
     c_mode = NULL; /* unreachable -- PRECONDITION_ALWAYS aborts above */
     break;
   }
@@ -1895,7 +1895,7 @@ NexusError *nexus_filesystem_special_directory_get(NexusSpecialDirectory directo
     break;
 
   default:
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "invalid NexusSpecialDirectory: %d", (int)directory);
+    NEXUS_PROGRAM_PANIC("invalid NexusSpecialDirectory: %d", (int)directory);
     result = &nexus_program_errors_success; /* unreachable -- PRECONDITION_ALWAYS aborts above */
     break;
   }
@@ -2506,7 +2506,7 @@ NexusError *nexus_filesystem_file_executable_snapshot_create(const NexusPath *so
   }
 
   while (remaining != 0U) {
-    requested = remaining < NEXUS_SIZEOF(buffer) ? (size_t)remaining : sizeof(buffer);
+    requested = remaining < NEXUS_SIZEOF(buffer) ? (size_t)remaining : NEXUS_SIZEOF(buffer);
     taken     = read(source_descriptor, buffer, requested);
 
     if (taken < 0) {

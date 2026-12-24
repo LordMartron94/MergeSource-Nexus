@@ -44,7 +44,7 @@ real64 nexus_real64_round(real64 value, NexusRealRoundMode mode) {
     break;
 
   default:
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "invalid NexusRealRoundMode: %d", (int)mode);
+    NEXUS_PROGRAM_PANIC("invalid NexusRealRoundMode: %d", (int)mode);
     result = value; /* unreachable -- PRECONDITION_ALWAYS aborts above */
     break;
   }

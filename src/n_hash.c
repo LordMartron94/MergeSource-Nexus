@@ -275,13 +275,13 @@ uint32 nexus_hash_digest_size_get(NexusHashAlgorithm algorithm) {
   static const uint32 sizes[NHA_COUNT] = {NEXUS_HASH_SHA256_SIZE, NEXUS_HASH_SHA512_SIZE, NEXUS_HASH_BLAKE2B512_SIZE, NEXUS_HASH_BLAKE2S256_SIZE,
                                           NEXUS_HASH_BLAKE3_SIZE};
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(algorithm >= NHA_SHA256 && algorithm < NHA_COUNT, "Unknown hash algorithm");
+  NEXUS_PROGRAM_PRECONDITION(algorithm >= NHA_SHA256 && algorithm < NHA_COUNT, "Unknown hash algorithm");
 
   return sizes[algorithm];
 }
 
 void nexus_hash_context_destroy(NexusHashContext *context) {
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(context != NULL, "NULL hash context");
+  NEXUS_PROGRAM_PRECONDITION(context != NULL, "NULL hash context");
   EVP_MD_CTX_free(context->evp);
   OPENSSL_cleanse(context, NEXUS_SIZEOF(*context));
   nexus_memory_deallocate(context);
@@ -291,8 +291,8 @@ NexusError *nexus_hash_context_create(NexusHashAlgorithm algorithm, NexusHashCon
   NexusHashContext *context;
   const EVP_MD     *digest;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_context != NULL, "NULL context output");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(algorithm >= NHA_SHA256 && algorithm < NHA_COUNT, "Unknown hash algorithm");
+  NEXUS_PROGRAM_PRECONDITION(out_context != NULL, "NULL context output");
+  NEXUS_PROGRAM_PRECONDITION(algorithm >= NHA_SHA256 && algorithm < NHA_COUNT, "Unknown hash algorithm");
   *out_context = NULL;
 #if !NEXUS_HASH_ENABLE_BLAKE3
   if (algorithm == NHA_BLAKE3) {
@@ -329,8 +329,8 @@ NexusError *nexus_hash_context_create(NexusHashAlgorithm algorithm, NexusHashCon
 NexusError *nexus_hash_context_update(NexusHashContext *context, const void *data, uint_large byte_count) {
   uint64 limit;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(context != NULL && context->active, "Inactive or NULL hash context");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(data != NULL || byte_count == 0, "NULL nonempty hash input");
+  NEXUS_PROGRAM_PRECONDITION(context != NULL && context->active, "Inactive or NULL hash context");
+  NEXUS_PROGRAM_PRECONDITION(data != NULL || byte_count == 0, "NULL nonempty hash input");
   /* SHA-256 encodes a 64-bit bit count. The other algorithms are capped by our
      uint64 byte counter, even when their standards permit larger messages. */
   limit = context->algorithm == NHA_SHA256 ? UINT64_MAX_VAL / 8U : UINT64_MAX_VAL;
@@ -368,7 +368,7 @@ NexusError *nexus_hash_context_finalize(NexusHashContext *context, byte *out_dig
   uint32       size;
   unsigned int written;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(context != NULL && context->active, "Inactive or NULL hash context");
+  NEXUS_PROGRAM_PRECONDITION(context != NULL && context->active, "Inactive or NULL hash context");
   size = nexus_hash_digest_size_get(context->algorithm);
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_digest != NULL && capacity >= size, "Invalid digest output buffer");
   context->active = FALSE;
@@ -400,7 +400,7 @@ NexusError *nexus_hash_digest(NexusHashAlgorithm algorithm, const void *data, ui
   uint32            size;
 
   size = nexus_hash_digest_size_get(algorithm);
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(data != NULL || byte_count == 0, "NULL nonempty hash input");
+  NEXUS_PROGRAM_PRECONDITION(data != NULL || byte_count == 0, "NULL nonempty hash input");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_digest != NULL && capacity >= size, "Invalid digest output buffer");
   error = nexus_hash_context_create(algorithm, &context);
 
@@ -444,9 +444,9 @@ static NexusError *n_hash_hmac(const char *algorithm, uint32 size, const void *k
   byte   tag[NEXUS_HASH_DIGEST_SIZE_MAX];
   size_t written;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(key != NULL || key_size == 0, "NULL nonempty HMAC key");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(data != NULL || byte_count == 0, "NULL nonempty HMAC input");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_tag != NULL, "NULL HMAC output");
+  NEXUS_PROGRAM_PRECONDITION(key != NULL || key_size == 0, "NULL nonempty HMAC key");
+  NEXUS_PROGRAM_PRECONDITION(data != NULL || byte_count == 0, "NULL nonempty HMAC input");
+  NEXUS_PROGRAM_PRECONDITION(out_tag != NULL, "NULL HMAC output");
 
   if (!n_hash_size_fits(key_size) || !n_hash_size_fits(byte_count) || !n_hash_count_within(key_size, UINT64_MAX_VAL / 8U) ||
       !n_hash_count_within(byte_count, (UINT64_MAX_VAL / 8U) - 128U)) {
@@ -480,7 +480,7 @@ NexusError *nexus_hash_hmac_sha512(const void *key, uint_large key_size, const v
 }
 
 boolean nexus_hash_equal_constant_time(const void *left, const void *right, uint_large byte_count) {
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(byte_count == 0 || (left != NULL && right != NULL), "NULL nonempty comparison input");
+  NEXUS_PROGRAM_PRECONDITION(byte_count == 0 || (left != NULL && right != NULL), "NULL nonempty comparison input");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(n_hash_size_fits(byte_count), "Comparison size exceeds size_t");
 
   if (byte_count == 0) {
@@ -507,8 +507,8 @@ NexusError *nexus_hash_argon2id(const void *password, uint_large password_size, 
   int    result;
   uint64 maximum_memory_kib;
 #endif
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(configuration != NULL && salt != NULL && out_digest != NULL, "NULL Argon2id argument");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(password != NULL || password_size == 0, "NULL nonempty password");
+  NEXUS_PROGRAM_PRECONDITION(configuration != NULL && salt != NULL && out_digest != NULL, "NULL Argon2id argument");
+  NEXUS_PROGRAM_PRECONDITION(password != NULL || password_size == 0, "NULL nonempty password");
 
   if (!n_hash_size_fits(password_size) || !n_hash_count_within(password_size, UINT32_MAX_VAL)) {
     return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_HASH_ERROR_INPUT_TOO_LARGE, "Argon2id password exceeds byte limit");
@@ -552,7 +552,7 @@ NexusError *nexus_hash_argon2id_verify(const void *password, uint_large password
   byte        digest[NEXUS_HASH_ARGON2ID_SIZE];
   NexusError *error;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(expected_digest != NULL && out_matches != NULL, "NULL Argon2id verification argument");
+  NEXUS_PROGRAM_PRECONDITION(expected_digest != NULL && out_matches != NULL, "NULL Argon2id verification argument");
   *out_matches = FALSE;
   error        = nexus_hash_argon2id(password, password_size, salt, configuration, digest);
 
@@ -571,8 +571,8 @@ void nexus_hash_digest_format(const void *digest, uint_large digest_size, char *
   const byte *bytes;
   uint_large  i;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(digest != NULL || digest_size == 0, "Invalid digest.");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_string != NULL, "out_string must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(digest != NULL || digest_size == 0, "Invalid digest.");
+  NEXUS_PROGRAM_PRECONDITION(out_string != NULL, "out_string must not be NULL");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_capacity > 0, "out_capacity must not be zero");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(digest_size <= (out_capacity - 1U) / 2U, "Insufficient digest string capacity.");
 
@@ -593,8 +593,8 @@ boolean nexus_hash_digest_parse(const char *string, void *out_digest, uint_large
   byte       nibble;
   char       character;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(string != NULL, "string must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(out_digest != NULL || digest_size == 0, "Invalid destination buffer.");
+  NEXUS_PROGRAM_PRECONDITION(string != NULL, "string must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_digest != NULL || digest_size == 0, "Invalid destination buffer.");
 
   if (digest_size > UINT_LARGE_MAX_VAL / 2U) {
     return FALSE;

@@ -280,18 +280,18 @@ static int nexus_filesystem_test_text(const NexusPath *root) {
   nexus_filesystem_path_join(&path, "still");
   nexus_filesystem_path_join(&path, "note.txt");
 
-  if (!nexus_filesystem_test_ok(nexus_filesystem_text_write(&path, first, sizeof(first) - 1U))) {
+  if (!nexus_filesystem_test_ok(nexus_filesystem_text_write(&path, first, NEXUS_SIZEOF(first) - 1U))) {
     return nexus_filesystem_test_fail(40);
   }
 
-  if (!nexus_filesystem_test_ok(nexus_filesystem_text_read_allocated(&path, &text, &length)) || length != sizeof(first) - 1U ||
+  if (!nexus_filesystem_test_ok(nexus_filesystem_text_read_allocated(&path, &text, &length)) || length != NEXUS_SIZEOF(first) - 1U ||
       text[length] != '\0' || !nexus_memory_bytes_equal(text, first, length)) {
     return nexus_filesystem_test_fail(41);
   }
 
   nexus_memory_deallocate(text);
 
-  if (!nexus_filesystem_test_ok(nexus_filesystem_text_write(&path, second, sizeof(second) - 1U)) ||
+  if (!nexus_filesystem_test_ok(nexus_filesystem_text_write(&path, second, NEXUS_SIZEOF(second) - 1U)) ||
       !nexus_filesystem_test_ok(nexus_filesystem_text_read_allocated(&path, &text, NULL)) || !nexus_strings_string_equals(text, second)) {
     return nexus_filesystem_test_fail(42);
   }
@@ -360,8 +360,8 @@ static int nexus_filesystem_test_bytes(const NexusPath *root) {
   nexus_filesystem_path_join(&path, "blob.bin");
 
   /* Bytes with zeros in them survive, in folders that did not exist, and the 0 after them is not counted. */
-  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, data, sizeof(data))) ||
-      !nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(&path, &bytes, &length)) || length != sizeof(data) ||
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, data, NEXUS_SIZEOF(data))) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(&path, &bytes, &length)) || length != NEXUS_SIZEOF(data) ||
       !nexus_memory_bytes_equal(bytes, data, length) || bytes[length] != 0U) {
     return nexus_filesystem_test_fail(300);
   }
@@ -371,9 +371,9 @@ static int nexus_filesystem_test_bytes(const NexusPath *root) {
   /* A second write replaces the first whole, and no file is left beside it. */
   beside = nexus_filesystem_test_beside(&path);
 
-  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, shorter, sizeof(shorter))) ||
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, shorter, NEXUS_SIZEOF(shorter))) ||
       !nexus_filesystem_test_ok(nexus_filesystem_bytes_read_allocated(&path, &bytes, NULL)) ||
-      !nexus_memory_bytes_equal(bytes, shorter, sizeof(shorter)) || nexus_filesystem_test_exists(&beside)) {
+      !nexus_memory_bytes_equal(bytes, shorter, NEXUS_SIZEOF(shorter)) || nexus_filesystem_test_exists(&beside)) {
     return nexus_filesystem_test_fail(301);
   }
 
@@ -408,7 +408,7 @@ static int nexus_filesystem_test_bytes(const NexusPath *root) {
     return nexus_filesystem_test_fail(305);
   }
 
-  error  = nexus_filesystem_bytes_write(&blocked, data, sizeof(data));
+  error  = nexus_filesystem_bytes_write(&blocked, data, NEXUS_SIZEOF(data));
   beside = nexus_filesystem_test_beside(&blocked);
 
   if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS || !nexus_filesystem_test_exists(&blocked) || nexus_filesystem_test_exists(&beside)) {
@@ -422,7 +422,7 @@ static int nexus_filesystem_test_bytes(const NexusPath *root) {
 
   name[index] = '\0';
   too_long    = nexus_filesystem_path_create(name);
-  error       = nexus_filesystem_bytes_write(&too_long, data, sizeof(data));
+  error       = nexus_filesystem_bytes_write(&too_long, data, NEXUS_SIZEOF(data));
 
   if (error->code != GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE) {
     return nexus_filesystem_test_fail(307);
@@ -487,7 +487,7 @@ static int nexus_filesystem_test_read_into(const NexusPath *root) {
 
   length = 7U;
 
-  if (nexus_filesystem_test_ok(nexus_filesystem_bytes_read_into(&missing, small, sizeof(small), &length)) || length != 0U) {
+  if (nexus_filesystem_test_ok(nexus_filesystem_bytes_read_into(&missing, small, NEXUS_SIZEOF(small), &length)) || length != 0U) {
     return nexus_filesystem_test_fail(316);
   }
 
@@ -597,9 +597,9 @@ static int nexus_filesystem_test_map(const NexusPath *root) {
   }
 
   /* A file shorter than a page. */
-  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, five, sizeof(five))) ||
-      !nexus_filesystem_test_ok(nexus_filesystem_file_map(&path, &mapping)) || mapping.size != sizeof(five) ||
-      !nexus_memory_bytes_equal(mapping.data, five, sizeof(five)) || !nexus_filesystem_test_ok(nexus_filesystem_file_unmap(&mapping))) {
+  if (!nexus_filesystem_test_ok(nexus_filesystem_bytes_write(&path, five, NEXUS_SIZEOF(five))) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_file_map(&path, &mapping)) || mapping.size != NEXUS_SIZEOF(five) ||
+      !nexus_memory_bytes_equal(mapping.data, five, NEXUS_SIZEOF(five)) || !nexus_filesystem_test_ok(nexus_filesystem_file_unmap(&mapping))) {
     return nexus_filesystem_test_fail(343);
   }
 
@@ -614,7 +614,7 @@ static int nexus_filesystem_test_map(const NexusPath *root) {
   missing = *root;
   nexus_filesystem_path_join(&missing, "missing.bin");
   mapping.data = five;
-  mapping.size = sizeof(five);
+  mapping.size = NEXUS_SIZEOF(five);
   mapping.base = NULL;
 
   if (nexus_filesystem_test_ok(nexus_filesystem_file_map(&missing, &mapping)) || mapping.data != NULL || mapping.size != 0U) {

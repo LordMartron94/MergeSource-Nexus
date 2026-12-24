@@ -257,14 +257,14 @@ NexusMemoryCheckpoint *nexus_memory_checkpoint_create(void) {
 void nexus_memory_checkpoint_destroy(NexusMemoryCheckpoint *checkpoint) {
   NexusMemoryCheckpoint **link;
 
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(checkpoint != NULL, "Memory checkpoint must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(checkpoint != NULL, "Memory checkpoint must not be NULL");
 
   N_MEMORY_DEBUG_LOCK();
   for (link = &memory_checkpoint_head; *link != NULL && *link != checkpoint; link = &(*link)->next) {
   }
   if (*link == NULL) {
     N_MEMORY_DEBUG_UNLOCK();
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "Memory checkpoint must be active");
+    NEXUS_PROGRAM_PANIC("Memory checkpoint must be active");
     return;
   }
   *link = checkpoint->next;
@@ -1144,7 +1144,7 @@ static uint_large _nexus_memory_leak_report(const NexusMemoryCheckpoint *checkpo
   char               bytes_formatted[32];
 
   NEXUS_PROGRAM_CONTEXT_PUSH(checkpoint == NULL ? "nexus_memory_leak_report" : "nexus_memory_leak_report_since");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(buffer != NULL, "Buffer must not be null.");
+  NEXUS_PROGRAM_PRECONDITION(buffer != NULL, "Buffer must not be null.");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(buffer_size <= (uint_large)INT32_MAX_VAL, "Report buffer exceeds formatter capacity");
 
   written      = 0;
@@ -1158,7 +1158,7 @@ static uint_large _nexus_memory_leak_report(const NexusMemoryCheckpoint *checkpo
   N_MEMORY_DEBUG_LOCK();
   if (checkpoint != NULL && !_nexus_memory_checkpoint_is_active(checkpoint)) {
     N_MEMORY_DEBUG_UNLOCK();
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "Memory checkpoint must be active");
+    NEXUS_PROGRAM_PANIC("Memory checkpoint must be active");
     NEXUS_PROGRAM_CONTEXT_POP();
     return 0;
   }
@@ -1210,7 +1210,7 @@ uint_large nexus_memory_leak_report(char *buffer, uint_large buffer_size) {
 }
 
 uint_large nexus_memory_leak_report_since(const NexusMemoryCheckpoint *checkpoint, char *buffer, uint_large buffer_size) {
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(checkpoint != NULL, "Memory checkpoint must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(checkpoint != NULL, "Memory checkpoint must not be NULL");
   return _nexus_memory_leak_report(checkpoint, buffer, buffer_size);
 }
 
@@ -1227,7 +1227,7 @@ static uint_large _nexus_memory_summary_report(const NexusMemoryCheckpoint *chec
   char                         hotspot_bytes_formatted[32];
 
   NEXUS_PROGRAM_CONTEXT_PUSH(checkpoint == NULL ? "nexus_memory_summary_report" : "nexus_memory_summary_report_since");
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(buffer != NULL, "Buffer must not be null.");
+  NEXUS_PROGRAM_PRECONDITION(buffer != NULL, "Buffer must not be null.");
   NEXUS_PROGRAM_PRECONDITION_ALWAYS(buffer_size <= (uint_large)INT32_MAX_VAL, "Report buffer exceeds formatter capacity");
 
   written     = 0;
@@ -1238,7 +1238,7 @@ static uint_large _nexus_memory_summary_report(const NexusMemoryCheckpoint *chec
   N_MEMORY_DEBUG_LOCK();
   if (checkpoint != NULL && !_nexus_memory_checkpoint_is_active(checkpoint)) {
     N_MEMORY_DEBUG_UNLOCK();
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "Memory checkpoint must be active");
+    NEXUS_PROGRAM_PANIC("Memory checkpoint must be active");
     NEXUS_PROGRAM_CONTEXT_POP();
     return 0;
   }
@@ -1299,6 +1299,6 @@ uint_large nexus_memory_summary_report(char *buffer, uint_large buffer_size, uin
 
 uint_large nexus_memory_summary_report_since(const NexusMemoryCheckpoint *checkpoint, char *buffer, uint_large buffer_size,
                                              uint_large hotspot_min_allocations) {
-  NEXUS_PROGRAM_PRECONDITION_ALWAYS(checkpoint != NULL, "Memory checkpoint must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(checkpoint != NULL, "Memory checkpoint must not be NULL");
   return _nexus_memory_summary_report(checkpoint, buffer, buffer_size, hotspot_min_allocations);
 }

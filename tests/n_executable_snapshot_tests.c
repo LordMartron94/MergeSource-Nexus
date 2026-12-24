@@ -310,7 +310,7 @@ ssize_t n_executable_snapshot_tests_read(int descriptor, void *buffer, size_t co
     case NESTF_OVERWRITE:
       n_executable_snapshot_fault_hit = TRUE;
 
-      if (pwrite(n_executable_snapshot_fixture, &marker, sizeof(marker), 0) != (ssize_t)sizeof(marker)) {
+      if (pwrite(n_executable_snapshot_fixture, &marker, NEXUS_SIZEOF(marker), 0) != (ssize_t)NEXUS_SIZEOF(marker)) {
         return -1;
       }
 
@@ -474,7 +474,7 @@ int main(void) {
   fixture = mkstemp(temporary_path);
   N_EXECUTABLE_SNAPSHOT_CHECK(fixture >= 0);
   path = nexus_filesystem_path_create(temporary_path);
-  (void)stbsp_snprintf(backup_path, (int)sizeof(backup_path), "%s.backup", temporary_path);
+  (void)stbsp_snprintf(backup_path, (int)NEXUS_SIZEOF(backup_path), "%s.backup", temporary_path);
   payload = (byte *)nexus_memory_allocate(N_EXECUTABLE_SNAPSHOT_TEST_SIZE);
   copy    = (byte *)nexus_memory_allocate(N_EXECUTABLE_SNAPSHOT_TEST_SIZE);
 
@@ -518,13 +518,13 @@ int main(void) {
   N_EXECUTABLE_SNAPSHOT_CHECK(ftruncate(alias, 0) == -1 && errno == EPERM);
   N_EXECUTABLE_SNAPSHOT_CHECK(ftruncate(alias, N_EXECUTABLE_SNAPSHOT_TEST_SIZE + 1U) == -1 && errno == EPERM);
   N_EXECUTABLE_SNAPSHOT_CHECK(close(alias) == 0);
-  (void)stbsp_snprintf(backup_path, (int)sizeof(backup_path), "/proc/self/fd/%d", descriptor);
+  (void)stbsp_snprintf(backup_path, (int)NEXUS_SIZEOF(backup_path), "/proc/self/fd/%d", descriptor);
   alias = open(backup_path, O_RDWR | O_CLOEXEC);
   N_EXECUTABLE_SNAPSHOT_CHECK(alias >= 0);
   N_EXECUTABLE_SNAPSHOT_CHECK(write(alias, &marker, 1U) == -1 && errno == EPERM);
   N_EXECUTABLE_SNAPSHOT_CHECK(close(alias) == 0);
   alias = -1;
-  (void)stbsp_snprintf(backup_path, (int)sizeof(backup_path), "%s.backup", temporary_path);
+  (void)stbsp_snprintf(backup_path, (int)NEXUS_SIZEOF(backup_path), "%s.backup", temporary_path);
   error = nexus_memory_map(snapshot, 1U, NMP_READ_WRITE, NMS_SHARED, &rejected, &rejected_size);
   N_EXECUTABLE_SNAPSHOT_CHECK(error->code != GLOBAL_NEXUS_ERROR_SUCCESS && rejected == NULL && rejected_size == 0U);
   N_EXECUTABLE_SNAPSHOT_OK(nexus_memory_map(snapshot, size, NMP_READ, NMS_PRIVATE, &mapping, &mapped_size));

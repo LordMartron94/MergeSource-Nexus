@@ -182,11 +182,11 @@ static void _nexus_program_log_stack_trace(void) {
 
   working_directory[0] = '\0';
 #ifdef NEXUS_PLATFORM_POSIX
-  if (getcwd(working_directory, sizeof(working_directory)) == NULL) {
+  if (getcwd(working_directory, NEXUS_SIZEOF(working_directory)) == NULL) {
     working_directory[0] = '\0';
   }
 #elif defined(NEXUS_PLATFORM_WINDOWS)
-  if (_getcwd(working_directory, sizeof(working_directory)) == NULL) {
+  if (_getcwd(working_directory, NEXUS_SIZEOF(working_directory)) == NULL) {
     working_directory[0] = '\0';
   }
 #endif
@@ -222,11 +222,11 @@ static void _nexus_program_log_violation(const char *occurrence, const char *mes
 
   working_directory[0] = '\0';
 #ifdef NEXUS_PLATFORM_POSIX
-  if (getcwd(working_directory, sizeof(working_directory)) == NULL) {
+  if (getcwd(working_directory, NEXUS_SIZEOF(working_directory)) == NULL) {
     working_directory[0] = '\0';
   }
 #elif defined(NEXUS_PLATFORM_WINDOWS)
-  if (_getcwd(working_directory, sizeof(working_directory)) == NULL) {
+  if (_getcwd(working_directory, NEXUS_SIZEOF(working_directory)) == NULL) {
     working_directory[0] = '\0';
   }
 #endif
@@ -502,7 +502,7 @@ void nexus_program_errors_pool_hold(void) {
 
   if (n_error_pool_holds == UINT64_MAX_VAL) {
     N_ERROR_POOL_UNLOCK();
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "error pool hold count overflow");
+    NEXUS_PROGRAM_PANIC("error pool hold count overflow");
 
     return;
   }
@@ -516,7 +516,7 @@ void nexus_program_errors_pool_release(void) {
 
   if (n_error_pool_holds == 0U) {
     N_ERROR_POOL_UNLOCK();
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(FALSE, "error pool release without a hold");
+    NEXUS_PROGRAM_PANIC("error pool release without a hold");
 
     return;
   }
@@ -683,11 +683,11 @@ uint_large nexus_program_errors_error_print(NexusError *error, char *buffer, uin
   /* Resolve once per rendering, never while collecting errors or per cause. */
   working_directory[0] = '\0';
 #ifdef NEXUS_PLATFORM_POSIX
-  if (getcwd(working_directory, sizeof(working_directory)) == NULL) {
+  if (getcwd(working_directory, NEXUS_SIZEOF(working_directory)) == NULL) {
     working_directory[0] = '\0';
   }
 #elif defined(NEXUS_PLATFORM_WINDOWS)
-  if (_getcwd(working_directory, sizeof(working_directory)) == NULL) {
+  if (_getcwd(working_directory, NEXUS_SIZEOF(working_directory)) == NULL) {
     working_directory[0] = '\0';
   }
 #endif
@@ -772,11 +772,11 @@ void _nexus_program_panic_error(NexusError *error, const char *file, uint32 line
 
   working_directory[0] = '\0';
 #ifdef NEXUS_PLATFORM_POSIX
-  if (getcwd(working_directory, sizeof(working_directory)) == NULL) {
+  if (getcwd(working_directory, NEXUS_SIZEOF(working_directory)) == NULL) {
     working_directory[0] = '\0';
   }
 #elif defined(NEXUS_PLATFORM_WINDOWS)
-  if (_getcwd(working_directory, sizeof(working_directory)) == NULL) {
+  if (_getcwd(working_directory, NEXUS_SIZEOF(working_directory)) == NULL) {
     working_directory[0] = '\0';
   }
 #endif

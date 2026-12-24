@@ -443,7 +443,7 @@ static NexusError *n_identity_time_next(uint64 *out_timestamp, uint16 *out_seque
   N_IDENTITY_LOCK();
   if (!n_identity_time_state.initialized) {
     source = nexus_random_system_source_get();
-    error  = nexus_random_source_fill(source, random_bytes, sizeof(random_bytes));
+    error  = nexus_random_source_fill(source, random_bytes, NEXUS_SIZEOF(random_bytes));
     if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
       N_IDENTITY_UNLOCK();
       NEXUS_PROGRAM_CONTEXT_POP();
@@ -451,8 +451,8 @@ static NexusError *n_identity_time_next(uint64 *out_timestamp, uint16 *out_seque
     }
     n_identity_time_state.clock_sequence = (uint16)(n_identity_uint32_little_endian_read(random_bytes) & 0x3fffU);
     n_identity_time_state.node           = (((uint64)random_bytes[2] << 40U) | ((uint64)random_bytes[3] << 32U) | ((uint64)random_bytes[4] << 24U) |
-                                  ((uint64)random_bytes[5] << 16U) | ((uint64)random_bytes[6] << 8U) | (uint64)random_bytes[7]) &
-                                 0xffffffffffffULL;
+                                            ((uint64)random_bytes[5] << 16U) | ((uint64)random_bytes[6] << 8U) | (uint64)random_bytes[7]) &
+                                           0xffffffffffffULL;
     n_identity_time_state.node |= 0x010000000000ULL;
     n_identity_time_state.initialized = TRUE;
   }
