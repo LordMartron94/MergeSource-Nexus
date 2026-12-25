@@ -47,6 +47,28 @@ static void n_helpers_tests_text(void) {
   CHECK(nexus_strings_string_equals(text, "-9223372036854775808"));
 }
 
+static void n_helpers_tests_reals(void) {
+  volatile real64 zero64 = 0.0;
+  volatile real32 zero32 = 0.0F;
+
+  CHECK(nexus_real64_is_finite(0.0));
+  CHECK(nexus_real64_is_finite(REAL64_MAX_VAL));
+  CHECK(nexus_real64_is_finite(-REAL64_MAX_VAL));
+  CHECK(!nexus_real64_is_finite(1.0 / zero64));
+  CHECK(!nexus_real64_is_finite(-1.0 / zero64));
+  CHECK(!nexus_real64_is_finite(zero64 / zero64));
+
+  CHECK(nexus_real32_is_finite(0.0F));
+  CHECK(nexus_real32_is_finite(REAL32_MAX_VAL));
+  CHECK(nexus_real32_is_finite(-REAL32_MAX_VAL));
+  CHECK(!nexus_real32_is_finite(1.0F / zero32));
+  CHECK(!nexus_real32_is_finite(-1.0F / zero32));
+  CHECK(!nexus_real32_is_finite(zero32 / zero32));
+
+  CHECK(nexus_real_is_finite((f_real)F_REAL_MAX));
+  CHECK(!nexus_real_is_finite((f_real)(1.0 / zero64)));
+}
+
 static void n_helpers_tests_time_and_arena(void) {
   NexusDataArena arena;
   NexusTime      now = nexus_time_get_monotonic();
@@ -156,6 +178,7 @@ static void n_helpers_tests_wait(void) {
 
 int main(void) {
   n_helpers_tests_text();
+  n_helpers_tests_reals();
   n_helpers_tests_time_and_arena();
   n_helpers_tests_files();
   n_helpers_tests_wait();

@@ -10402,16 +10402,34 @@ adds an entry for a key that is not yet present.
 
 ## REALS
 
-### `nexus_real_is_finite`
+### `nexus_real64_is_finite`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_real_is_finite(f_real value);
+static NEXUS_MAYBE_UNUSED boolean nexus_real64_is_finite(real64 value);
 ```
 
 TRUE when value is neither NaN nor +/-infinity.
 
 value == value is FALSE only for NaN (the standard portable NaN test, no \<math.h>
-needed); the range check against F_REAL_MAX catches both infinities.
+needed); the range check against the type's largest finite value catches both infinities.
+
+**See:** nexus_real32_is_finite, nexus_real_is_finite
+
+### `nexus_real32_is_finite`
+
+Summary: nexus_real64_is_finite for a real32.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_real32_is_finite(real32 value);
+```
+
+### `nexus_real_is_finite`
+
+Summary: nexus_real64_is_finite for the configured f_real.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_real_is_finite(f_real value);
+```
 
 ### `nexus_real_finite_or_zero`
 

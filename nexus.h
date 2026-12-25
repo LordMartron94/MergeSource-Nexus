@@ -7504,8 +7504,19 @@ extern uint_large *nexus_data_word_map_insert(NexusDataWordMap *map, const uint_
 /*
 Summary: TRUE when value is neither NaN nor +/-infinity.
 Description: value == value is FALSE only for NaN (the standard portable NaN test, no <math.h>
-  needed); the range check against F_REAL_MAX catches both infinities.
+  needed); the range check against the type's largest finite value catches both infinities.
+See: nexus_real32_is_finite, nexus_real_is_finite
 */
+static NEXUS_MAYBE_UNUSED boolean nexus_real64_is_finite(real64 value) {
+  return (value == value) && (value <= REAL64_MAX_VAL) && (value >= -REAL64_MAX_VAL);
+}
+
+/* Summary: nexus_real64_is_finite for a real32. */
+static NEXUS_MAYBE_UNUSED boolean nexus_real32_is_finite(real32 value) {
+  return (value == value) && (value <= REAL32_MAX_VAL) && (value >= -REAL32_MAX_VAL);
+}
+
+/* Summary: nexus_real64_is_finite for the configured f_real. */
 static NEXUS_MAYBE_UNUSED boolean nexus_real_is_finite(f_real value) {
   return (value == value) && (value <= (f_real)F_REAL_MAX) && (value >= (f_real)-F_REAL_MAX);
 }
