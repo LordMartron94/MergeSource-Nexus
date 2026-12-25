@@ -89,6 +89,7 @@ if(BUILD_TESTING AND nexus_test_sources)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_strings_scan_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_json_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_helpers_tests.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_helpers_example.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_int128_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_int128_example.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_platform_tests.c"
@@ -133,6 +134,12 @@ if(BUILD_TESTING AND nexus_test_sources)
     add_executable(nexus_helpers_tests tests/n_helpers_tests.c)
     target_link_libraries(nexus_helpers_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
     add_test(NAME nexus_helpers_tests COMMAND nexus_helpers_tests)
+
+    if(UNIX)
+        add_executable(nexus_helpers_example tests/n_helpers_example.c)
+        target_link_libraries(nexus_helpers_example PRIVATE ${nexus_project_options} Nexus::Nexus)
+        add_test(NAME nexus_helpers_example COMMAND nexus_helpers_example)
+    endif()
 
     add_executable(nexus_int128_tests tests/n_int128_tests.c)
     target_link_libraries(nexus_int128_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
