@@ -9953,8 +9953,8 @@ Description: NFM_READ_BINARY_PLUS preserves existing contents and size;
   NFM_WRITE_BINARY_PLUS creates or truncates the file to zero bytes.
   Neither mode extends a file for mapping. Call nexus_filesystem_file_resize
   explicitly before mapping more bytes than the file currently contains.
-Ownership: caller owns the returned handle; close with nexus_filesystem_file_close. On POSIX a program
-  this process starts does not inherit the open file.
+Ownership: caller owns the returned handle; close with nexus_filesystem_file_close. On POSIX a
+  program this process starts does not inherit the open file.
 Errors: invalid mode asserts; returns an OS error if fopen fails.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_open(const NexusPath *file_path, NexusFileMode mode, NexusFileHandle **out_file_handle);
@@ -10086,10 +10086,10 @@ Errors: NEXUS_PROGRAM_PRECONDITION: file_handle must be non-NULL.
 extern NEXUS_NODISCARD int32 nexus_filesystem_file_descriptor_get(NexusFileHandle *file_handle);
 /*
 Summary: closes file_handle. NULL is not an error (mirrors fclose(NULL) being a no-op contract elsewhere in this header, e.g. nexus_filesystem_file_flush).
-Description: a lock taken with nexus_filesystem_file_lock ends here, even while a process started
-  meanwhile still holds a copy of the descriptor. fclose can fail even after every prior read/write succeeded (a buffered write's
-  error surfacing late) -- returning NexusError* here, like every other function in this
-  section, rather than discarding that the way a void return would.
+Description: on Linux a lock taken with nexus_filesystem_file_lock ends here, even while a process
+  started meanwhile still holds a copy of the descriptor. fclose can fail even after every prior
+  read/write succeeded (a buffered write's error surfacing late) -- returning NexusError* here, like
+  every other function in this section, rather than discarding that the way a void return would.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_close(NexusFileHandle *file_handle);
 /*
@@ -11177,21 +11177,25 @@ Errors: NULL thread asserts; otherwise returns the OS join error.
 */
 extern NEXUS_NODISCARD NexusError *nexus_threads_join(NexusThread *thread);
 /*
-Summary: lowers the calling thread's scheduling priority, so it gives way to the process's other threads when they want the same processors.
-Description: for background work such as a long search:
+Summary: lowers the calling thread's scheduling priority, for background work such as a long search.
+Description:
+  The thread then gives way to the process's other threads when they want the same processors.
+  It stays low until it ends; an unprivileged thread cannot raise itself again on every platform, so
+  there is no call that does. Call it from a thread you own, never from a NexusThreadsPool job:
+  nexus_threads_pool_group_wait and range_run also run jobs on the calling thread, which would stay
+  low. Calling it again changes nothing.
+  Linux: nice 19. Windows: THREAD_PRIORITY_LOWEST. macOS: QOS_CLASS_UTILITY. Other platforms are not
+  supported. Whether a thread created by a lowered thread starts low differs between platforms (it
+  does on Linux): call this in each thread that must be low.
+Errors: GLOBAL_NEXUS_THREADS_ERROR_PRIORITY_NOT_LOWERED when the operating system refuses; the
+  message carries its error number.
+Thread-safety: affects only the calling thread.
+Example:
     static void search_worker(void *user_data) {
       NexusError *error = nexus_threads_priority_lower();
       if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) { ... log it and search at normal priority ... }
       ...
     }
-  The thread stays low until it ends; an unprivileged thread cannot raise itself again on every platform, so there is no call that does.
-  Call it from a thread you own, never from a NexusThreadsPool job: nexus_threads_pool_group_wait and range_run also run jobs on the
-  calling thread, which would stay low. Calling it again changes nothing.
-  Linux: nice 19. Windows: THREAD_PRIORITY_LOWEST. macOS: QOS_CLASS_UTILITY.
-  Whether a thread created by a lowered thread starts low differs between platforms (it does on Linux): call this in each thread that must be low.
-Errors: GLOBAL_NEXUS_THREADS_ERROR_PRIORITY_NOT_LOWERED when the operating system refuses; the message carries its error number.
-Thread-safety: affects only the calling thread.
-Platform: Linux, Windows and macOS only.
 */
 extern NEXUS_NODISCARD NexusError *nexus_threads_priority_lower(void);
 

@@ -13048,8 +13048,8 @@ explicitly before mapping more bytes than the file currently contains.
 
 **Ownership:**
 
-caller owns the returned handle; close with nexus_filesystem_file_close. On POSIX a program
-this process starts does not inherit the open file.
+caller owns the returned handle; close with nexus_filesystem_file_close. On POSIX a
+program this process starts does not inherit the open file.
 
 **Errors:** invalid mode asserts; returns an OS error if fopen fails.
 
@@ -13250,10 +13250,10 @@ extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_close(NexusFileHandle *
 
 closes file_handle. NULL is not an error (mirrors fclose(NULL) being a no-op contract elsewhere in this header, e.g. nexus_filesystem_file_flush).
 
-a lock taken with nexus_filesystem_file_lock ends here, even while a process started
-meanwhile still holds a copy of the descriptor. fclose can fail even after every prior read/write succeeded (a buffered write's
-error surfacing late) -- returning NexusError\* here, like every other function in this
-section, rather than discarding that the way a void return would.
+on Linux a lock taken with nexus_filesystem_file_lock ends here, even while a process
+started meanwhile still holds a copy of the descriptor. fclose can fail even after every prior
+read/write succeeded (a buffered write's error surfacing late) -- returning NexusError\* here, like
+every other function in this section, rather than discarding that the way a void return would.
 
 ### `nexus_filesystem_file_read`
 
@@ -14929,27 +14929,33 @@ thread and its handle leak.
 extern NEXUS_NODISCARD NexusError *nexus_threads_priority_lower(void);
 ```
 
-lowers the calling thread's scheduling priority, so it gives way to the process's other threads when they want the same processors.
+lowers the calling thread's scheduling priority, for background work such as a long search.
 
-```text
-for background work such as a long search:
-  static void search_worker(void *user_data) {
-    NexusError *error = nexus_threads_priority_lower();
-    if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) { ... log it and search at normal priority ... }
-    ...
-  }
-The thread stays low until it ends; an unprivileged thread cannot raise itself again on every platform, so there is no call that does.
-Call it from a thread you own, never from a NexusThreadsPool job: nexus_threads_pool_group_wait and range_run also run jobs on the
-calling thread, which would stay low. Calling it again changes nothing.
-Linux: nice 19. Windows: THREAD_PRIORITY_LOWEST. macOS: QOS_CLASS_UTILITY.
-Whether a thread created by a lowered thread starts low differs between platforms (it does on Linux): call this in each thread that must be low.
-```
+The thread then gives way to the process's other threads when they want the same processors.
+It stays low until it ends; an unprivileged thread cannot raise itself again on every platform, so
+there is no call that does. Call it from a thread you own, never from a NexusThreadsPool job:
+nexus_threads_pool_group_wait and range_run also run jobs on the calling thread, which would stay
+low. Calling it again changes nothing.
+Linux: nice 19. Windows: THREAD_PRIORITY_LOWEST. macOS: QOS_CLASS_UTILITY. Other platforms are not
+supported. Whether a thread created by a lowered thread starts low differs between platforms (it
+does on Linux): call this in each thread that must be low.
 
-**Errors:** GLOBAL_NEXUS_THREADS_ERROR_PRIORITY_NOT_LOWERED when the operating system refuses; the message carries its error number.
+**Errors:**
+
+GLOBAL_NEXUS_THREADS_ERROR_PRIORITY_NOT_LOWERED when the operating system refuses; the
+message carries its error number.
 
 **Thread-safety:** affects only the calling thread.
 
-**Platform:** Linux, Windows and macOS only.
+**Example:**
+
+```c
+static void search_worker(void *user_data) {
+  NexusError *error = nexus_threads_priority_lower();
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) { ... log it and search at normal priority ... }
+  ...
+}
+```
 
 ### `nexus_threads_mutex_create`
 
