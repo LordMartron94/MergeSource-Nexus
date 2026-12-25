@@ -307,11 +307,15 @@ extern char **environ; /* NOLINT(readability-redundant-declaration) */
 #  define N_PROCESS_DEFAULT_PATH_MAX_LENGTH 256U
 
 struct NexusProcess {
-  pid_t                  pid;
-  int                    pidfd;
-  int                    stdin_fd;  /* parent-side write end, or -1 if not piped */
-  int                    stdout_fd; /* parent-side read end, or -1 if not piped */
-  int                    stderr_fd; /* parent-side read end, or -1 if not piped */
+  pid_t pid;
+  int   pidfd;
+  int   stdin_fd;  /* parent-side write end, or -1 if not piped or closed since */
+  int   stdout_fd; /* parent-side read end, or -1 if not piped or drained */
+  int   stderr_fd; /* parent-side read end, or -1 if not piped or drained */
+
+  boolean                stdin_piped; /* the spawn-time modes, which closing a descriptor does not change */
+  boolean                stdout_piped;
+  boolean                stderr_piped;
   boolean                has_exited;
   NexusProcessExitStatus exit_status;
 };
@@ -731,6 +735,9 @@ NexusError *nexus_process_spawn(const NexusProcessSpawnOptions *options, NexusPr
   process->stdin_fd           = stdin_parent_fd;
   process->stdout_fd          = stdout_parent_fd;
   process->stderr_fd          = stderr_parent_fd;
+  process->stdin_piped        = stdin_parent_fd >= 0 ? TRUE : FALSE;
+  process->stdout_piped       = stdout_parent_fd >= 0 ? TRUE : FALSE;
+  process->stderr_piped       = stderr_parent_fd >= 0 ? TRUE : FALSE;
   process->has_exited         = FALSE;
   process->exit_status.kind   = NEXUS_PROCESS_EXIT_NORMAL;
   process->exit_status.detail = 0;
@@ -917,11 +924,11 @@ NexusError *nexus_process_communicate(NexusProcess *process, const void *stdin_d
   NEXUS_PROGRAM_PRECONDITION(process != NULL, "process_communicate: process must not be NULL");
   NEXUS_PROGRAM_PRECONDITION(out_status != NULL, "process_communicate: out_status must not be NULL");
   NEXUS_PROGRAM_PRECONDITION(out_has_exited != NULL, "process_communicate: out_has_exited must not be NULL");
-  NEXUS_PROGRAM_PRECONDITION((out_stdout != NULL) == (process->stdout_fd >= 0),
+  NEXUS_PROGRAM_PRECONDITION((out_stdout != NULL) == (process->stdout_piped != FALSE),
                              "process_communicate: out_stdout must be given if and only if stdout_mode was NEXUS_PROCESS_STREAM_PIPE");
-  NEXUS_PROGRAM_PRECONDITION((out_stderr != NULL) == (process->stderr_fd >= 0),
+  NEXUS_PROGRAM_PRECONDITION((out_stderr != NULL) == (process->stderr_piped != FALSE),
                              "process_communicate: out_stderr must be given if and only if stderr_mode was NEXUS_PROCESS_STREAM_PIPE");
-  NEXUS_PROGRAM_PRECONDITION(stdin_size == 0 || process->stdin_fd >= 0,
+  NEXUS_PROGRAM_PRECONDITION(stdin_size == 0 || process->stdin_piped,
                              "process_communicate: stdin_data/stdin_size given but stdin_mode was not NEXUS_PROCESS_STREAM_PIPE");
 
   if (process->has_exited) {

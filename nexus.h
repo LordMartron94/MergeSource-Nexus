@@ -9953,7 +9953,8 @@ Description: NFM_READ_BINARY_PLUS preserves existing contents and size;
   NFM_WRITE_BINARY_PLUS creates or truncates the file to zero bytes.
   Neither mode extends a file for mapping. Call nexus_filesystem_file_resize
   explicitly before mapping more bytes than the file currently contains.
-Ownership: caller owns the returned handle; close with nexus_filesystem_file_close.
+Ownership: caller owns the returned handle; close with nexus_filesystem_file_close. On POSIX a program
+  this process starts does not inherit the open file.
 Errors: invalid mode asserts; returns an OS error if fopen fails.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_open(const NexusPath *file_path, NexusFileMode mode, NexusFileHandle **out_file_handle);
@@ -10085,7 +10086,8 @@ Errors: NEXUS_PROGRAM_PRECONDITION: file_handle must be non-NULL.
 extern NEXUS_NODISCARD int32 nexus_filesystem_file_descriptor_get(NexusFileHandle *file_handle);
 /*
 Summary: closes file_handle. NULL is not an error (mirrors fclose(NULL) being a no-op contract elsewhere in this header, e.g. nexus_filesystem_file_flush).
-Description: fclose can fail even after every prior read/write succeeded (a buffered write's
+Description: a lock taken with nexus_filesystem_file_lock ends here, even while a process started
+  meanwhile still holds a copy of the descriptor. fclose can fail even after every prior read/write succeeded (a buffered write's
   error surfacing late) -- returning NexusError* here, like every other function in this
   section, rather than discarding that the way a void return would.
 */

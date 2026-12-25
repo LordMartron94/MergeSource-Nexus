@@ -17,6 +17,13 @@ file with NEXUS_FILESYSTEM_BUILTIN_REGEX to run it on any platform).
 #  include <unistd.h>
 #endif
 
+#if NEXUS_PLATFORM_LINUX
+#  include <fcntl.h>
+#  include <signal.h>
+#  include <sys/types.h>
+#  include <sys/wait.h>
+#endif
+
 static int nexus_filesystem_test_fail(int code) {
   (void)fprintf(stderr, "Nexus filesystem test failed: %d\n", code);
 
@@ -816,6 +823,64 @@ static int nexus_filesystem_test_resolve(const NexusPath *root) {
   return 0;
 }
 
+/*
+A lock ends when its handle is closed, even while a process forked meanwhile still holds the descriptor,
+and a program started from here inherits no open file.
+*/
+static int nexus_filesystem_test_lock_ends_on_close(const NexusPath *root) {
+#if NEXUS_PLATFORM_LINUX
+  NexusPath        path = *root;
+  NexusFileHandle *handle;
+  boolean          acquired;
+  int              flags;
+
+  pid_t child; /* the forked copy that keeps the descriptor */
+
+  nexus_filesystem_path_join(&path, "locked");
+
+  if (!nexus_filesystem_test_write(&path, "locked") || !nexus_filesystem_test_ok(nexus_filesystem_file_open(&path, NFM_READ_BINARY, &handle))) {
+    return nexus_filesystem_test_fail(500);
+  }
+
+  flags = fcntl((int)nexus_filesystem_file_descriptor_get(handle), F_GETFD);
+
+  if (flags < 0 || (flags & FD_CLOEXEC) == 0) {
+    return nexus_filesystem_test_fail(501);
+  }
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_file_lock(handle, TRUE, &acquired)) || !acquired) {
+    return nexus_filesystem_test_fail(502);
+  }
+
+  child = fork();
+
+  if (child == 0) {
+    for (;;) {
+      (void)pause();
+    }
+  }
+
+  if (child < 0 || !nexus_filesystem_test_ok(nexus_filesystem_file_close(handle)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_file_open(&path, NFM_READ_BINARY, &handle)) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_file_lock(handle, TRUE, &acquired))) {
+    return nexus_filesystem_test_fail(503);
+  }
+
+  (void)kill(child, SIGKILL);
+  (void)waitpid(child, NULL, 0);
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_file_close(handle))) {
+    return nexus_filesystem_test_fail(504);
+  }
+
+  return acquired ? 0 : nexus_filesystem_test_fail(505);
+#else
+  (void)root;
+
+  return 0;
+#endif
+}
+
 int main(void) {
   NexusPath  root;
   int        result;
@@ -838,6 +903,7 @@ int main(void) {
   result = result != 0 ? result : nexus_filesystem_test_append(&root);
   result = result != 0 ? result : nexus_filesystem_test_map(&root);
   result = result != 0 ? result : nexus_filesystem_test_resolve(&root);
+  result = result != 0 ? result : nexus_filesystem_test_lock_ends_on_close(&root);
 
   (void)nexus_filesystem_directory_delete(&root, TRUE);
 
