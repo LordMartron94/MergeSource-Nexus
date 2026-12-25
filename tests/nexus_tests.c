@@ -4,6 +4,8 @@
 #include <setjmp.h>
 #include <stdio.h>
 
+#define NEXUS_TEST_STDIN_BYTE "x" /* what the child is fed while it is waited for */
+
 #if NEXUS_PLATFORM_LINUX
 #  include <fcntl.h>
 #  include <signal.h>
@@ -2208,6 +2210,7 @@ static int nexus_test_process(void) {
   static const char *const segv_argv[]       = {"/bin/sh", "-c", "kill -SEGV $$", NULL};
   static const char *const echo_argv[]       = {"/bin/sh", "-c", "echo hello", NULL};
   static const char *const sleep_argv[]      = {"/bin/sh", "-c", "sleep 5", NULL};
+  static const char *const closing_argv[]    = {"/bin/sh", "-c", "cat >/dev/null; exec >&- 2>&-; sleep 1", NULL};
   static const char        expected_stdout[] = "hello\n";
 
   NexusProcessSpawnOptions options;
@@ -2216,6 +2219,7 @@ static int nexus_test_process(void) {
   boolean                  has_exited;
   NexusError              *error;
   NexusDataList           *stdout_capture;
+  NexusDataList           *stderr_capture;
   int32                    sleeping_pid;
   uint_large               i;
 
@@ -2282,6 +2286,43 @@ static int nexus_test_process(void) {
       return nexus_test_fail(57);
     }
   }
+  nexus_data_list_destroy(stdout_capture);
+  nexus_process_destroy(process);
+
+  /* communicate() again after a child closed its piped streams and has not exited yet. */
+  options.argv        = closing_argv;
+  options.stdin_mode  = NEXUS_PROCESS_STREAM_PIPE;
+  options.stdout_mode = NEXUS_PROCESS_STREAM_PIPE;
+  options.stderr_mode = NEXUS_PROCESS_STREAM_PIPE;
+  error               = nexus_process_spawn(&options, &process);
+  options.stdin_mode  = NEXUS_PROCESS_STREAM_INHERIT;
+  options.stdout_mode = NEXUS_PROCESS_STREAM_INHERIT;
+  options.stderr_mode = NEXUS_PROCESS_STREAM_INHERIT;
+
+  if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+    return nexus_test_fail(60);
+  }
+
+  stdout_capture = nexus_data_list_create(NEXUS_SIZEOF(byte), 0U);
+  stderr_capture = nexus_data_list_create(NEXUS_SIZEOF(byte), 0U);
+
+  for (has_exited = FALSE;;) {
+    error = nexus_process_communicate(process, NEXUS_TEST_STDIN_BYTE, 1U, stdout_capture, stderr_capture, 50, &status, &has_exited);
+
+    if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
+      return nexus_test_fail(61);
+    }
+
+    if (has_exited) {
+      break;
+    }
+  }
+
+  if (status.kind != NEXUS_PROCESS_EXIT_NORMAL || status.detail != 0) {
+    return nexus_test_fail(62);
+  }
+
+  nexus_data_list_destroy(stderr_capture);
   nexus_data_list_destroy(stdout_capture);
   nexus_process_destroy(process);
 

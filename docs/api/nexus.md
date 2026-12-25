@@ -10460,16 +10460,34 @@ adds an entry for a key that is not yet present.
 
 ## REALS
 
-### `nexus_real_is_finite`
+### `nexus_real64_is_finite`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_real_is_finite(f_real value);
+static NEXUS_MAYBE_UNUSED boolean nexus_real64_is_finite(real64 value);
 ```
 
 TRUE when value is neither NaN nor +/-infinity.
 
 value == value is FALSE only for NaN (the standard portable NaN test, no \<math.h>
-needed); the range check against F_REAL_MAX catches both infinities.
+needed); the range check against the type's largest finite value catches both infinities.
+
+**See:** nexus_real32_is_finite, nexus_real_is_finite
+
+### `nexus_real32_is_finite`
+
+Summary: nexus_real64_is_finite for a real32.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_real32_is_finite(real32 value);
+```
+
+### `nexus_real_is_finite`
+
+Summary: nexus_real64_is_finite for the configured f_real.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_real_is_finite(f_real value);
+```
 
 ### `nexus_real_finite_or_zero`
 
@@ -13187,7 +13205,10 @@ NFM_WRITE_BINARY_PLUS creates or truncates the file to zero bytes.
 Neither mode extends a file for mapping. Call nexus_filesystem_file_resize
 explicitly before mapping more bytes than the file currently contains.
 
-**Ownership:** caller owns the returned handle; close with nexus_filesystem_file_close.
+**Ownership:**
+
+caller owns the returned handle; close with nexus_filesystem_file_close. On POSIX a
+program this process starts does not inherit the open file.
 
 **Errors:** invalid mode asserts; returns an OS error if fopen fails.
 
@@ -13388,9 +13409,10 @@ extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_close(NexusFileHandle *
 
 closes file_handle. NULL is not an error (mirrors fclose(NULL) being a no-op contract elsewhere in this header, e.g. nexus_filesystem_file_flush).
 
-fclose can fail even after every prior read/write succeeded (a buffered write's
-error surfacing late) -- returning NexusError\* here, like every other function in this
-section, rather than discarding that the way a void return would.
+on Linux a lock taken with nexus_filesystem_file_lock ends here, even while a process
+started meanwhile still holds a copy of the descriptor. fclose can fail even after every prior
+read/write succeeded (a buffered write's error surfacing late) -- returning NexusError\* here, like
+every other function in this section, rather than discarding that the way a void return would.
 
 ### `nexus_filesystem_file_read`
 
@@ -15079,7 +15101,7 @@ destroying.
 #define NEXUS_ERROR_THREADS_FACILITY NEXUS_PROGRAM_ERROR_FACILITY_IDENTIFIER_CREATE('T', 'H', 'R', 'D')
 ```
 
-the facility identifier for synthetic threads-subsystem errors -- currently just sending on a closed NexusChannel, which isn't an OS errno condition.
+the facility identifier for the threads subsystem's own errors, those not passed through from errno.
 
 ### `NexusThreadsErrorCategory`
 
@@ -15096,7 +15118,9 @@ categories within NexusThreadsError; currently just NTEC_GENERIC.
 ### `NEXUS_THREADS_ERROR_LIST`
 
 ```c
-#define NEXUS_THREADS_ERROR_LIST(X, library, facility) X(NEXUS_THREADS_ERROR_CHANNEL_CLOSED, NTEC_GENERIC, 1, library, facility)
+#define NEXUS_THREADS_ERROR_LIST(X, library, facility)                                                                                               \
+  X(NEXUS_THREADS_ERROR_CHANNEL_CLOSED, NTEC_GENERIC, 1, library, facility)                                                                          \
+  X(NEXUS_THREADS_ERROR_PRIORITY_NOT_LOWERED, NTEC_GENERIC, 2, library, facility)
 ```
 
 ### `NexusThreadsError`
@@ -15191,6 +15215,40 @@ thread and its handle leak.
 **Ownership:** success consumes thread; failure preserves it for a later join.
 
 **Errors:** NULL thread asserts; otherwise returns the OS join error.
+
+### `nexus_threads_priority_lower`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_threads_priority_lower(void);
+```
+
+lowers the calling thread's scheduling priority, for background work such as a long search.
+
+The thread then gives way to the process's other threads when they want the same processors.
+It stays low until it ends; an unprivileged thread cannot raise itself again on every platform, so
+there is no call that does. Call it from a thread you own, never from a NexusThreadsPool job:
+nexus_threads_pool_group_wait and range_run also run jobs on the calling thread, which would stay
+low. Calling it again changes nothing.
+Linux: nice 19. Windows: THREAD_PRIORITY_LOWEST. macOS: QOS_CLASS_UTILITY. Other platforms are not
+supported. Whether a thread created by a lowered thread starts low differs between platforms (it
+does on Linux): call this in each thread that must be low.
+
+**Errors:**
+
+GLOBAL_NEXUS_THREADS_ERROR_PRIORITY_NOT_LOWERED when the operating system refuses; the
+message carries its error number.
+
+**Thread-safety:** affects only the calling thread.
+
+**Example:**
+
+```c
+static void search_worker(void *user_data) {
+  NexusError *error = nexus_threads_priority_lower();
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) { ... log it and search at normal priority ... }
+  ...
+}
+```
 
 ### `nexus_threads_mutex_create`
 

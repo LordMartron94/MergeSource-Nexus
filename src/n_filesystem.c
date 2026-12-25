@@ -45,6 +45,7 @@ static NexusError *n_filesystem_temporary_path_get(const NexusPath *path, NexusP
 #  if NEXUS_PLATFORM_LINUX
 #    include <linux/limits.h>
 #    include <linux/memfd.h>
+#    include <sys/file.h>
 #    ifndef MFD_EXEC
 /* Linux's stable flag value, for toolchains predating the 6.3 UAPI header. */
 #      define MFD_EXEC 0x0010U
@@ -68,6 +69,14 @@ extern int memfd_create(const char *name, unsigned int flags);
 #  ifndef N_FILESYSTEM_MFD_CLOEXEC
 #    define N_FILESYSTEM_MFD_CLOEXEC 1U /* matches MFD_CLOEXEC in <sys/mman.h>, redeclared for the same reason as memfd_create above */
 #  endif
+
+/* An open file is not handed to the programs this process starts. The Windows C runtime has no such fopen flag. */
+#  if NEXUS_PLATFORM_POSIX
+#    define N_FILESYSTEM_MODE_CLOSE_ON_EXEC "e"
+#  else
+#    define N_FILESYSTEM_MODE_CLOSE_ON_EXEC ""
+#  endif
+#  define N_FILESYSTEM_MODE_SIZE 8U /* the longest fopen mode, the flag and the NUL */
 
 #  ifndef NEXUS_FILESYSTEM_COPY_CHUNK_SIZE
 #    define NEXUS_FILESYSTEM_COPY_CHUNK_SIZE (65536u)
@@ -214,6 +223,9 @@ NexusError *nexus_filesystem_file_open(const NexusPath *file_path, NexusFileMode
   FILE       *file;
   NexusError *error;
 
+  char       open_mode[N_FILESYSTEM_MODE_SIZE];
+  uint_large mode_length;
+
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_filesystem_file_open");
 
   switch (mode) {
@@ -260,7 +272,11 @@ NexusError *nexus_filesystem_file_open(const NexusPath *file_path, NexusFileMode
     break;
   }
 
-  file = fopen(file_path->buffer, c_mode);
+  mode_length = nexus_strings_string_length_get(c_mode);
+  nexus_memory_bytes_copy(c_mode, open_mode, mode_length);
+  nexus_memory_bytes_copy(N_FILESYSTEM_MODE_CLOSE_ON_EXEC, open_mode + mode_length, NEXUS_SIZEOF(N_FILESYSTEM_MODE_CLOSE_ON_EXEC));
+
+  file = fopen(file_path->buffer, open_mode);
   if (file == NULL) {
     error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to open '%s'", file_path->buffer);
     NEXUS_PROGRAM_CONTEXT_POP();
@@ -402,8 +418,23 @@ NexusError *nexus_filesystem_file_close(NexusFileHandle *file_handle) {
     return &nexus_program_errors_success;
   }
 
-  if (fclose((FILE *)file_handle) != 0) {
+  error = &nexus_program_errors_success;
+
+#  if NEXUS_PLATFORM_LINUX
+  /* A process forked while the file was open holds the descriptor, and with it the lock, until it execs: fclose alone would not end the lock.
+     Flushed first, so that the next holder of the lock reads everything written. */
+  if (fflush((FILE *)file_handle) != 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to flush a file before closing it");
+  }
+
+  (void)flock(fileno((FILE *)file_handle), LOCK_UN);
+#  endif
+
+  if (fclose((FILE *)file_handle) != 0 && error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
     error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to close file");
+  }
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     NEXUS_PROGRAM_CONTEXT_POP();
     return error;
   }
