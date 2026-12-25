@@ -4,6 +4,8 @@
 #include <setjmp.h>
 #include <stdio.h>
 
+#define NEXUS_TEST_STDIN_BYTE "x" /* what the child is fed while it is waited for */
+
 #if NEXUS_PLATFORM_LINUX
 #  include <fcntl.h>
 #  include <signal.h>
@@ -2305,7 +2307,7 @@ static int nexus_test_process(void) {
   stderr_capture = nexus_data_list_create(NEXUS_SIZEOF(byte), 0U);
 
   for (has_exited = FALSE;;) {
-    error = nexus_process_communicate(process, "x", 1U, stdout_capture, stderr_capture, 50, &status, &has_exited);
+    error = nexus_process_communicate(process, NEXUS_TEST_STDIN_BYTE, 1U, stdout_capture, stderr_capture, 50, &status, &has_exited);
 
     if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
       return nexus_test_fail(61);

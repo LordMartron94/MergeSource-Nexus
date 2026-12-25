@@ -126,6 +126,7 @@ static int nexus_filesystem_test_rename_replaces(const NexusPath *root) {
   return 0;
 }
 
+#define NEXUS_FILESYSTEM_TEST_LOCKED        "locked"
 #define NEXUS_FILESYSTEM_TEST_PATTERN_FILES 9U
 
 static int nexus_filesystem_test_count(const NexusPath *directory, const char *pattern, uint64 expected, int code) {
@@ -836,9 +837,10 @@ static int nexus_filesystem_test_lock_ends_on_close(const NexusPath *root) {
 
   pid_t child; /* the forked copy that keeps the descriptor */
 
-  nexus_filesystem_path_join(&path, "locked");
+  nexus_filesystem_path_join(&path, NEXUS_FILESYSTEM_TEST_LOCKED);
 
-  if (!nexus_filesystem_test_write(&path, "locked") || !nexus_filesystem_test_ok(nexus_filesystem_file_open(&path, NFM_READ_BINARY, &handle))) {
+  if (!nexus_filesystem_test_write(&path, NEXUS_FILESYSTEM_TEST_LOCKED) ||
+      !nexus_filesystem_test_ok(nexus_filesystem_file_open(&path, NFM_READ_BINARY, &handle))) {
     return nexus_filesystem_test_fail(500);
   }
 
