@@ -9387,6 +9387,18 @@ static NEXUS_MAYBE_UNUSED void nexus_filesystem_path_join(NexusPath *base, const
   NEXUS_PROGRAM_CONTEXT_POP();
 }
 
+/*
+Summary: base with addition joined to it, as a new path; base stays as it was.
+Errors: as nexus_filesystem_path_join: a result too long for a NexusPath asserts.
+*/
+static NEXUS_MAYBE_UNUSED NexusPath nexus_filesystem_path_create_joined(const NexusPath *base, const char *addition) {
+  NexusPath joined = *base;
+
+  nexus_filesystem_path_join(&joined, addition);
+
+  return joined;
+}
+
 static NEXUS_MAYBE_UNUSED NexusPath nexus_filesystem_path_parent(const NexusPath *path) {
   NexusPath parent_path;
   uint64    separator_idx;
@@ -10407,6 +10419,30 @@ Errors: NULL arguments and a size out of range assert. Returns NEXUS_FILESYSTEM_
   above, and an OS error for I/O. Raises unsupported outside POSIX.
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_read_private(const NexusPath *path, byte *out_bytes, uint_large size);
+/*
+Summary: nexus_filesystem_bytes_write_private writes a secret to a file that only its owner can reach, such as a signing key.
+Description:
+  The file has permission 0600 from its creation, whatever the umask, so that nexus_filesystem_bytes_read_private accepts it. It is
+  written beside path, under path followed by .tmp, and renamed over it when complete: what was at path, a symbolic link included,
+  is replaced, and whatever was at the .tmp name is removed, never written through. Missing folders above it are made, with the
+  permissions any folder gets. The bytes pass through no memory tracing and no buffer of Nexus. Two writers of one path at once
+  are not supported.
+Params: size  bytes to write, above 0 and at most NEXUS_FILESYSTEM_PRIVATE_SIZE_MAXIMUM
+Ownership: borrows path and bytes.
+Errors: NULL arguments and a size out of range assert. A path too long to take .tmp is
+  NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE; an OS error leaves what was at path. Raises unsupported outside POSIX.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_write_private(const NexusPath *path, const byte *bytes, uint_large size);
+/*
+Summary: nexus_filesystem_file_digest hashes a file's bytes, as nexus_hash_digest hashes them in memory.
+Description: the file is read a piece at a time, so its size costs no memory. A symbolic link is followed. A file that changes
+  while it is read gives the digest of what was read.
+Params:
+  out_digest  caller-owned buffer of at least capacity bytes
+Errors: as nexus_hash_digest, and NULL path asserts; an OS error for a file that cannot be read. out_digest is unchanged on failure.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_file_digest(NexusHashAlgorithm algorithm, const NexusPath *path, byte *out_digest,
+                                                                uint_large capacity);
 /*
 Summary: nexus_filesystem_symlink_create makes link_path a symbolic link to target.
 Params: target  what the link holds; it need not exist

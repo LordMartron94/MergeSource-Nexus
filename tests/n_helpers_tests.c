@@ -414,6 +414,95 @@ static void n_helpers_tests_private_key(void) {
   nexus_program_errors_pool_reset();
 }
 
+static void n_helpers_tests_path_joined(void) {
+  NexusPath base = nexus_filesystem_path_create("a");
+  NexusPath path = nexus_filesystem_path_create_joined(&base, "b.txt");
+
+  CHECK(nexus_strings_string_equals(path.buffer, "a/b.txt"));
+  CHECK(path.path_length == 7U);
+  CHECK(nexus_strings_string_equals(base.buffer, "a"));
+}
+
+static void n_helpers_tests_private_write(void) {
+  static const byte secret[] = {1U, 2U, 3U, 4U};
+  byte              read[NEXUS_SIZEOF(secret)];
+  struct stat       info;
+  NexusPath         root;
+  NexusPath         path;
+  NexusPath         temporary;
+  NexusPath         bystander;
+  byte             *bytes;
+  uint_large        length;
+
+  OK(nexus_filesystem_directory_temporary_create("nexus-secret", &root));
+  path      = nexus_filesystem_path_create_joined(&root, "keys/seed");
+  temporary = nexus_filesystem_path_create_joined(&root, "keys/seed.tmp");
+  bystander = nexus_filesystem_path_create_joined(&root, "bystander");
+
+  /* The missing folder is made, and what is written is what a private read accepts. */
+  OK(nexus_filesystem_bytes_write_private(&path, secret, NEXUS_SIZEOF(secret)));
+  CHECK(stat(path.buffer, &info) == 0 && (info.st_mode & 07777) == 0600);
+  OK(nexus_filesystem_bytes_read_private(&path, read, NEXUS_SIZEOF(read)));
+  CHECK(nexus_memory_bytes_equal(read, secret, NEXUS_SIZEOF(read)));
+
+  /* A file that others could read is replaced by a private one; a link left beside it is not written through. */
+  CHECK(chmod(path.buffer, 0644) == 0);
+  OK(nexus_filesystem_bytes_write(&bystander, secret, 1U));
+  OK(nexus_filesystem_symlink_create(&bystander, &temporary));
+  OK(nexus_filesystem_bytes_write_private(&path, secret, NEXUS_SIZEOF(secret)));
+  CHECK(stat(path.buffer, &info) == 0 && (info.st_mode & 07777) == 0600);
+  OK(nexus_filesystem_bytes_read_allocated(&bystander, &bytes, &length));
+  CHECK(length == 1U);
+  nexus_memory_deallocate(bytes);
+
+  /* A directory is not replaced, and nothing is left beside it. */
+  path      = nexus_filesystem_path_create_joined(&root, "keys");
+  temporary = nexus_filesystem_path_create_joined(&root, "keys.tmp");
+  CHECK(nexus_filesystem_bytes_write_private(&path, secret, NEXUS_SIZEOF(secret))->code != GLOBAL_NEXUS_ERROR_SUCCESS);
+  CHECK(stat(temporary.buffer, &info) != 0);
+
+  OK(nexus_filesystem_directory_delete(&root, TRUE));
+  nexus_program_errors_pool_reset();
+}
+
+#define N_HELPERS_TESTS_LARGE_SIZE 100000U
+
+static void n_helpers_tests_file_digest(void) {
+  static const byte abc_digest[] = {0xBA, 0x78, 0x16, 0xBF, 0x8F, 0x01, 0xCF, 0xEA, 0x41, 0x41, 0x40, 0xDE, 0x5D, 0xAE, 0x22, 0x23,
+                                    0xB0, 0x03, 0x61, 0xA3, 0x96, 0x17, 0x7A, 0x9C, 0xB4, 0x10, 0xFF, 0x61, 0xF2, 0x00, 0x15, 0xAD};
+  static byte       large[N_HELPERS_TESTS_LARGE_SIZE];
+  byte              digest[NEXUS_HASH_SHA256_SIZE];
+  byte              expected[NEXUS_HASH_SHA256_SIZE];
+  NexusPath         root;
+  NexusPath         path;
+  uint32            i;
+
+  for (i = 0U; i < N_HELPERS_TESTS_LARGE_SIZE; i++) {
+    large[i] = (byte)(i * 7U);
+  }
+
+  OK(nexus_filesystem_directory_temporary_create("nexus-digest", &root));
+  path = nexus_filesystem_path_create_joined(&root, "file");
+  OK(nexus_filesystem_text_write(&path, "abc", 3U));
+  OK(nexus_filesystem_file_digest(NHA_SHA256, &path, digest, NEXUS_SIZEOF(digest)));
+  CHECK(nexus_memory_bytes_equal(digest, abc_digest, NEXUS_SIZEOF(digest)));
+
+  /* A file larger than one read. */
+  OK(nexus_filesystem_bytes_write(&path, large, NEXUS_SIZEOF(large)));
+  OK(nexus_hash_sha256(large, NEXUS_SIZEOF(large), expected));
+  OK(nexus_filesystem_file_digest(NHA_SHA256, &path, digest, NEXUS_SIZEOF(digest)));
+  CHECK(nexus_memory_bytes_equal(digest, expected, NEXUS_SIZEOF(digest)));
+
+  /* A failure leaves the output as it was. */
+  path = nexus_filesystem_path_create_joined(&root, "missing");
+  CHECK(nexus_filesystem_file_digest(NHA_SHA256, &path, digest, NEXUS_SIZEOF(digest))->code != GLOBAL_NEXUS_ERROR_SUCCESS);
+  CHECK(nexus_filesystem_file_digest(NHA_SHA256, &root, digest, NEXUS_SIZEOF(digest))->code != GLOBAL_NEXUS_ERROR_SUCCESS);
+  CHECK(nexus_memory_bytes_equal(digest, expected, NEXUS_SIZEOF(digest)));
+
+  OK(nexus_filesystem_directory_delete(&root, TRUE));
+  nexus_program_errors_pool_reset();
+}
+
 int main(void) {
   n_helpers_tests_text();
   n_helpers_tests_time_and_arena();
@@ -424,6 +513,9 @@ int main(void) {
   n_helpers_tests_deep_paths();
   n_helpers_tests_folder_reading();
   n_helpers_tests_private_key();
+  n_helpers_tests_path_joined();
+  n_helpers_tests_private_write();
+  n_helpers_tests_file_digest();
 
   return n_helpers_tests_failures == 0 ? 0 : 1;
 }

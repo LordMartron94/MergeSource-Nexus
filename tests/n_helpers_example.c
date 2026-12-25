@@ -1,8 +1,6 @@
 /* A tool that lists a folder of packages, reads each one's JSON and binary, and sorts them by name. */
 #include <nexus.h>
 
-#include <sys/stat.h> /* chmod: Nexus sets no mode */
-
 #define SEED_NAME    "author.seed"
 #define PACKAGES     "packages"
 #define PACKAGE_JSON "package.json"
@@ -16,12 +14,8 @@ typedef struct Package {
   byte        digest[NEXUS_HASH_SHA256_SIZE];
 } Package;
 
-static NexusPath example_path(NexusDataArena *arena, const NexusPath *root, const char *relative) {
-  return nexus_filesystem_path_create(nexus_data_arena_string_format(arena, "%s/%s", root->buffer, relative));
-}
-
-static void example_text_write(NexusDataArena *arena, const NexusPath *root, const char *relative, const char *text) {
-  NexusPath path = example_path(arena, root, relative);
+static void example_text_write(const NexusPath *root, const char *relative, const char *text) {
+  NexusPath path = nexus_filesystem_path_create_joined(root, relative);
 
   NEXUS_PROGRAM_CHECK(nexus_filesystem_text_write(&path, text, nexus_strings_string_length_get(text)));
 }
@@ -57,20 +51,19 @@ int main(void) {
   nexus_data_arena_initialize(&arena);
   NEXUS_PROGRAM_CHECK(nexus_filesystem_directory_temporary_create("nexus-example", &root));
 
-  packages_path = example_path(&arena, &root, PACKAGES);
-  seed_path     = example_path(&arena, &root, SEED_NAME);
+  packages_path = nexus_filesystem_path_create_joined(&root, PACKAGES);
+  seed_path     = nexus_filesystem_path_create_joined(&root, SEED_NAME);
 
   nexus_memory_bytes_set(written_seed, NEXUS_SIZEOF(written_seed), 7);
-  NEXUS_PROGRAM_CHECK(nexus_filesystem_bytes_write(&seed_path, written_seed, NEXUS_SIZEOF(written_seed)));
-  NEXUS_PROGRAM_ASSERT_ALWAYS(chmod(seed_path.buffer, 0600) == 0, "the seed could not be made private");
+  NEXUS_PROGRAM_CHECK(nexus_filesystem_bytes_write_private(&seed_path, written_seed, NEXUS_SIZEOF(written_seed)));
 
-  example_text_write(&arena, &root, PACKAGES "/a_zeta/" PACKAGE_JSON, "{\"name\":\"com.acme.zeta\",\"version\":2,\"signer\":\"com.acme.*\"}");
-  example_text_write(&arena, &root, PACKAGES "/a_zeta/" BINARY_NAME, "zeta image");
-  example_text_write(&arena, &root, PACKAGES "/b_alpha/" PACKAGE_JSON, "{\"name\":\"com.acme.alpha\",\"version\":1}");
-  example_text_write(&arena, &root, PACKAGES "/b_alpha/" BINARY_NAME, "alpha image");
+  example_text_write(&root, PACKAGES "/a_zeta/" PACKAGE_JSON, "{\"name\":\"com.acme.zeta\",\"version\":2,\"signer\":\"com.acme.*\"}");
+  example_text_write(&root, PACKAGES "/a_zeta/" BINARY_NAME, "zeta image");
+  example_text_write(&root, PACKAGES "/b_alpha/" PACKAGE_JSON, "{\"name\":\"com.acme.alpha\",\"version\":1}");
+  example_text_write(&root, PACKAGES "/b_alpha/" BINARY_NAME, "alpha image");
 
-  link_path   = example_path(&arena, &root, PACKAGES "/c_link");
-  link_target = example_path(&arena, &root, PACKAGES "/a_zeta");
+  link_path   = nexus_filesystem_path_create_joined(&root, PACKAGES "/c_link");
+  link_target = nexus_filesystem_path_create_joined(&root, PACKAGES "/a_zeta");
   NEXUS_PROGRAM_CHECK(nexus_filesystem_symlink_create(&link_target, &link_path));
 
   NEXUS_PROGRAM_CHECK(nexus_filesystem_bytes_read_private(&seed_path, seed, NEXUS_SIZEOF(seed)));

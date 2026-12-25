@@ -14,6 +14,24 @@ matcher for the same extended syntax; defining NEXUS_FILESYSTEM_BUILTIN_REGEX se
 #  define NEXUS_FILESYSTEM_USE_BUILTIN_REGEX 1
 #endif
 
+/* Summary: the name beside path under which a whole file is written before it takes path's place. */
+static NexusError *n_filesystem_temporary_path_get(const NexusPath *path, NexusPath *out_temporary) {
+  static const char too_long[] = "the path is too long to write a file named .tmp beside it: %.64s...";
+  static const char form[]     = "%s.tmp";
+
+  char name[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1U];
+
+  /* A name that .tmp does not fit behind would be cut short and could be the file itself, which the write would then truncate. */
+  if (nexus_strings_string_length_get(path->buffer) + 4U > NEXUS_FILESYSTEM_MAX_PATH_LENGTH) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE, too_long, path->buffer);
+  }
+
+  (void)nexus_strings_string_format_with_truncation(name, NEXUS_SIZEOF(name), form, path->buffer);
+  *out_temporary = nexus_filesystem_path_create(name);
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
 #if NEXUS_PLATFORM_POSIX_API
 
 #  include <dirent.h>
@@ -25,7 +43,6 @@ matcher for the same extended syntax; defining NEXUS_FILESYSTEM_BUILTIN_REGEX se
 #  include <sys/types.h>
 #  include <unistd.h>
 #  if NEXUS_PLATFORM_LINUX
-#    include <fcntl.h>
 #    include <linux/limits.h>
 #    include <linux/memfd.h>
 #    ifndef MFD_EXEC
@@ -34,6 +51,7 @@ matcher for the same extended syntax; defining NEXUS_FILESYSTEM_BUILTIN_REGEX se
 #    endif
 #  endif
 #  if NEXUS_PLATFORM_POSIX
+#    include <fcntl.h>
 #    include <pwd.h>
 #  endif
 #  if NEXUS_PLATFORM_POSIX && !defined(NEXUS_FILESYSTEM_USE_BUILTIN_REGEX)
@@ -790,6 +808,87 @@ NexusError *nexus_filesystem_bytes_read_private(const NexusPath *path, byte *out
   {
     static const char context[]   = "nexus_filesystem_bytes_read_private";
     static const char operation[] = "filesystem_bytes_read_private";
+
+    NEXUS_PROGRAM_CONTEXT_PUSH(context);
+    NEXUS_PLATFORM_UNSUPPORTED_RAISE(operation);
+  }
+#  endif
+}
+
+static const char n_filesystem_write_private_failed[] = "failed to write the private file '%s'";
+
+NexusError *nexus_filesystem_bytes_write_private(const NexusPath *path, const byte *bytes, uint_large size) {
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && bytes != NULL && size > 0U && size <= NEXUS_FILESYSTEM_PRIVATE_SIZE_MAXIMUM,
+                             "nexus_filesystem_bytes_write_private: invalid arguments");
+
+#  if NEXUS_PLATFORM_POSIX
+  {
+    NexusPath   temporary;
+    NexusError *error;
+    uint_large  written = 0U;
+    int64       taken;
+    int         file;
+
+    error = n_filesystem_temporary_path_get(path, &temporary);
+
+    if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+      return error;
+    }
+
+    error = nexus_filesystem_file_ensure_parent_directory(path);
+
+    if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+      return error;
+    }
+
+    /* What is at the name is removed and the file made anew, so that no link or wider permission of an old one is used. */
+    if (unlink(temporary.buffer) != 0 && errno != ENOENT) {
+      return NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+    }
+
+    file = open(temporary.buffer, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR);
+
+    if (file < 0) {
+      return NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+    }
+
+    /* The umask may have taken the owner's bits too. */
+    if (fchmod(file, S_IRUSR | S_IWUSR) != 0) {
+      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+    }
+
+    for (;;) {
+      if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || written == size) {
+        break;
+      }
+
+      taken = (int64)write(file, bytes + written, (size_t)(size - written));
+
+      if (taken >= 0) {
+        written += (uint_large)taken;
+      } else if (errno != EINTR) {
+        error = NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+      }
+    }
+
+    if (close(file) != 0 && error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
+      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+    }
+
+    if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && rename(temporary.buffer, path->buffer) != 0) {
+      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+    }
+
+    if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+      (void)unlink(temporary.buffer);
+    }
+
+    return error;
+  }
+#  else
+  {
+    static const char context[]   = "nexus_filesystem_bytes_write_private";
+    static const char operation[] = "filesystem_bytes_write_private";
 
     NEXUS_PROGRAM_CONTEXT_PUSH(context);
     NEXUS_PLATFORM_UNSUPPORTED_RAISE(operation);
@@ -2080,6 +2179,13 @@ NexusError *nexus_filesystem_bytes_read_private(const NexusPath *path, byte *out
   NEXUS_PROGRAM_CONTEXT_PUSH(context);
   NEXUS_PLATFORM_UNSUPPORTED_RAISE(operation);
 }
+NexusError *nexus_filesystem_bytes_write_private(const NexusPath *path, const byte *bytes, uint_large size) {
+  static const char context[]   = "nexus_filesystem_bytes_write_private";
+  static const char operation[] = "filesystem_bytes_write_private";
+
+  NEXUS_PROGRAM_CONTEXT_PUSH(context);
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE(operation);
+}
 NexusError *nexus_filesystem_symlink_create(const NexusPath *target, const NexusPath *link_path) {
   static const char context[]   = "nexus_filesystem_symlink_create";
   static const char operation[] = "filesystem_symlink_create";
@@ -2124,24 +2230,75 @@ NexusError *nexus_filesystem_special_directory_get(NexusSpecialDirectory directo
 
 /* These need no more than the calls above, so every platform shares them. */
 
+#define N_FILESYSTEM_DIGEST_CHUNK_SIZE 16384U
+
+NexusError *nexus_filesystem_file_digest(NexusHashAlgorithm algorithm, const NexusPath *path, byte *out_digest, uint_large capacity) {
+  NexusHashContext *context;
+  NexusFileHandle  *file;
+  NexusError       *error;
+  NexusError       *close_error;
+  byte              chunk[N_FILESYSTEM_DIGEST_CHUNK_SIZE];
+  uint_large        length;
+  boolean           reached_eof = FALSE;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && out_digest != NULL, "nexus_filesystem_file_digest: NULL arguments");
+
+  error = nexus_filesystem_file_open(path, NFM_READ_BINARY, &file);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  error = nexus_hash_context_create(algorithm, &context);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    (void)nexus_filesystem_file_close(file);
+
+    return error;
+  }
+
+  for (;;) {
+    error = nexus_filesystem_file_read(file, chunk, NEXUS_SIZEOF(chunk), &length, &reached_eof);
+
+    if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
+      error = nexus_hash_context_update(context, chunk, length);
+    }
+
+    if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || reached_eof) {
+      break;
+    }
+  }
+
+  close_error = nexus_filesystem_file_close(file);
+
+  if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
+    error = close_error;
+  }
+
+  if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
+    error = nexus_hash_context_finalize(context, out_digest, capacity);
+  }
+
+  nexus_hash_context_destroy(context);
+
+  return error;
+}
+
 NexusError *nexus_filesystem_bytes_write(const NexusPath *path, const byte *bytes, uint_large length) {
   NexusFileHandle *file;
   NexusPath        temporary;
   NexusError      *error;
-  char             name[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1U];
   uint_large       written;
 
   NEXUS_PROGRAM_PRECONDITION(path != NULL && (bytes != NULL || length == 0U), "nexus_filesystem_bytes_write: NULL arguments");
 
-  /* A name that .tmp does not fit behind would be cut short and could be the file itself, which the write would then truncate. */
-  if (nexus_strings_string_length_get(path->buffer) + 4U > NEXUS_FILESYSTEM_MAX_PATH_LENGTH) {
-    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE,
-                                       "the path is too long to write a file named .tmp beside it: %.64s...", path->buffer);
+  error = n_filesystem_temporary_path_get(path, &temporary);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
   }
 
-  (void)nexus_strings_string_format_with_truncation(name, NEXUS_SIZEOF(name), "%s.tmp", path->buffer);
-  temporary = nexus_filesystem_path_create(name);
-  error     = nexus_filesystem_file_ensure_parent_directory(path);
+  error = nexus_filesystem_file_ensure_parent_directory(path);
 
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     return error;
