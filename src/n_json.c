@@ -668,23 +668,26 @@ const char *nexus_json_member_text_get(const NexusJson *object, const char *key)
   return value != NULL && value->kind == NJK_STRING ? value->text : NULL;
 }
 
-int64 nexus_json_member_int64_get(const NexusJson *object, const char *key, int64 fallback) {
-  const NexusJson *value;
-  uint_large       i;
-
-  value = nexus_json_member_get(object, key);
+boolean nexus_json_number_is_integer(const NexusJson *value) {
+  uint_large i;
 
   if (value == NULL || value->kind != NJK_NUMBER) {
-    return fallback;
+    return FALSE;
   }
 
-  for (i = 0; value->text[i] != '\0'; i++) {
-    if (value->text[i] == '.' || value->text[i] == 'e' || value->text[i] == 'E') {
-      return fallback;
+  for (i = 0U;; i++) {
+    if (value->text[i] == '\0' || value->text[i] == '.' || value->text[i] == 'e' || value->text[i] == 'E') {
+      break;
     }
   }
 
-  return value->integer;
+  return value->text[i] == '\0';
+}
+
+int64 nexus_json_member_int64_get(const NexusJson *object, const char *key, int64 fallback) {
+  const NexusJson *value = nexus_json_member_get(object, key);
+
+  return nexus_json_number_is_integer(value) ? value->integer : fallback;
 }
 
 NexusError *nexus_json_quote_append(NexusStringBuilder *builder, const char *text) {

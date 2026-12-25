@@ -2,6 +2,7 @@
 #include <nexus.h>
 
 #include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static int n_helpers_tests_failures = 0;
@@ -154,11 +155,275 @@ static void n_helpers_tests_wait(void) {
   nexus_program_errors_pool_reset();
 }
 
+static void n_helpers_tests_strings(void) {
+  static const char *const names[] = {"b", "a\xc3\xa9", "a", "B"};
+  const char              *sorted[4];
+  char                     long_text[5000];
+  NexusDataArray           view;
+  NexusDataArena           arena;
+  const NexusJson         *number = NULL;
+  uint32                   i;
+
+  CHECK(nexus_strings_string_compare("a", "a") == 0);
+  CHECK(nexus_strings_string_compare("a", "b") < 0);
+  CHECK(nexus_strings_string_compare("ab", "a") > 0);
+  CHECK(nexus_strings_string_compare("B", "a") < 0);
+  CHECK(nexus_strings_string_compare("\xc3\xa9", "z") > 0);
+
+  CHECK(nexus_strings_string_equals_nullable(NULL, NULL));
+  CHECK(!nexus_strings_string_equals_nullable(NULL, ""));
+  CHECK(!nexus_strings_string_equals_nullable("", NULL));
+  CHECK(nexus_strings_string_equals_nullable("x", "x"));
+  CHECK(!nexus_strings_string_equals_nullable("x", "y"));
+
+  for (i = 0U; i < 4U; i++) {
+    sorted[i] = names[i];
+  }
+
+  view = nexus_data_array_view_create((void *)sorted, NEXUS_SIZEOF(sorted[0]), 4U);
+  nexus_data_array_sort(&view, nexus_strings_string_pointer_compare, NULL);
+  CHECK(sorted[0] == names[3] && sorted[1] == names[2] && sorted[2] == names[1] && sorted[3] == names[0]);
+
+  nexus_data_arena_initialize(&arena);
+  CHECK(nexus_data_arena_string_copy(&arena, NULL) == NULL);
+  CHECK(nexus_strings_string_equals(nexus_data_arena_string_copy(&arena, "copy"), "copy"));
+  CHECK(nexus_strings_string_equals(nexus_data_arena_string_format(&arena, "\"%s\" %u", "a", 7U), "\"a\" 7"));
+  CHECK(nexus_strings_string_equals(nexus_data_arena_string_format(&arena, "%s", ""), ""));
+
+  /* Longer than a block of the arena would have to hold at once. */
+  for (i = 0U; i < 4999U; i++) {
+    long_text[i] = 'x';
+  }
+
+  long_text[4999] = '\0';
+  CHECK(nexus_strings_string_length_get(nexus_data_arena_string_format(&arena, "%s%s", long_text, long_text)) == 9998U);
+
+  OK(nexus_json_parse(&arena, "12", 2U, &number));
+  CHECK(nexus_json_number_is_integer(number));
+  OK(nexus_json_parse(&arena, "1.0", 3U, &number));
+  CHECK(!nexus_json_number_is_integer(number));
+  OK(nexus_json_parse(&arena, "1E2", 3U, &number));
+  CHECK(!nexus_json_number_is_integer(number));
+  OK(nexus_json_parse(&arena, "\"1\"", 3U, &number));
+  CHECK(!nexus_json_number_is_integer(number));
+  CHECK(!nexus_json_number_is_integer(NULL));
+  nexus_data_arena_release(&arena);
+}
+
+static void n_helpers_tests_arena_array(void) {
+  NexusDataArena arena;
+  uint32        *numbers  = NULL;
+  const uint32  *first    = NULL;
+  uint32         count    = 0U;
+  uint32         capacity = 0U;
+  uint32         i;
+
+  nexus_data_arena_initialize(&arena);
+
+  for (i = 0U; i < 100U; i++) {
+    numbers = (uint32 *)nexus_data_arena_array_append(&arena, numbers, &count, &capacity, &i, NEXUS_SIZEOF(i));
+    first   = first == NULL ? numbers : first;
+  }
+
+  CHECK(count == 100U && capacity >= 100U);
+
+  for (i = 0U; i < count; i++) {
+    CHECK(numbers[i] == i);
+  }
+
+  /* What was handed out stays readable. */
+  CHECK(first[0] == 0U && first != numbers);
+  nexus_data_arena_release(&arena);
+}
+
+/* Summary: path with name joined to it, levels times. */
+static void n_helpers_tests_path_deepen(NexusPath *path, const char *name, uint32 levels) {
+  uint32 i;
+
+  for (i = 0U; i < levels; i++) {
+    nexus_filesystem_path_join(path, name);
+    OK(nexus_filesystem_directory_create(path));
+  }
+}
+
+static NexusError *n_helpers_tests_entry_pass(const NexusPath *entry_path, NexusPathType entry_type, void *user_data) {
+  (void)entry_path;
+  (void)entry_type;
+  (void)user_data;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+static NexusError *n_helpers_tests_child_pass(const NexusPath *entry_path, void *user_data) {
+  (void)entry_path;
+  (void)user_data;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+/*
+A tree whose deepest path does not fit a NexusPath, which only a rename can make: both halves are created within it.
+*/
+static void n_helpers_tests_deep_paths(void) {
+  NexusFilesystemEntry *entries = NULL;
+  NexusDataArena        arena;
+
+  NexusPath root;
+  NexusPath deep;
+  NexusPath half;
+  NexusPath grafted;
+  NexusPath moved;
+
+  char   name[251];
+  uint32 count = 0U;
+  uint32 i;
+
+  for (i = 0U; i < 250U; i++) {
+    name[i] = 'n';
+  }
+
+  name[250] = '\0';
+  OK(nexus_filesystem_directory_temporary_create("nexus-deep", &root));
+  deep = root;
+  n_helpers_tests_path_deepen(&deep, name, 14U);
+  half = root;
+  n_helpers_tests_path_deepen(&half, "half", 1U);
+  moved = half;
+  n_helpers_tests_path_deepen(&half, name, 4U);
+  grafted = deep;
+  nexus_filesystem_path_join(&grafted, "half");
+  OK(nexus_filesystem_path_rename(&moved, &grafted));
+
+  nexus_data_arena_initialize(&arena);
+  CHECK(nexus_filesystem_directory_walk(&root, TRUE, n_helpers_tests_entry_pass, NULL)->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG);
+  CHECK(nexus_filesystem_directory_entries_collect(&arena, &root, TRUE, &entries, &count)->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG);
+  CHECK(entries == NULL && count == 0U);
+  nexus_data_arena_release(&arena);
+
+  /* The visit and the delete join the same way. */
+  for (i = 0U; i < 2U; i++) {
+    nexus_filesystem_path_join(&grafted, name);
+  }
+
+  CHECK(nexus_filesystem_directory_visit(&grafted, n_helpers_tests_child_pass, NULL)->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG);
+  CHECK(nexus_filesystem_directory_delete(&root, TRUE)->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG);
+
+  grafted = deep;
+  nexus_filesystem_path_join(&grafted, "half");
+  OK(nexus_filesystem_path_rename(&grafted, &moved));
+  OK(nexus_filesystem_directory_delete(&root, TRUE));
+  nexus_program_errors_pool_reset();
+}
+
+static void n_helpers_tests_folder_reading(void) {
+  NexusFilesystemEntry *entries = NULL;
+  NexusDataArena        arena;
+
+  NexusPath root;
+  NexusPath path;
+  NexusPath link;
+
+  byte      *bytes = NULL;
+  uint_large size  = 0U;
+  uint32     count = 0U;
+  char       deep[5000];
+  uint32     i;
+
+  OK(nexus_filesystem_directory_temporary_create("nexus-folder", &root));
+  path = root;
+  nexus_filesystem_path_join(&path, "b/inner");
+  OK(nexus_filesystem_bytes_write(&path, (const byte *)"inner", 5U));
+  path = root;
+  nexus_filesystem_path_join(&path, "a");
+  OK(nexus_filesystem_bytes_write(&path, (const byte *)"", 0U));
+  link = root;
+  nexus_filesystem_path_join(&link, "c");
+  OK(nexus_filesystem_symlink_create(&path, &link));
+  CHECK(nexus_filesystem_symlink_create(&path, &link)->code != GLOBAL_NEXUS_ERROR_SUCCESS);
+
+  nexus_data_arena_initialize(&arena);
+  OK(nexus_filesystem_directory_entries_collect(&arena, &root, TRUE, &entries, &count));
+  CHECK(count == 4U);
+
+  if (count == 4U) {
+    CHECK(nexus_strings_string_equals(entries[0].path, "a") && entries[0].type == NPT_FILE);
+    CHECK(nexus_strings_string_equals(entries[1].path, "b") && entries[1].type == NPT_DIRECTORY);
+    CHECK(nexus_strings_string_equals(entries[2].path, "b/inner") && entries[2].type == NPT_FILE);
+    CHECK(nexus_strings_string_equals(entries[3].path, "c") && entries[3].type == NPT_SYMLINK);
+  }
+
+  OK(nexus_filesystem_directory_entries_collect(&arena, &root, FALSE, &entries, &count));
+  CHECK(count == 3U);
+
+  OK(nexus_filesystem_bytes_read_beneath(&arena, &root, "b/inner", &bytes, &size));
+  CHECK(size == 5U && nexus_strings_string_equals((const char *)bytes, "inner"));
+  OK(nexus_filesystem_bytes_read_beneath(&arena, &root, "a", &bytes, &size));
+  CHECK(size == 0U && bytes != NULL && bytes[0] == '\0');
+  CHECK(nexus_filesystem_bytes_read_beneath(&arena, &root, "c", &bytes, &size)->code != GLOBAL_NEXUS_ERROR_SUCCESS);
+  CHECK(bytes == NULL && size == 0U);
+  CHECK(nexus_filesystem_bytes_read_beneath(&arena, &root, "absent", &bytes, &size)->code != GLOBAL_NEXUS_ERROR_SUCCESS);
+
+  for (i = 0U; i < 4999U; i++) {
+    deep[i] = i % 2U == 0U ? 'x' : '/';
+  }
+
+  deep[4999] = '\0';
+  CHECK(nexus_filesystem_bytes_read_beneath(&arena, &root, deep, &bytes, &size)->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG);
+  nexus_data_arena_release(&arena);
+  OK(nexus_filesystem_directory_delete(&root, TRUE));
+  nexus_program_errors_pool_reset();
+}
+
+#define N_HELPERS_TESTS_KEY_SIZE 32U
+
+static void n_helpers_tests_private_key(void) {
+  byte      seed[N_HELPERS_TESTS_KEY_SIZE + 1U];
+  byte      read[N_HELPERS_TESTS_KEY_SIZE];
+  NexusPath root;
+  NexusPath path;
+  NexusPath other;
+  uint32    i;
+
+  for (i = 0U; i < NEXUS_SIZEOF(seed); i++) {
+    seed[i] = (byte)(i + 1U);
+  }
+
+  nexus_memory_bytes_clear(read, NEXUS_SIZEOF(read));
+  OK(nexus_filesystem_directory_temporary_create("nexus-key", &root));
+  path = root;
+  nexus_filesystem_path_join(&path, "seed");
+  OK(nexus_filesystem_bytes_write(&path, seed, N_HELPERS_TESTS_KEY_SIZE));
+
+  /* Others may read it: refused, and the key is left as it was. */
+  CHECK(chmod(path.buffer, 0644) == 0);
+  CHECK(nexus_filesystem_bytes_read_private(&path, read, N_HELPERS_TESTS_KEY_SIZE)->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_NOT_PRIVATE_FILE);
+  CHECK(read[0] == 0U);
+
+  CHECK(chmod(path.buffer, 0600) == 0);
+  OK(nexus_filesystem_bytes_read_private(&path, read, N_HELPERS_TESTS_KEY_SIZE));
+  CHECK(nexus_memory_bytes_equal(read, seed, NEXUS_SIZEOF(read)));
+
+  other = root;
+  nexus_filesystem_path_join(&other, "long");
+  OK(nexus_filesystem_bytes_write(&other, seed, NEXUS_SIZEOF(seed)));
+  CHECK(chmod(other.buffer, 0600) == 0);
+  CHECK(nexus_filesystem_bytes_read_private(&other, read, N_HELPERS_TESTS_KEY_SIZE)->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_NOT_PRIVATE_FILE);
+  CHECK(nexus_filesystem_bytes_read_private(&root, read, N_HELPERS_TESTS_KEY_SIZE)->code != GLOBAL_NEXUS_ERROR_SUCCESS);
+
+  OK(nexus_filesystem_directory_delete(&root, TRUE));
+  nexus_program_errors_pool_reset();
+}
+
 int main(void) {
   n_helpers_tests_text();
   n_helpers_tests_time_and_arena();
   n_helpers_tests_files();
   n_helpers_tests_wait();
+  n_helpers_tests_strings();
+  n_helpers_tests_arena_array();
+  n_helpers_tests_deep_paths();
+  n_helpers_tests_folder_reading();
+  n_helpers_tests_private_key();
 
   return n_helpers_tests_failures == 0 ? 0 : 1;
 }

@@ -1,4 +1,7 @@
+#include <stdarg.h>
 #include "../nexus.h"
+
+#define N_DATA_ARENA_ARRAY_CAPACITY_FIRST 8U
 
 /* ---------------------------------------------------------------------------- */
 /* COMMON STORAGE                                                               */
@@ -3531,4 +3534,65 @@ char *nexus_data_arena_text_copy(NexusDataArena *arena, const char *text, uint_l
   copy[size] = '\0';
 
   return copy;
+}
+
+char *nexus_data_arena_string_copy(NexusDataArena *arena, const char *string) {
+  if (string == NULL) {
+    return NULL;
+  }
+
+  return nexus_data_arena_text_copy(arena, string, nexus_strings_string_length_get(string));
+}
+
+char *nexus_data_arena_string_format(NexusDataArena *arena, const char *format, ...) {
+  va_list args;
+  char   *text;
+  int     length;
+
+  NEXUS_PROGRAM_PRECONDITION(format != NULL, "data_arena_string_format: NULL format");
+
+  /* Two va_start/va_end pairs, since one va_list cannot be walked twice in C89. */
+  va_start(args, format);
+  length = stbsp_vsnprintf(NULL, 0, format, args);
+  va_end(args);
+
+  NEXUS_PROGRAM_PRECONDITION(length >= 0, "data_arena_string_format: negative length");
+
+  text = (char *)nexus_data_arena_allocate(arena, (uint_large)length + 1U);
+
+  va_start(args, format);
+  (void)stbsp_vsnprintf(text, length + 1, format, args);
+  va_end(args);
+
+  return text;
+}
+
+void *nexus_data_arena_array_append(NexusDataArena *arena, void *items, uint32 *count, uint32 *capacity, const void *element,
+                                    uint_large element_size) {
+  byte  *array = (byte *)items;
+  byte  *grown;
+  uint32 grown_capacity;
+
+  NEXUS_PROGRAM_PRECONDITION(count != NULL && capacity != NULL && element != NULL && element_size > 0U, "data_arena_array_append: invalid arguments");
+  NEXUS_PROGRAM_PRECONDITION(items != NULL || *count == 0U, "data_arena_array_append: NULL items");
+
+  if (*count == *capacity) {
+    NEXUS_PROGRAM_PRECONDITION_ALWAYS(*capacity <= UINT32_MAX_VAL / 2U, "data_arena_array_append: too many elements");
+
+    /* The outgrown array stays in the arena, so what was handed out stays readable. */
+    grown_capacity = *capacity == 0U ? N_DATA_ARENA_ARRAY_CAPACITY_FIRST : *capacity * 2U;
+    grown          = (byte *)nexus_data_arena_allocate(arena, (uint_large)grown_capacity * element_size);
+
+    if (*count > 0U) {
+      nexus_memory_bytes_copy(array, grown, (uint_large)*count * element_size);
+    }
+
+    array     = grown;
+    *capacity = grown_capacity;
+  }
+
+  nexus_memory_bytes_copy(element, array + ((uint_large)*count * element_size), element_size);
+  (*count)++;
+
+  return array;
 }

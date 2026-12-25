@@ -10288,6 +10288,64 @@ Summary: copies size bytes of text into the arena and terminates the copy with a
 extern char *nexus_data_arena_text_copy(NexusDataArena *arena, const char *text, uint_large size);
 ```
 
+### `nexus_data_arena_string_copy`
+
+```c
+extern char *nexus_data_arena_string_copy(NexusDataArena *arena, const char *string);
+```
+
+nexus_data_arena_string_copy copies a NUL-terminated string into the arena.
+
+**Returns:** the copy, or NULL when string is NULL.
+
+**Ownership:** string is borrowed; the copy lives in the arena.
+
+**See:** nexus_data_arena_text_copy, for bytes with a length
+
+### `nexus_data_arena_string_format`
+
+```c
+extern char *nexus_data_arena_string_format(NexusDataArena *arena, const char *format, ...);
+```
+
+nexus_data_arena_string_format writes printf-style text into the arena, joining strings among other things.
+
+**Returns:** the NUL-terminated text, whatever its length.
+
+**Ownership:** the arguments are borrowed for the call; the text lives in the arena.
+
+**Errors:** a NULL format asserts.
+
+### `nexus_data_arena_array_append`
+
+```c
+extern void *nexus_data_arena_array_append(NexusDataArena *arena, void *items, uint32 *count, uint32 *capacity, const void *element,
+                                           uint_large element_size);
+```
+
+nexus_data_arena_array_append appends a copy of element to a plain array that lives in an arena.
+
+The array is the caller's own pointer, count and capacity, all zero when empty. It grows by moving to a larger allocation; the
+outgrown one stays in the arena, so what was read through the earlier pointer stays readable.
+
+**Params:**
+
+- `items` the array, NULL while empty
+- `count` elements in use; one more on return
+- `capacity` elements allocated
+- `element` copied; may be an element of the array
+
+**Returns:** the array, which the caller assigns back: widgets = nexus_data_arena_array_append(&arena, widgets, ...).
+
+**Ownership:** the array lives in the arena; element is borrowed.
+
+**Errors:**
+
+a NULL count, capacity or element, NULL items with a count, an element_size of 0 and growing past half of UINT32_MAX
+elements assert.
+
+**See:** NexusDataList, for a growable array with its own lifetime
+
 ### `NexusDataWordMap`
 
 ```c
@@ -10630,6 +10688,45 @@ extern boolean nexus_strings_string_contains_ignoring_case(const char *string, c
 ```
 
 TRUE if string contains substring, ignoring the case of ASCII letters. An empty substring always matches.
+
+### `nexus_strings_string_compare`
+
+```c
+extern int32 nexus_strings_string_compare(const char *left, const char *right);
+```
+
+nexus_strings_string_compare orders two strings by their bytes, as unsigned.
+
+**Returns:** below 0 when left sorts first, 0 when they are equal, above 0 when right sorts first.
+
+**Errors:** NULL arguments assert.
+
+### `nexus_strings_string_pointer_compare`
+
+```c
+extern int32 nexus_strings_string_pointer_compare(const void *left, const void *right, void *user_data);
+```
+
+nexus_strings_string_pointer_compare is nexus_strings_string_compare as a NexusDataCompareFunction.
+
+each element is a const char pointer, or a struct whose first member is one, so an array of named things sorts and is
+searched by name.
+
+**Params:**
+
+- `user_data` unused; may be NULL
+
+**Errors:** a NULL element string asserts.
+
+### `nexus_strings_string_equals_nullable`
+
+```c
+extern boolean nexus_strings_string_equals_nullable(const char *left, const char *right);
+```
+
+nexus_strings_string_equals_nullable compares strings that may be absent.
+
+**Returns:** TRUE when both are NULL or both hold the same bytes.
 
 ### `nexus_strings_string_compare_ignoring_case`
 
@@ -11202,6 +11299,16 @@ Summary: the text of a string member, or NULL when it is absent or not a string.
 ```c
 extern const char *nexus_json_member_text_get(const NexusJson *object, const char *key);
 ```
+
+### `nexus_json_number_is_integer`
+
+```c
+extern boolean nexus_json_number_is_integer(const NexusJson *value);
+```
+
+nexus_json_number_is_integer tells a number written without fraction or exponent, whose "integer" is exact.
+
+**Returns:** FALSE for any other number, for a value of another kind and for NULL.
 
 ### `nexus_json_member_int64_get`
 
@@ -12723,6 +12830,22 @@ struct stat's standard information about a path, in Nexus's own portable types -
   no creation-time field at all (only statx()'s
   STATX_BTIME does, on filesystems that track it)
 
+### `NexusFilesystemEntry`
+
+```c
+typedef struct NexusFilesystemEntry {
+  const char   *path;
+  NexusPathType type;
+} NexusFilesystemEntry;
+```
+
+NexusFilesystemEntry is one entry of a collected directory.
+
+**Fields:**
+
+- `path` relative to the collected directory, with "/" between its parts; first, for nexus_strings_string_pointer_compare
+- `type` what it is; a symbolic link is named as one
+
 ### `nexus_filesystem_path_type_from_mode_bits`
 
 ```c
@@ -13011,6 +13134,12 @@ typedef enum NexusFilesystemErrorCategory {
 
 categories within NexusFilesystemError; currently just NFSEC_GENERIC.
 
+### `NEXUS_FILESYSTEM_PRIVATE_SIZE_MAXIMUM`
+
+```c
+#define NEXUS_FILESYSTEM_PRIVATE_SIZE_MAXIMUM 4096U /* of nexus_filesystem_bytes_read_private */
+```
+
 ### `NEXUS_FILESYSTEM_ERROR_LIST`
 
 ```c
@@ -13022,6 +13151,8 @@ categories within NexusFilesystemError; currently just NFSEC_GENERIC.
   X(NEXUS_FILESYSTEM_ERROR_FILE_NOT_SEALED, NFSEC_GENERIC, 6, library, facility)                                                                     \
   X(NEXUS_FILESYSTEM_ERROR_SNAPSHOT_COPY_FAILURE, NFSEC_GENERIC, 7, library, facility)                                                               \
   X(NEXUS_FILESYSTEM_ERROR_NOEXEC_SOURCE, NFSEC_GENERIC, 8, library, facility)                                                                       \
+  X(NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG, NFSEC_GENERIC, 9, library, facility)                                                                       \
+  X(NEXUS_FILESYSTEM_ERROR_NOT_PRIVATE_FILE, NFSEC_GENERIC, 10, library, facility)                                                                   \
   X(NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE, NFSEC_GENERIC, 3, library, facility)
 ```
 
@@ -13640,6 +13771,46 @@ the recursive case classifies each entry via nexus_filesystem_path_is_directory
 it is deleted as the leaf (the link itself) it is, exactly like a real "rm -rf" never
 descending through a symlink.
 
+### `nexus_filesystem_bytes_read_private`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_read_private(const NexusPath *path, byte *out_bytes, uint_large size);
+```
+
+nexus_filesystem_bytes_read_private reads a secret of a known size from a file that only its owner can reach, such as a
+signing key.
+
+The file must be a regular file of exactly size bytes, owned by the effective user, with no permission for group or others. A
+symbolic link to such a file is followed. The bytes pass through no memory tracing, and buffers that held them are cleared.
+
+**Params:**
+
+- `out_bytes` out; size bytes, unchanged on failure. Clear them with nexus_memory_bytes_clear_secure.
+- `size` the file's exact size, above 0 and at most NEXUS_FILESYSTEM_PRIVATE_SIZE_MAXIMUM
+
+**Ownership:** borrows path; the caller owns the buffer.
+
+**Errors:**
+
+NULL arguments and a size out of range assert. Returns NEXUS_FILESYSTEM_ERROR_NOT_PRIVATE_FILE for a file that is not as
+above, and an OS error for I/O. Raises unsupported outside POSIX.
+
+### `nexus_filesystem_symlink_create`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_symlink_create(const NexusPath *target, const NexusPath *link_path);
+```
+
+nexus_filesystem_symlink_create makes link_path a symbolic link to target.
+
+**Params:**
+
+- `target` what the link holds; it need not exist
+
+**Ownership:** borrows both paths for the call.
+
+**Errors:** NULL arguments assert. An OS error, such as for a link_path that exists. Raises unsupported outside POSIX.
+
 ### `nexus_filesystem_directory_visit`
 
 ```c
@@ -13657,6 +13828,57 @@ extern NEXUS_NODISCARD NexusError *nexus_filesystem_directory_walk(const NexusPa
 ```
 
 like nexus_filesystem_directory_visit, but optionally descends into subdirectories -- callback receives each entry's type for free (see NexusFilesystemWalkCallback). Never follows a symlink to recurse into it (see nexus_filesystem_directory_delete's Description -- same lstat-based reasoning).
+
+**Errors:**
+
+the OS errors of reading; NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG for an entry whose path does not fit a NexusPath, as
+nexus_filesystem_directory_visit and a recursive nexus_filesystem_directory_delete return it too.
+
+### `nexus_filesystem_directory_entries_collect`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_directory_entries_collect(NexusDataArena *arena, const NexusPath *directory, boolean recursive,
+                                                                              NexusFilesystemEntry **out_entries, uint32 *out_count);
+```
+
+nexus_filesystem_directory_entries_collect lists a directory into an arena, sorted by the bytes of the paths.
+
+as nexus_filesystem_directory_walk, which follows no link, but with relative paths in one array.
+
+**Params:**
+
+- `directory` borrowed
+- `out_entries` out; NULL for an empty directory and on failure
+- `out_count` out
+
+**Ownership:** the entries and their paths live in the arena.
+
+**Errors:** NULL arguments assert. Returns what nexus_filesystem_directory_walk returns; a failed call may leave memory in the arena.
+
+### `nexus_filesystem_bytes_read_beneath`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_read_beneath(NexusDataArena *arena, const NexusPath *directory, const char *relative,
+                                                                       byte **out_bytes, uint_large *out_length);
+```
+
+nexus_filesystem_bytes_read_beneath reads a regular file below a directory into an arena, following no link.
+
+the file is opened as by nexus_filesystem_file_open_beneath. A 0 follows the bytes, which the length does not count.
+
+**Params:**
+
+- `directory` a resolved directory
+- `relative` the file's path below it
+- `out_bytes` out; NULL on failure
+- `out_length` out; 0 on failure
+
+**Ownership:** borrows directory and relative; the bytes live in the arena.
+
+**Errors:**
+
+NULL arguments assert. Returns NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG for a path that does not fit a NexusPath, and what
+nexus_filesystem_file_open_beneath and nexus_filesystem_file_read return.
 
 ### `nexus_filesystem_directory_collect`
 

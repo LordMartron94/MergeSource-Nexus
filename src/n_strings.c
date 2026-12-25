@@ -322,6 +322,34 @@ boolean nexus_strings_string_contains_ignoring_case(const char *string, const ch
   return FALSE;
 }
 
+int32 nexus_strings_string_compare(const char *left, const char *right) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(left != NULL && right != NULL, "string_compare: NULL arguments");
+
+  for (index = 0U;; index++) {
+    if (left[index] == '\0' || left[index] != right[index]) {
+      break;
+    }
+  }
+
+  return (int32)(byte)left[index] - (int32)(byte)right[index];
+}
+
+int32 nexus_strings_string_pointer_compare(const void *left, const void *right, void *user_data) {
+  (void)user_data;
+
+  return nexus_strings_string_compare(*(const char *const *)left, *(const char *const *)right);
+}
+
+boolean nexus_strings_string_equals_nullable(const char *left, const char *right) {
+  if (left == NULL || right == NULL) {
+    return left == right;
+  }
+
+  return nexus_strings_string_equals(left, right);
+}
+
 int32 nexus_strings_string_compare_ignoring_case(const char *left, const char *right) {
   uint_large index;
 
