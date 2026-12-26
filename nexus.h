@@ -437,6 +437,11 @@ static NEXUS_MAYBE_UNUSED boolean nexus_uint128_compare(uint128 value_a, uint128
   return value_a.hi == value_b.hi && value_a.lo == value_b.lo;
 }
 
+/* Summary: nexus_int64_magnitude gives the size of a value without its sign, INT64_MIN_VAL's included. */
+static NEXUS_MAYBE_UNUSED uint64 nexus_int64_magnitude(int64 value) {
+  return value < 0 ? (uint64)0U - (uint64)value : (uint64)value;
+}
+
 /* --- Exact Signed 128-bit Integers --- */
 
 /*
@@ -9286,6 +9291,12 @@ NEXUS_INTERNAL_STRINGS_REAL_CONVERSION(nexus_strings_string_to_f_real, f_real, s
 #define NEXUS_STRINGS_DECIMAL_TEXT_CAPACITY 22U
 
 /*
+Summary: nexus_strings_decimal_unit gives 10^scale, the units in one whole.
+Errors: a scale above NEXUS_STRINGS_DECIMAL_SCALE_MAX is a programmer error
+  (asserts).
+*/
+extern uint64 nexus_strings_decimal_unit(uint32 scale);
+/*
 Summary: reads a decimal amount as a whole number of units of 10^-scale, without floating point.
 Description:
   The text is an optional '-', one or more digits and, when scale is above 0,
@@ -9657,6 +9668,8 @@ extern uint32 nexus_time_month_days(int32 year, uint32 month);
 /*
 Summary: the days from 1970-01-01 to date, negative before it.
 Description: dates compare, subtract and step by weeks as these numbers.
+Errors: a date that is not of the years 0000 to 9999 is a programmer error
+  (asserts).
 See: nexus_time_date_from_days
 */
 extern int64 nexus_time_date_to_days(NexusDateTime date);
@@ -9689,6 +9702,8 @@ Errors: a NULL out_date is a programmer error (asserts).
 extern NEXUS_NODISCARD boolean nexus_time_date_add_months(NexusDateTime date, int64 months, NexusDateTime *out_date);
 /*
 Summary: the day of the week date falls on.
+Errors: a date that is not of the years 0000 to 9999 is a programmer error
+  (asserts).
 */
 extern NexusWeekday nexus_time_date_weekday(NexusDateTime date);
 /*

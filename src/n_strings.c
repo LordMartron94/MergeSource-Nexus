@@ -888,10 +888,11 @@ static const char n_strings_decimal_minus[]        = "-";
 static const char n_strings_decimal_whole_format[] = "%s%llu";
 static const char n_strings_decimal_point_format[] = "%s%llu.%0*llu";
 
-/* 10^scale, the units in one whole. */
-static uint64 n_strings_decimal_unit(uint32 scale) {
+uint64 nexus_strings_decimal_unit(uint32 scale) {
   uint64 unit = 1U;
   uint32 index;
+
+  NEXUS_PROGRAM_PRECONDITION(scale <= NEXUS_STRINGS_DECIMAL_SCALE_MAX, "decimal_unit: scale is above the maximum");
 
   for (index = 0U; index < scale; index++) {
     unit *= 10U;
@@ -954,11 +955,11 @@ NexusError *nexus_strings_decimal_parse(const char *string, uint32 scale, int64 
 
   missing = scale - decimals;
 
-  if (is_past_limit || magnitude > limit / n_strings_decimal_unit(missing)) {
+  if (is_past_limit || magnitude > limit / nexus_strings_decimal_unit(missing)) {
     return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_NUMBER_OUT_OF_RANGE, "decimal_parse: the amount does not fit int64");
   }
 
-  magnitude *= n_strings_decimal_unit(missing);
+  magnitude *= nexus_strings_decimal_unit(missing);
 
   /* -2^63 has no positive int64, so a negative magnitude is negated one short and then lowered. */
   *out_units = is_negative && magnitude > 0U ? -(int64)(magnitude - 1U) - 1 : (int64)magnitude;
@@ -977,8 +978,8 @@ uint_large nexus_strings_decimal_format(char *string, uint_large max_string_leng
   NEXUS_PROGRAM_PRECONDITION(scale <= NEXUS_STRINGS_DECIMAL_SCALE_MAX, "decimal_format: scale is above the maximum");
 
   sign      = units < 0 ? n_strings_decimal_minus : "";
-  magnitude = units < 0 ? (uint64)0U - (uint64)units : (uint64)units;
-  unit      = n_strings_decimal_unit(scale);
+  magnitude = nexus_int64_magnitude(units);
+  unit      = nexus_strings_decimal_unit(scale);
 
   if (scale == 0U) {
     written = stbsp_snprintf(string, (int)max_string_length, n_strings_decimal_whole_format, sign, magnitude);

@@ -469,12 +469,40 @@ boolean nexus_time_datetime_parse(const char *string, NexusDateTime *out_date_ti
   return TRUE;
 }
 
+/* The years a date written "YYYY-MM-DD" can have, and the days from 1970-01-01 of the first and last date in them. */
+#define N_TIME_DATE_YEAR_MAX 9999
+#define N_TIME_DATE_DAYS_MIN (-719528)
+#define N_TIME_DATE_DAYS_MAX 2932896
+
+static const char n_time_date_text_format[] = "%04d-%02u-%02u";
+
+static boolean n_time_date_exists(NexusDateTime date) {
+  boolean year_fits    = date.year >= 0 && date.year <= N_TIME_DATE_YEAR_MAX;
+  boolean month_exists = date.month >= 1U && date.month <= 12U;
+
+  return year_fits && month_exists && date.day >= 1U && date.day <= nexus_time_month_days(date.year, date.month);
+}
+
+/* A date as nexus_time_date_parse gives it. */
+static NexusDateTime n_time_date_make(int64 year, int64 month, int64 day) {
+  NexusDateTime date;
+
+  nexus_memory_object_clear(date);
+  date.year      = (int32)year;
+  date.month     = (uint8)month;
+  date.day       = (uint8)day;
+  date.precision = NTP_SECOND;
+  date.is_dst    = -1;
+
+  return date;
+}
+
 boolean nexus_time_date_parse(const char *string, NexusDateTime *out_date_time) {
   static const char shape[] = "0000-00-00";
   uint32            fields[3];
   uint32            field;
   uint32            index;
-  boolean           month_exists;
+  NexusDateTime     date;
 
   NEXUS_PROGRAM_PRECONDITION(string != NULL, "date_parse: string is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_date_time != NULL, "date_parse: out_date_time is NULL");
@@ -497,46 +525,15 @@ boolean nexus_time_date_parse(const char *string, NexusDateTime *out_date_time) 
     }
   }
 
-  month_exists = fields[1] >= 1U && fields[1] <= 12U;
+  date = n_time_date_make(fields[0], fields[1], fields[2]);
 
-  if (string[index] != '\0' || !month_exists || fields[2] < 1U || fields[2] > nexus_time_month_days((int32)fields[0], fields[1])) {
+  if (string[index] != '\0' || !n_time_date_exists(date)) {
     return FALSE;
   }
 
-  nexus_memory_object_clear(*out_date_time);
-  out_date_time->year      = (int32)fields[0];
-  out_date_time->month     = (uint8)fields[1];
-  out_date_time->day       = (uint8)fields[2];
-  out_date_time->precision = NTP_SECOND;
-  out_date_time->is_dst    = -1;
+  *out_date_time = date;
 
   return TRUE;
-}
-
-/* The years a date written "YYYY-MM-DD" can have, and the days from 1970-01-01 of the first and last date in them. */
-#define N_TIME_DATE_YEAR_MAX 9999
-#define N_TIME_DATE_DAYS_MIN (-719528)
-#define N_TIME_DATE_DAYS_MAX 2932896
-
-static boolean n_time_date_exists(NexusDateTime date) {
-  boolean year_fits    = date.year >= 0 && date.year <= N_TIME_DATE_YEAR_MAX;
-  boolean month_exists = date.month >= 1U && date.month <= 12U;
-
-  return year_fits && month_exists && date.day >= 1U && date.day <= nexus_time_month_days(date.year, date.month);
-}
-
-/* A date as nexus_time_date_parse gives it. */
-static NexusDateTime n_time_date_make(int64 year, int64 month, int64 day) {
-  NexusDateTime date;
-
-  nexus_memory_object_clear(date);
-  date.year      = (int32)year;
-  date.month     = (uint8)month;
-  date.day       = (uint8)day;
-  date.precision = NTP_SECOND;
-  date.is_dst    = -1;
-
-  return date;
 }
 
 int64 nexus_time_date_to_days(NexusDateTime date) {
@@ -613,7 +610,7 @@ uint_large nexus_time_date_format(char *string, uint_large max_string_length, Ne
   NEXUS_PROGRAM_PRECONDITION(max_string_length > 0U, "date_format: max_string_length is zero");
   NEXUS_PROGRAM_PRECONDITION(n_time_date_exists(date), "date_format: not a date of the years 0000 to 9999");
 
-  return (uint_large)stbsp_snprintf(string, (int)max_string_length, "%04d-%02u-%02u", (int)date.year, (unsigned int)date.month,
+  return (uint_large)stbsp_snprintf(string, (int)max_string_length, n_time_date_text_format, (int)date.year, (unsigned int)date.month,
                                     (unsigned int)date.day);
 }
 
