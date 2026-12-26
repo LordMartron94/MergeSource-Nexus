@@ -599,9 +599,10 @@ typedef float f_real;
 #  define INT64_MIN_VAL  _I64_MIN
 #  define UINT64_MAX_VAL _UI64_MAX
 #else
-#  define INT64_MAX_VAL  ((int64)9223372036854775807LL)
-#  define INT64_MIN_VAL  ((int64)(-9223372036854775807LL - 1))
-#  define UINT64_MAX_VAL ((uint64)18446744073709551615ULL)
+/* Made from casts: an LL or ULL suffix is not C89, and warns wherever the macro is used. None can be used in #if. */
+#  define UINT64_MAX_VAL ((uint64) - 1)
+#  define INT64_MAX_VAL  ((int64)(UINT64_MAX_VAL >> 1))
+#  define INT64_MIN_VAL  (-INT64_MAX_VAL - 1)
 #endif
 
 #define TIMESTAMP_MAX_VAL UINT64_MAX_VAL
