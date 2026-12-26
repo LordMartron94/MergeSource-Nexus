@@ -5198,6 +5198,7 @@ typedef struct NexusDataQueue         NexusDataQueue;
 typedef struct NexusDataRingBuffer    NexusDataRingBuffer;
 typedef struct NexusDataPriorityQueue NexusDataPriorityQueue;
 typedef struct NexusDataHashMap       NexusDataHashMap;
+typedef struct NexusDataArena         NexusDataArena;
 
 /*
 Summary: creates an owning contiguous list with logical length zero.
@@ -7293,6 +7294,8 @@ typedef struct NexusDataChunkedList {
   uint_large element_size;
   uint_large mask;
   uint32     shift;
+
+  NexusDataArena *arena; /* NULL for a list that owns its chunks */
 } NexusDataChunkedList;
 
 /*
@@ -7410,11 +7413,11 @@ Description: allocations are zeroed, eight-byte aligned and never move. Suited t
 Ownership: the arena owns its blocks; release frees every allocation at once. Initialize before use.
 Thread-safety: callers synchronize access to each arena.
 */
-typedef struct NexusDataArena {
+struct NexusDataArena {
   NexusDataList *blocks;
   byte          *cursor;
   uint_large     remaining;
-} NexusDataArena;
+};
 
 /* Summary: prepares an empty arena. Errors: NULL arena asserts. */
 extern void nexus_data_arena_initialize(NexusDataArena *arena);
@@ -7465,6 +7468,172 @@ Thread-safety: callers synchronize access to the list and its arena.
 extern NexusDataList *nexus_data_list_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity);
 
 /*
+Summary: nexus_data_stack_create_in_arena creates a stack whose memory comes from an arena.
+Description:
+  Every nexus_data_stack_* function works on it. It behaves as the list of nexus_data_list_create_in_arena does: growth moves
+  the elements to a larger allocation and leaves the outgrown one readable in the arena.
+Params:
+  arena  borrowed; holds the stack and its elements
+Returns: the stack.
+Ownership: the arena owns the stack; nexus_data_stack_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena and an element_size of 0 assert.
+*/
+extern NexusDataStack *nexus_data_stack_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity);
+
+/*
+Summary: nexus_data_queue_create_in_arena creates a queue whose memory comes from an arena.
+Description:
+  Every nexus_data_queue_* function works on it. Growth moves the elements to a larger allocation and leaves the outgrown one
+  readable in the arena; a queue that is pushed and popped within its capacity takes no further memory.
+Params:
+  arena  borrowed; holds the queue and its elements
+Returns: the queue.
+Ownership: the arena owns the queue; nexus_data_queue_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena and an element_size of 0 assert.
+*/
+extern NexusDataQueue *nexus_data_queue_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity);
+
+/*
+Summary: nexus_data_ringbuffer_create_in_arena creates a ring buffer whose memory comes from an arena.
+Description:
+  Every nexus_data_ringbuffer_* function works on it. Like any ring buffer it takes all its memory when it is created.
+Params:
+  arena  borrowed; holds the ring buffer and its elements
+Returns: the ring buffer.
+Ownership: the arena owns the ring buffer; nexus_data_ringbuffer_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena, an element_size of 0 and a capacity of 0 assert.
+*/
+extern NexusDataRingBuffer *nexus_data_ringbuffer_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large capacity);
+
+/*
+Summary: nexus_data_priority_queue_create_in_arena creates a priority queue whose memory comes from an arena.
+Description:
+  Every nexus_data_priority_queue_* function works on it. Growth leaves the outgrown allocation readable in the arena.
+Params:
+  arena      borrowed; holds the queue and its elements
+  compare    borrowed for the queue's lifetime
+  user_data  borrowed; passed to compare
+Returns: the priority queue.
+Ownership: the arena owns the queue; nexus_data_priority_queue_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena or compare and an element_size of 0 assert.
+*/
+extern NexusDataPriorityQueue *nexus_data_priority_queue_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                                         NexusDataCompareFunction *compare, void *user_data);
+
+/*
+Summary: nexus_data_hashmap_create_in_arena creates a HashMap whose memory comes from an arena.
+Description:
+  Every nexus_data_hashmap_* function works on it. A rehash invalidates the current enumerator as it does on any HashMap; the
+  old table stays readable in the arena, but it is no longer the map's. Removing and inserting again also rehashes from time to
+  time, so a map with much such churn keeps taking memory from the arena; clear keeps the table and takes nothing.
+Params:
+  arena        borrowed; holds the map, its metadata and its entries
+  config       borrowed for the call
+  out_hashmap  out; the map on success, NULL on failure
+Ownership: the arena owns the map; nexus_data_hashmap_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena, config or out_hashmap and an invalid config assert. Returns an entropy error only when config has no
+  seed and system seeding fails.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_hashmap_create_in_arena(NexusDataArena *arena, const NexusDataHashMapConfig *config,
+                                                                      NexusDataHashMap **out_hashmap);
+
+/*
+Summary: nexus_data_slabbed_list_create_in_arena creates a slabbed list whose memory comes from an arena.
+Description:
+  Every nexus_data_slabbed_list_* function works on it. Elements keep their addresses as in any slabbed container. Slabs and ordering
+  storage come from the arena; elements are aligned as in a container that owns its memory.
+Params:
+  arena          borrowed; holds the list and its elements
+  slab_capacity  slots per slab; 0 selects NEXUS_DATA_SLAB_DEFAULT_CAPACITY
+Returns: the list.
+Ownership: the arena owns the list; nexus_data_slabbed_list_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena and an element_size of 0 assert.
+*/
+extern NexusDataSlabbedList *nexus_data_slabbed_list_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                                     uint_large slab_capacity);
+
+/*
+Summary: nexus_data_slabbed_stack_create_in_arena creates a slabbed stack whose memory comes from an arena.
+Description:
+  Every nexus_data_slabbed_stack_* function works on it. Elements keep their addresses as in any slabbed container. Slabs and ordering
+  storage come from the arena; elements are aligned as in a container that owns its memory.
+Params:
+  arena          borrowed; holds the stack and its elements
+  slab_capacity  slots per slab; 0 selects NEXUS_DATA_SLAB_DEFAULT_CAPACITY
+Returns: the stack.
+Ownership: the arena owns the stack; nexus_data_slabbed_stack_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena and an element_size of 0 assert.
+*/
+extern NexusDataSlabbedStack *nexus_data_slabbed_stack_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                                       uint_large slab_capacity);
+
+/*
+Summary: nexus_data_slabbed_queue_create_in_arena creates a slabbed queue whose memory comes from an arena.
+Description:
+  Every nexus_data_slabbed_queue_* function works on it. Elements keep their addresses as in any slabbed container. Slabs and ordering
+  storage come from the arena; elements are aligned as in a container that owns its memory.
+Params:
+  arena          borrowed; holds the queue and its elements
+  slab_capacity  slots per slab; 0 selects NEXUS_DATA_SLAB_DEFAULT_CAPACITY
+Returns: the queue.
+Ownership: the arena owns the queue; nexus_data_slabbed_queue_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena and an element_size of 0 assert.
+*/
+extern NexusDataSlabbedQueue *nexus_data_slabbed_queue_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                                       uint_large slab_capacity);
+
+/*
+Summary: nexus_data_slabbed_priority_queue_create_in_arena creates a slabbed priority queue whose memory comes from an arena.
+Description:
+  Every nexus_data_slabbed_priority_queue_* function works on it. Elements keep their addresses as in any slabbed container. Slabs and ordering
+  storage come from the arena; elements are aligned as in a container that owns its memory.
+Params:
+  arena          borrowed; holds the queue and its elements
+  slab_capacity  slots per slab; 0 selects NEXUS_DATA_SLAB_DEFAULT_CAPACITY
+  compare        borrowed for the queue's lifetime
+  user_data      borrowed; passed to compare
+Returns: the priority queue.
+Ownership: the arena owns the queue; nexus_data_slabbed_priority_queue_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena or compare and an element_size of 0 assert.
+*/
+extern NexusDataSlabbedPriorityQueue *nexus_data_slabbed_priority_queue_create_in_arena(NexusDataArena *arena, uint_large element_size,
+                                                                                        uint_large initial_capacity, uint_large slab_capacity,
+                                                                                        NexusDataCompareFunction *compare, void *user_data);
+
+/*
+Summary: nexus_data_slabbed_hashmap_create_in_arena creates a slabbed HashMap whose memory comes from an arena.
+Description:
+  Every nexus_data_slabbed_hashmap_* function works on it. Keys and values keep their addresses as in any slabbed HashMap. A
+  rehash takes a new table from the arena, as removing and inserting again does from time to time.
+Params:
+  arena          borrowed; holds the map and its entries
+  config         borrowed for the call
+  slab_capacity  slots per slab; 0 selects NEXUS_DATA_SLAB_DEFAULT_CAPACITY
+  out_hashmap    out; the map on success, NULL on failure
+Ownership: the arena owns the map; nexus_data_slabbed_hashmap_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena, config or out_hashmap and an invalid config assert. Returns an entropy error only when config has no
+  seed and system seeding fails.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_data_slabbed_hashmap_create_in_arena(NexusDataArena *arena, const NexusDataHashMapConfig *config,
+                                                                              uint_large slab_capacity, NexusDataSlabbedHashMap **out_hashmap);
+
+/*
+Summary: nexus_data_chunked_list_initialize_in_arena prepares an empty chunked list whose chunks come from an arena.
+Description:
+  Every nexus_data_chunked_list_* function works on it. The list struct stays the caller's; only its chunks and chunk table are
+  in the arena.
+Params:
+  arena         borrowed; holds the chunks
+  element_size  bytes per element; elements in a chunk are aligned to eight bytes at most
+  chunk_shift   log2 of elements per chunk, 1 to 23; a chunk is allocated on first need
+Ownership: the arena owns the chunks. nexus_data_chunked_list_release empties the list and frees nothing; releasing the arena
+  frees the chunks.
+Errors: a NULL arena or list, a zero element_size, or a chunk_shift outside 1 to 23 asserts.
+*/
+extern void nexus_data_chunked_list_initialize_in_arena(NexusDataArena *arena, NexusDataChunkedList *list, uint_large element_size,
+                                                        uint32 chunk_shift);
+
+/*
 Summary: an owning open-addressing hash map from fixed-width integer-word keys to integer-word values, emptied in O(1).
 Description:
   A key is key_words uint_large words (1 to 4) and a value value_words words (1 to 4), compared and hashed
@@ -7488,6 +7657,20 @@ Ownership: caller destroys it with nexus_data_word_map_destroy.
 Errors: a key_words or value_words outside 1 to 4 asserts. Allocation follows Nexus policy.
 */
 extern NexusDataWordMap *nexus_data_word_map_create(uint32 key_words, uint32 value_words, uint_large initial_capacity);
+
+/*
+Summary: nexus_data_word_map_create_in_arena creates a word map whose memory comes from an arena.
+Description:
+  Every nexus_data_word_map_* function works on it. A growth takes a new table from the arena; clear keeps the table and takes
+  nothing.
+Params:
+  arena  borrowed; holds the map and its table
+Returns: the map.
+Ownership: the arena owns the map; nexus_data_word_map_destroy does nothing to it, and releasing the arena frees it.
+Errors: a NULL arena and a key_words or value_words outside 1 to 4 assert.
+*/
+extern NexusDataWordMap *nexus_data_word_map_create_in_arena(NexusDataArena *arena, uint32 key_words, uint32 value_words,
+                                                             uint_large initial_capacity);
 
 /*
 Summary: destroys the map and its table.

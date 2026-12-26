@@ -17,11 +17,12 @@ typedef struct NDataBuffer {
   uint_large stride;
   uint_large length;
   uint_large capacity;
+
+  NexusDataArena *arena; /* NULL for storage the container owns */
 } NDataBuffer;
 
 struct NexusDataList {
-  NDataBuffer     buffer;
-  NexusDataArena *arena; /* NULL for a list that owns its memory */
+  NDataBuffer buffer;
 };
 
 struct NexusDataStack {
@@ -68,6 +69,17 @@ static uint_large n_data_allocation_size_get(uint_large stride, uint_large capac
   return stride * capacity;
 }
 
+/* Container memory: the arena's where there is one, else the heap's. Arena memory is never given back by itself. */
+static void *n_data_memory_allocate(NexusDataArena *arena, uint_large size) {
+  return arena == NULL ? nexus_memory_allocate(size) : nexus_data_arena_allocate(arena, size);
+}
+
+static void n_data_memory_deallocate(NexusDataArena *arena, void *memory) {
+  if (arena == NULL) {
+    nexus_memory_deallocate(memory);
+  }
+}
+
 static void n_data_bytes_move(void *destination, const void *source, uint_large size) {
   byte       *destination_bytes;
   const byte *source_bytes;
@@ -109,7 +121,8 @@ static void n_data_elements_swap(byte *left, byte *right, uint_large element_siz
   }
 }
 
-static void n_data_buffer_initialize(NDataBuffer *buffer, uint_large element_size, uint_large initial_capacity) {
+static void n_data_buffer_initialize(NDataBuffer *buffer, NexusDataArena *arena, uint_large element_size, uint_large initial_capacity) {
+  buffer->arena        = arena;
   buffer->data         = NULL;
   buffer->element_size = element_size;
   buffer->stride       = n_data_element_stride_get(element_size);
@@ -117,14 +130,14 @@ static void n_data_buffer_initialize(NDataBuffer *buffer, uint_large element_siz
   buffer->capacity     = 0;
 
   if (initial_capacity > 0) {
-    buffer->data     = (byte *)nexus_memory_allocate(n_data_allocation_size_get(buffer->stride, initial_capacity));
+    buffer->data     = (byte *)n_data_memory_allocate(arena, n_data_allocation_size_get(buffer->stride, initial_capacity));
     buffer->capacity = initial_capacity;
   }
 }
 
 static void n_data_buffer_destroy(NDataBuffer *buffer) {
   if (buffer->data != NULL) {
-    nexus_memory_deallocate(buffer->data);
+    n_data_memory_deallocate(buffer->arena, buffer->data);
   }
 
   buffer->data     = NULL;
@@ -135,8 +148,26 @@ static void n_data_buffer_destroy(NDataBuffer *buffer) {
 static void n_data_buffer_reserve(NDataBuffer *buffer, uint_large minimum_capacity) {
   uint_large new_capacity;
   uint_large allocation_size;
+  byte      *grown;
 
   if (minimum_capacity <= buffer->capacity) {
+    return;
+  }
+
+  if (buffer->arena != NULL) {
+    /* A capacity whose bytes fit memory doubles without overflow; the size of the new one is checked. The outgrown elements
+       stay where they are, readable. An arena never gets the old allocation back, so no more is taken than was asked for. */
+    new_capacity = buffer->capacity == 0U ? 4U : buffer->capacity * 2U;
+    new_capacity = new_capacity < minimum_capacity ? minimum_capacity : new_capacity;
+    grown        = (byte *)nexus_data_arena_allocate(buffer->arena, n_data_allocation_size_get(buffer->stride, new_capacity));
+
+    if (buffer->length > 0U) {
+      nexus_memory_bytes_copy(buffer->data, grown, buffer->length * buffer->stride);
+    }
+
+    buffer->data     = grown;
+    buffer->capacity = new_capacity;
+
     return;
   }
 
@@ -712,63 +743,29 @@ void nexus_data_bitset_difference_into(NexusDataBitset *destination, const Nexus
 /* ---------------------------------------------------------------------------- */
 
 /* Summary: reserves in a list's own memory, or moves its elements to a larger allocation of its arena. */
-static void n_data_list_grow(NexusDataList *list, uint_large minimum_capacity) {
-  uint_large new_capacity;
-  byte      *grown;
+/* A NULL arena is the heap's, for the struct as for the elements; so for every container below. */
+static NexusDataList *n_data_list_allocate(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity) {
+  NexusDataList *list;
 
-  if (list->arena == NULL) {
-    n_data_buffer_reserve(&list->buffer, minimum_capacity);
+  list = (NexusDataList *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*list));
+  n_data_buffer_initialize(&list->buffer, arena, element_size, initial_capacity);
 
-    return;
-  }
-
-  if (minimum_capacity <= list->buffer.capacity) {
-    return;
-  }
-
-  /* A capacity whose bytes fit memory doubles without overflow; the size of the new one is checked. */
-  new_capacity = list->buffer.capacity == 0U ? 4U : list->buffer.capacity * 2U;
-  new_capacity = new_capacity < minimum_capacity ? minimum_capacity : new_capacity;
-  grown        = (byte *)nexus_data_arena_allocate(list->arena, n_data_allocation_size_get(list->buffer.stride, new_capacity));
-
-  if (list->buffer.length > 0U) {
-    nexus_memory_bytes_copy(list->buffer.data, grown, list->buffer.length * list->buffer.stride);
-  }
-
-  list->buffer.data     = grown;
-  list->buffer.capacity = new_capacity;
+  return list;
 }
 
 NexusDataList *nexus_data_list_create(uint_large element_size, uint_large initial_capacity) {
-  NexusDataList *list;
-
-  list = (NexusDataList *)nexus_memory_allocate(NEXUS_SIZEOF(*list));
-  n_data_buffer_initialize(&list->buffer, element_size, initial_capacity);
-  list->arena = NULL;
-
-  return list;
+  return n_data_list_allocate(NULL, element_size, initial_capacity);
 }
 
 NexusDataList *nexus_data_list_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity) {
-  NexusDataList *list;
-
   NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_list_create_in_arena: arena is NULL");
 
-  list = (NexusDataList *)nexus_data_arena_allocate(arena, NEXUS_SIZEOF(*list));
-  n_data_buffer_initialize(&list->buffer, element_size, 0U);
-  list->arena = arena;
-
-  if (initial_capacity > 0U) {
-    list->buffer.data     = (byte *)nexus_data_arena_allocate(arena, n_data_allocation_size_get(list->buffer.stride, initial_capacity));
-    list->buffer.capacity = initial_capacity;
-  }
-
-  return list;
+  return n_data_list_allocate(arena, element_size, initial_capacity);
 }
 
 void nexus_data_list_destroy(NexusDataList *list) {
   /* An arena list is the arena's to release. */
-  if (list == NULL || list->arena != NULL) {
+  if (list == NULL || list->buffer.arena != NULL) {
     return;
   }
   n_data_buffer_destroy(&list->buffer);
@@ -792,7 +789,7 @@ uint_large nexus_data_list_capacity_get(const NexusDataList *list) {
 
 void nexus_data_list_reserve(NexusDataList *list, uint_large minimum_capacity) {
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_list_reserve: list is NULL");
-  n_data_list_grow(list, minimum_capacity);
+  n_data_buffer_reserve(&list->buffer, minimum_capacity);
 }
 
 void *nexus_data_list_at(NexusDataList *list, uint_large index) {
@@ -829,7 +826,7 @@ void *nexus_data_list_append_uninitialized(NexusDataList *list) {
 
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_list_append_uninitialized: list is NULL");
 
-  n_data_list_grow(list, list->buffer.length + 1U);
+  n_data_buffer_reserve(&list->buffer, list->buffer.length + 1U);
   slot = n_data_buffer_at(&list->buffer, list->buffer.length);
   list->buffer.length++;
   return slot;
@@ -861,7 +858,7 @@ void nexus_data_list_insert(NexusDataList *list, uint_large index, const void *e
   NEXUS_PROGRAM_PRECONDITION(element != NULL, "data_list_insert: element is NULL");
   NEXUS_PROGRAM_PRECONDITION(index <= list->buffer.length, "data_list_insert: index is outside insertion range");
 
-  n_data_list_grow(list, list->buffer.length + 1U);
+  n_data_buffer_reserve(&list->buffer, list->buffer.length + 1U);
   slot = n_data_buffer_at(&list->buffer, index);
   n_data_bytes_move(slot + list->buffer.stride, slot, (list->buffer.length - index) * list->buffer.stride);
   nexus_memory_bytes_copy(element, slot, list->buffer.element_size);
@@ -1031,16 +1028,27 @@ void nexus_data_keys_radix_sort(uint64 *keys, uint32 *values, uint_large count, 
 /* STACK                                                                        */
 /* ---------------------------------------------------------------------------- */
 
-NexusDataStack *nexus_data_stack_create(uint_large element_size, uint_large initial_capacity) {
+static NexusDataStack *n_data_stack_allocate(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity) {
   NexusDataStack *stack;
 
-  stack = (NexusDataStack *)nexus_memory_allocate(NEXUS_SIZEOF(*stack));
-  n_data_buffer_initialize(&stack->buffer, element_size, initial_capacity);
+  stack = (NexusDataStack *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*stack));
+  n_data_buffer_initialize(&stack->buffer, arena, element_size, initial_capacity);
+
   return stack;
 }
 
+NexusDataStack *nexus_data_stack_create(uint_large element_size, uint_large initial_capacity) {
+  return n_data_stack_allocate(NULL, element_size, initial_capacity);
+}
+
+NexusDataStack *nexus_data_stack_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_stack_create_in_arena: arena is NULL");
+
+  return n_data_stack_allocate(arena, element_size, initial_capacity);
+}
+
 void nexus_data_stack_destroy(NexusDataStack *stack) {
-  if (stack == NULL) {
+  if (stack == NULL || stack->buffer.arena != NULL) {
     return;
   }
   n_data_buffer_destroy(&stack->buffer);
@@ -1169,7 +1177,13 @@ static void n_data_queue_reserve(NexusDataQueue *queue, uint_large minimum_capac
     return;
   }
 
-  n_data_buffer_initialize(&new_buffer, queue->buffer.element_size, minimum_capacity);
+  /* Doubling keeps pushes amortized constant, and an arena from being spent one element at a time. A capacity whose bytes fit
+     memory doubles without overflow. */
+  if (minimum_capacity < queue->buffer.capacity * 2U) {
+    minimum_capacity = queue->buffer.capacity * 2U;
+  }
+
+  n_data_buffer_initialize(&new_buffer, queue->buffer.arena, queue->buffer.element_size, minimum_capacity);
   for (index = 0; index < queue->buffer.length; index++) {
     uint_large source_index;
 
@@ -1183,17 +1197,28 @@ static void n_data_queue_reserve(NexusDataQueue *queue, uint_large minimum_capac
   queue->head   = 0;
 }
 
-NexusDataQueue *nexus_data_queue_create(uint_large element_size, uint_large initial_capacity) {
+static NexusDataQueue *n_data_queue_allocate(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity) {
   NexusDataQueue *queue;
 
-  queue = (NexusDataQueue *)nexus_memory_allocate(NEXUS_SIZEOF(*queue));
-  n_data_buffer_initialize(&queue->buffer, element_size, initial_capacity);
+  queue = (NexusDataQueue *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*queue));
+  n_data_buffer_initialize(&queue->buffer, arena, element_size, initial_capacity);
   queue->head = 0;
+
   return queue;
 }
 
+NexusDataQueue *nexus_data_queue_create(uint_large element_size, uint_large initial_capacity) {
+  return n_data_queue_allocate(NULL, element_size, initial_capacity);
+}
+
+NexusDataQueue *nexus_data_queue_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_queue_create_in_arena: arena is NULL");
+
+  return n_data_queue_allocate(arena, element_size, initial_capacity);
+}
+
 void nexus_data_queue_destroy(NexusDataQueue *queue) {
-  if (queue == NULL) {
+  if (queue == NULL || queue->buffer.arena != NULL) {
     return;
   }
   n_data_buffer_destroy(&queue->buffer);
@@ -1337,19 +1362,30 @@ void nexus_data_queue_clear(NexusDataQueue *queue) {
 /* RINGBUFFER                                                                   */
 /* ---------------------------------------------------------------------------- */
 
-NexusDataRingBuffer *nexus_data_ringbuffer_create(uint_large element_size, uint_large capacity) {
+static NexusDataRingBuffer *n_data_ringbuffer_allocate(NexusDataArena *arena, uint_large element_size, uint_large capacity) {
   NexusDataRingBuffer *ringbuffer;
 
   NEXUS_PROGRAM_PRECONDITION(capacity > 0, "data_ringbuffer_create: capacity must be greater than zero");
 
-  ringbuffer = (NexusDataRingBuffer *)nexus_memory_allocate(NEXUS_SIZEOF(*ringbuffer));
-  n_data_buffer_initialize(&ringbuffer->buffer, element_size, capacity);
+  ringbuffer = (NexusDataRingBuffer *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*ringbuffer));
+  n_data_buffer_initialize(&ringbuffer->buffer, arena, element_size, capacity);
   ringbuffer->head = 0;
+
   return ringbuffer;
 }
 
+NexusDataRingBuffer *nexus_data_ringbuffer_create(uint_large element_size, uint_large capacity) {
+  return n_data_ringbuffer_allocate(NULL, element_size, capacity);
+}
+
+NexusDataRingBuffer *nexus_data_ringbuffer_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large capacity) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_ringbuffer_create_in_arena: arena is NULL");
+
+  return n_data_ringbuffer_allocate(arena, element_size, capacity);
+}
+
 void nexus_data_ringbuffer_destroy(NexusDataRingBuffer *ringbuffer) {
-  if (ringbuffer == NULL) {
+  if (ringbuffer == NULL || ringbuffer->buffer.arena != NULL) {
     return;
   }
   n_data_buffer_destroy(&ringbuffer->buffer);
@@ -1508,21 +1544,34 @@ void nexus_data_ringbuffer_clear(NexusDataRingBuffer *ringbuffer) {
 /* PRIORITY QUEUE                                                               */
 /* ---------------------------------------------------------------------------- */
 
-NexusDataPriorityQueue *nexus_data_priority_queue_create(uint_large element_size, uint_large initial_capacity, NexusDataCompareFunction *compare,
-                                                         void *user_data) {
+static NexusDataPriorityQueue *n_data_priority_queue_allocate(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                              NexusDataCompareFunction *compare, void *user_data) {
   NexusDataPriorityQueue *queue;
 
   NEXUS_PROGRAM_PRECONDITION(compare != NULL, "data_priority_queue_create: compare is NULL");
 
-  queue = (NexusDataPriorityQueue *)nexus_memory_allocate(NEXUS_SIZEOF(*queue));
-  n_data_buffer_initialize(&queue->buffer, element_size, initial_capacity);
+  queue = (NexusDataPriorityQueue *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*queue));
+  n_data_buffer_initialize(&queue->buffer, arena, element_size, initial_capacity);
   queue->compare   = compare;
   queue->user_data = user_data;
+
   return queue;
 }
 
+NexusDataPriorityQueue *nexus_data_priority_queue_create(uint_large element_size, uint_large initial_capacity, NexusDataCompareFunction *compare,
+                                                         void *user_data) {
+  return n_data_priority_queue_allocate(NULL, element_size, initial_capacity, compare, user_data);
+}
+
+NexusDataPriorityQueue *nexus_data_priority_queue_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                                  NexusDataCompareFunction *compare, void *user_data) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_priority_queue_create_in_arena: arena is NULL");
+
+  return n_data_priority_queue_allocate(arena, element_size, initial_capacity, compare, user_data);
+}
+
 void nexus_data_priority_queue_destroy(NexusDataPriorityQueue *queue) {
-  if (queue == NULL) {
+  if (queue == NULL || queue->buffer.arena != NULL) {
     return;
   }
   n_data_buffer_destroy(&queue->buffer);
@@ -1864,6 +1913,8 @@ typedef struct NDataSlabPool {
   uint_large stride;
   uint_large capacity;
   uint_large slab_capacity;
+
+  NexusDataArena *arena; /* NULL for slabs the container owns */
 } NDataSlabPool;
 
 struct NexusDataSlabbedList {
@@ -1887,8 +1938,9 @@ struct NexusDataSlabbedPriorityQueue {
   void                     *user_data;
 };
 
-static void n_data_slab_pool_initialize(NDataSlabPool *pool, uint_large element_size, uint_large slab_capacity) {
+static void n_data_slab_pool_initialize(NDataSlabPool *pool, NexusDataArena *arena, uint_large element_size, uint_large slab_capacity) {
   NEXUS_PROGRAM_PRECONDITION(element_size > 0, "slab element_size must be greater than zero");
+  pool->arena        = arena;
   pool->first        = NULL;
   pool->free_slots   = NULL;
   pool->element_size = element_size;
@@ -1896,6 +1948,23 @@ static void n_data_slab_pool_initialize(NDataSlabPool *pool, uint_large element_
       n_data_align_up(element_size < NEXUS_SIZEOF(void *) ? NEXUS_SIZEOF(void *) : element_size, (uint_large)NEXUS_ALIGNOF(NDataMaximumAlignment));
   pool->capacity      = 0;
   pool->slab_capacity = slab_capacity == 0 ? NEXUS_DATA_SLAB_DEFAULT_CAPACITY : slab_capacity;
+}
+
+/* A slab starts on the maximum alignment so that every slot does. The heap gives that; an arena aligns to eight bytes only, so a
+   slab in one is moved up within a slightly larger allocation, which only the arena ever frees. */
+static NDataSlab *n_data_slab_allocate(NexusDataArena *arena, uint_large size) {
+  uint_large alignment;
+  byte      *raw;
+
+  if (arena == NULL) {
+    return (NDataSlab *)nexus_memory_allocate(size);
+  }
+
+  alignment = (uint_large)NEXUS_ALIGNOF(NDataMaximumAlignment);
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(size + alignment > size, "slab allocation size overflow");
+  raw = (byte *)nexus_data_arena_allocate(arena, size + alignment);
+
+  return (NDataSlab *)(raw + ((alignment - ((uint_large)raw % alignment)) % alignment));
 }
 
 static void n_data_slab_pool_reserve(NDataSlabPool *pool, uint_large minimum_capacity) {
@@ -1915,7 +1984,7 @@ static void n_data_slab_pool_reserve(NDataSlabPool *pool, uint_large minimum_cap
     NDataSlab *slab;
     uint_large index;
     NEXUS_PROGRAM_PRECONDITION_ALWAYS(pool->capacity <= UINT_LARGE_MAX_VAL - pool->slab_capacity, "slab capacity overflow");
-    slab        = (NDataSlab *)nexus_memory_allocate(NEXUS_SIZEOF(*slab) + payload_size);
+    slab        = n_data_slab_allocate(pool->arena, NEXUS_SIZEOF(*slab) + payload_size);
     slab->next  = pool->first;
     pool->first = slab;
     /* A maximally aligned header keeps every slot aligned, including odd byte widths.
@@ -1955,7 +2024,7 @@ static void n_data_slab_pool_destroy(NDataSlabPool *pool) {
   while (slab != NULL) {
     NDataSlab *next;
     next = slab->next;
-    nexus_memory_deallocate(slab);
+    n_data_memory_deallocate(pool->arena, slab);
     slab = next;
   }
   pool->first      = NULL;
@@ -1967,17 +2036,31 @@ static void n_data_slab_pool_destroy(NDataSlabPool *pool) {
 /* SLABBED LIST                                                                 */
 /* ---------------------------------------------------------------------------- */
 
-NexusDataSlabbedList *nexus_data_slabbed_list_create(uint_large element_size, uint_large initial_capacity, uint_large slab_capacity) {
+static NexusDataSlabbedList *n_data_slabbed_list_allocate(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                          uint_large slab_capacity) {
   NexusDataSlabbedList *list;
-  list = (NexusDataSlabbedList *)nexus_memory_allocate(NEXUS_SIZEOF(*list));
-  n_data_slab_pool_initialize(&list->pool, element_size, slab_capacity);
-  n_data_buffer_initialize(&list->order, NEXUS_SIZEOF(void *), 0);
+
+  list = (NexusDataSlabbedList *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*list));
+  n_data_slab_pool_initialize(&list->pool, arena, element_size, slab_capacity);
+  n_data_buffer_initialize(&list->order, arena, NEXUS_SIZEOF(void *), 0);
   nexus_data_slabbed_list_reserve(list, initial_capacity);
+
   return list;
 }
 
+NexusDataSlabbedList *nexus_data_slabbed_list_create(uint_large element_size, uint_large initial_capacity, uint_large slab_capacity) {
+  return n_data_slabbed_list_allocate(NULL, element_size, initial_capacity, slab_capacity);
+}
+
+NexusDataSlabbedList *nexus_data_slabbed_list_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                              uint_large slab_capacity) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_slabbed_list_create_in_arena: arena is NULL");
+
+  return n_data_slabbed_list_allocate(arena, element_size, initial_capacity, slab_capacity);
+}
+
 void nexus_data_slabbed_list_destroy(NexusDataSlabbedList *list) {
-  if (list == NULL) {
+  if (list == NULL || list->pool.arena != NULL) {
     return;
   }
   n_data_buffer_destroy(&list->order);
@@ -2174,17 +2257,31 @@ void nexus_data_slabbed_list_sort(NexusDataSlabbedList *list, NexusDataCompareFu
 /* SLABBED STACK                                                                */
 /* ---------------------------------------------------------------------------- */
 
-NexusDataSlabbedStack *nexus_data_slabbed_stack_create(uint_large element_size, uint_large initial_capacity, uint_large slab_capacity) {
+static NexusDataSlabbedStack *n_data_slabbed_stack_allocate(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                            uint_large slab_capacity) {
   NexusDataSlabbedStack *stack;
-  stack = (NexusDataSlabbedStack *)nexus_memory_allocate(NEXUS_SIZEOF(*stack));
-  n_data_slab_pool_initialize(&stack->list.pool, element_size, slab_capacity);
-  n_data_buffer_initialize(&stack->list.order, NEXUS_SIZEOF(void *), 0);
+
+  stack = (NexusDataSlabbedStack *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*stack));
+  n_data_slab_pool_initialize(&stack->list.pool, arena, element_size, slab_capacity);
+  n_data_buffer_initialize(&stack->list.order, arena, NEXUS_SIZEOF(void *), 0);
   nexus_data_slabbed_list_reserve(&stack->list, initial_capacity);
+
   return stack;
 }
 
+NexusDataSlabbedStack *nexus_data_slabbed_stack_create(uint_large element_size, uint_large initial_capacity, uint_large slab_capacity) {
+  return n_data_slabbed_stack_allocate(NULL, element_size, initial_capacity, slab_capacity);
+}
+
+NexusDataSlabbedStack *nexus_data_slabbed_stack_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                                uint_large slab_capacity) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_slabbed_stack_create_in_arena: arena is NULL");
+
+  return n_data_slabbed_stack_allocate(arena, element_size, initial_capacity, slab_capacity);
+}
+
 void nexus_data_slabbed_stack_destroy(NexusDataSlabbedStack *stack) {
-  if (stack == NULL) {
+  if (stack == NULL || stack->list.pool.arena != NULL) {
     return;
   }
   n_data_buffer_destroy(&stack->list.order);
@@ -2287,18 +2384,32 @@ void nexus_data_slabbed_stack_clear(NexusDataSlabbedStack *stack) {
 /* SLABBED QUEUE                                                                */
 /* ---------------------------------------------------------------------------- */
 
-NexusDataSlabbedQueue *nexus_data_slabbed_queue_create(uint_large element_size, uint_large initial_capacity, uint_large slab_capacity) {
+static NexusDataSlabbedQueue *n_data_slabbed_queue_allocate(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                            uint_large slab_capacity) {
   NexusDataSlabbedQueue *queue;
-  queue = (NexusDataSlabbedQueue *)nexus_memory_allocate(NEXUS_SIZEOF(*queue));
-  n_data_slab_pool_initialize(&queue->pool, element_size, slab_capacity);
-  n_data_buffer_initialize(&queue->order, NEXUS_SIZEOF(void *), 0);
+
+  queue = (NexusDataSlabbedQueue *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*queue));
+  n_data_slab_pool_initialize(&queue->pool, arena, element_size, slab_capacity);
+  n_data_buffer_initialize(&queue->order, arena, NEXUS_SIZEOF(void *), 0);
   queue->head = 0;
   nexus_data_slabbed_queue_reserve(queue, initial_capacity);
+
   return queue;
 }
 
+NexusDataSlabbedQueue *nexus_data_slabbed_queue_create(uint_large element_size, uint_large initial_capacity, uint_large slab_capacity) {
+  return n_data_slabbed_queue_allocate(NULL, element_size, initial_capacity, slab_capacity);
+}
+
+NexusDataSlabbedQueue *nexus_data_slabbed_queue_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity,
+                                                                uint_large slab_capacity) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_slabbed_queue_create_in_arena: arena is NULL");
+
+  return n_data_slabbed_queue_allocate(arena, element_size, initial_capacity, slab_capacity);
+}
+
 void nexus_data_slabbed_queue_destroy(NexusDataSlabbedQueue *queue) {
-  if (queue == NULL) {
+  if (queue == NULL || queue->pool.arena != NULL) {
     return;
   }
   n_data_buffer_destroy(&queue->order);
@@ -2325,7 +2436,7 @@ void nexus_data_slabbed_queue_reserve(NexusDataSlabbedQueue *queue, uint_large m
     return;
   }
   /* Grow the directory geometrically, copying only references in FIFO order. */
-  n_data_buffer_initialize(&new_order, NEXUS_SIZEOF(void *), 0);
+  n_data_buffer_initialize(&new_order, queue->order.arena, NEXUS_SIZEOF(void *), 0);
   n_data_buffer_reserve(&new_order, minimum_capacity);
   for (index = 0; index < queue->order.length; index++) {
     uint_large physical_index;
@@ -2469,22 +2580,39 @@ void nexus_data_slabbed_queue_clear(NexusDataSlabbedQueue *queue) {
 /* SLABBED PRIORITY QUEUE                                                       */
 /* ---------------------------------------------------------------------------- */
 
-NexusDataSlabbedPriorityQueue *nexus_data_slabbed_priority_queue_create(uint_large element_size, uint_large initial_capacity,
-                                                                        uint_large slab_capacity, NexusDataCompareFunction *compare,
-                                                                        void *user_data) {
+static NexusDataSlabbedPriorityQueue *n_data_slabbed_priority_queue_allocate(NexusDataArena *arena, uint_large element_size,
+                                                                             uint_large initial_capacity, uint_large slab_capacity,
+                                                                             NexusDataCompareFunction *compare, void *user_data) {
   NexusDataSlabbedPriorityQueue *queue;
+
   NEXUS_PROGRAM_PRECONDITION(compare != NULL, "data_slabbed_priority_queue_create: compare is NULL");
-  queue = (NexusDataSlabbedPriorityQueue *)nexus_memory_allocate(NEXUS_SIZEOF(*queue));
-  n_data_slab_pool_initialize(&queue->list.pool, element_size, slab_capacity);
-  n_data_buffer_initialize(&queue->list.order, NEXUS_SIZEOF(void *), 0);
+
+  queue = (NexusDataSlabbedPriorityQueue *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*queue));
+  n_data_slab_pool_initialize(&queue->list.pool, arena, element_size, slab_capacity);
+  n_data_buffer_initialize(&queue->list.order, arena, NEXUS_SIZEOF(void *), 0);
   nexus_data_slabbed_list_reserve(&queue->list, initial_capacity);
   queue->compare   = compare;
   queue->user_data = user_data;
+
   return queue;
 }
 
+NexusDataSlabbedPriorityQueue *nexus_data_slabbed_priority_queue_create(uint_large element_size, uint_large initial_capacity,
+                                                                        uint_large slab_capacity, NexusDataCompareFunction *compare,
+                                                                        void *user_data) {
+  return n_data_slabbed_priority_queue_allocate(NULL, element_size, initial_capacity, slab_capacity, compare, user_data);
+}
+
+NexusDataSlabbedPriorityQueue *nexus_data_slabbed_priority_queue_create_in_arena(NexusDataArena *arena, uint_large element_size,
+                                                                                 uint_large initial_capacity, uint_large slab_capacity,
+                                                                                 NexusDataCompareFunction *compare, void *user_data) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_slabbed_priority_queue_create_in_arena: arena is NULL");
+
+  return n_data_slabbed_priority_queue_allocate(arena, element_size, initial_capacity, slab_capacity, compare, user_data);
+}
+
 void nexus_data_slabbed_priority_queue_destroy(NexusDataSlabbedPriorityQueue *queue) {
-  if (queue == NULL) {
+  if (queue == NULL || queue->list.pool.arena != NULL) {
     return;
   }
   n_data_buffer_destroy(&queue->list.order);
@@ -2614,9 +2742,10 @@ void nexus_data_slabbed_priority_queue_clear(NexusDataSlabbedPriorityQueue *queu
 #define N_DATA_HASHMAP_DELETED          0xfeU
 
 struct NexusDataHashMap {
-  NDataSlabPool *pool;
-  byte          *metadata;
-  byte          *entries;
+  NexusDataArena *arena; /* NULL for a map that owns its memory */
+  NDataSlabPool  *pool;
+  byte           *metadata;
+  byte           *entries;
 
   uint_large key_size;
   uint_large value_size;
@@ -2704,8 +2833,8 @@ static void n_data_hashmap_storage_initialize(NexusDataHashMap *hashmap, uint_la
   entry_count   = group_count * N_DATA_HASHMAP_GROUP_SLOT_COUNT;
   entries_size  = n_data_allocation_size_get(hashmap->pool == NULL ? hashmap->entry_stride : NEXUS_SIZEOF(void *), entry_count);
 
-  hashmap->metadata = (byte *)nexus_memory_allocate(metadata_size);
-  hashmap->entries  = (byte *)nexus_memory_allocate(entries_size);
+  hashmap->metadata = (byte *)n_data_memory_allocate(hashmap->arena, metadata_size);
+  hashmap->entries  = (byte *)n_data_memory_allocate(hashmap->arena, entries_size);
   nexus_memory_bytes_set(hashmap->metadata, metadata_size, N_DATA_HASHMAP_EMPTY);
 
   hashmap->group_count   = group_count;
@@ -2825,8 +2954,8 @@ static void n_data_hashmap_rebuild(NexusDataHashMap *hashmap, uint_large new_gro
     }
   }
 
-  nexus_memory_deallocate(hashmap->metadata);
-  nexus_memory_deallocate(hashmap->entries);
+  n_data_memory_deallocate(hashmap->arena, hashmap->metadata);
+  n_data_memory_deallocate(hashmap->arena, hashmap->entries);
 
   rebuilt.version = hashmap->version + 1U;
   *hashmap        = rebuilt;
@@ -2847,7 +2976,7 @@ void nexus_data_hashmap_config_initialize(NexusDataHashMapConfig *config, uint_l
   config->user_data        = NULL;
 }
 
-NexusError *nexus_data_hashmap_create(const NexusDataHashMapConfig *config, NexusDataHashMap **out_hashmap) {
+static NexusError *n_data_hashmap_allocate(NexusDataArena *arena, const NexusDataHashMapConfig *config, NexusDataHashMap **out_hashmap) {
   NexusDataHashMap *hashmap;
   NexusError       *error;
   uint_large        alignment;
@@ -2861,8 +2990,9 @@ NexusError *nexus_data_hashmap_create(const NexusDataHashMapConfig *config, Nexu
   NEXUS_PROGRAM_PRECONDITION(config->equals != NULL, "data_hashmap_create: equals is NULL");
 
   *out_hashmap = NULL;
-  hashmap      = (NexusDataHashMap *)nexus_memory_allocate(NEXUS_SIZEOF(*hashmap));
+  hashmap      = (NexusDataHashMap *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*hashmap));
 
+  hashmap->arena        = arena;
   hashmap->pool         = NULL;
   hashmap->key_size     = config->key_size;
   hashmap->value_size   = config->value_size;
@@ -2880,7 +3010,7 @@ NexusError *nexus_data_hashmap_create(const NexusDataHashMapConfig *config, Nexu
   } else {
     error = nexus_random_system_fill(NULL, (byte *)&hashmap->seed, NEXUS_SIZEOF(hashmap->seed));
     if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
-      nexus_memory_deallocate(hashmap);
+      n_data_memory_deallocate(arena, hashmap);
       error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
       NEXUS_PROGRAM_CONTEXT_POP();
       return error;
@@ -2894,8 +3024,18 @@ NexusError *nexus_data_hashmap_create(const NexusDataHashMapConfig *config, Nexu
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
+NexusError *nexus_data_hashmap_create(const NexusDataHashMapConfig *config, NexusDataHashMap **out_hashmap) {
+  return n_data_hashmap_allocate(NULL, config, out_hashmap);
+}
+
+NexusError *nexus_data_hashmap_create_in_arena(NexusDataArena *arena, const NexusDataHashMapConfig *config, NexusDataHashMap **out_hashmap) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_hashmap_create_in_arena: arena is NULL");
+
+  return n_data_hashmap_allocate(arena, config, out_hashmap);
+}
+
 void nexus_data_hashmap_destroy(NexusDataHashMap *hashmap) {
-  if (hashmap == NULL) {
+  if (hashmap == NULL || hashmap->arena != NULL) {
     return;
   }
   nexus_memory_deallocate(hashmap->metadata);
@@ -3108,7 +3248,8 @@ struct NexusDataSlabbedHashMap {
   NDataSlabPool    pool;
 };
 
-NexusError *nexus_data_slabbed_hashmap_create(const NexusDataHashMapConfig *config, uint_large slab_capacity, NexusDataSlabbedHashMap **out_hashmap) {
+static NexusError *n_data_slabbed_hashmap_allocate(NexusDataArena *arena, const NexusDataHashMapConfig *config, uint_large slab_capacity,
+                                                   NexusDataSlabbedHashMap **out_hashmap) {
   NexusDataSlabbedHashMap *hashmap;
   NexusDataHashMap        *table;
   NexusError              *error;
@@ -3123,8 +3264,9 @@ NexusError *nexus_data_slabbed_hashmap_create(const NexusDataHashMapConfig *conf
   NEXUS_PROGRAM_PRECONDITION(config->equals != NULL, "data_slabbed_hashmap_create: equals is NULL");
 
   *out_hashmap        = NULL;
-  hashmap             = (NexusDataSlabbedHashMap *)nexus_memory_allocate(NEXUS_SIZEOF(*hashmap));
+  hashmap             = (NexusDataSlabbedHashMap *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*hashmap));
   table               = &hashmap->table;
+  table->arena        = arena;
   table->pool         = &hashmap->pool;
   table->key_size     = config->key_size;
   table->value_size   = config->value_size;
@@ -3142,13 +3284,14 @@ NexusError *nexus_data_slabbed_hashmap_create(const NexusDataHashMapConfig *conf
   } else {
     error = nexus_random_system_fill(NULL, (byte *)&table->seed, NEXUS_SIZEOF(table->seed));
     if (error->code != NEXUS_PROGRAM_ERROR_SUCCESS()->code) {
-      nexus_memory_deallocate(hashmap);
+      n_data_memory_deallocate(arena, hashmap);
       error = NEXUS_PROGRAM_ERRORS_FORWARD(error);
       NEXUS_PROGRAM_CONTEXT_POP();
       return error;
     }
   }
-  n_data_slab_pool_initialize(&hashmap->pool, table->entry_stride, slab_capacity);
+
+  n_data_slab_pool_initialize(&hashmap->pool, arena, table->entry_stride, slab_capacity);
   n_data_slab_pool_reserve(&hashmap->pool, config->initial_capacity);
   n_data_hashmap_storage_initialize(table, n_data_hashmap_group_count_for_capacity(config->initial_capacity));
   *out_hashmap = hashmap;
@@ -3156,8 +3299,19 @@ NexusError *nexus_data_slabbed_hashmap_create(const NexusDataHashMapConfig *conf
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
+NexusError *nexus_data_slabbed_hashmap_create(const NexusDataHashMapConfig *config, uint_large slab_capacity, NexusDataSlabbedHashMap **out_hashmap) {
+  return n_data_slabbed_hashmap_allocate(NULL, config, slab_capacity, out_hashmap);
+}
+
+NexusError *nexus_data_slabbed_hashmap_create_in_arena(NexusDataArena *arena, const NexusDataHashMapConfig *config, uint_large slab_capacity,
+                                                       NexusDataSlabbedHashMap **out_hashmap) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_slabbed_hashmap_create_in_arena: arena is NULL");
+
+  return n_data_slabbed_hashmap_allocate(arena, config, slab_capacity, out_hashmap);
+}
+
 void nexus_data_slabbed_hashmap_destroy(NexusDataSlabbedHashMap *hashmap) {
-  if (hashmap == NULL) {
+  if (hashmap == NULL || hashmap->pool.arena != NULL) {
     return;
   }
   nexus_memory_deallocate(hashmap->table.metadata);
@@ -3303,6 +3457,14 @@ void nexus_data_chunked_list_initialize(NexusDataChunkedList *list, uint_large e
   list->element_size   = element_size;
   list->mask           = ((uint_large)1 << chunk_shift) - 1;
   list->shift          = chunk_shift;
+  list->arena          = NULL;
+}
+
+void nexus_data_chunked_list_initialize_in_arena(NexusDataArena *arena, NexusDataChunkedList *list, uint_large element_size, uint32 chunk_shift) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_chunked_list_initialize_in_arena: arena is NULL");
+
+  nexus_data_chunked_list_initialize(list, element_size, chunk_shift);
+  list->arena = arena;
 }
 
 void nexus_data_chunked_list_release(NexusDataChunkedList *list) {
@@ -3311,11 +3473,11 @@ void nexus_data_chunked_list_release(NexusDataChunkedList *list) {
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_chunked_list_release: list is NULL");
 
   for (index = 0; index < list->chunk_count; index++) {
-    nexus_memory_deallocate(list->chunks[index]);
+    n_data_memory_deallocate(list->arena, list->chunks[index]);
   }
 
   if (list->chunks != NULL) {
-    nexus_memory_deallocate((void *)list->chunks);
+    n_data_memory_deallocate(list->arena, (void *)list->chunks);
   }
 
   list->chunks         = NULL;
@@ -3332,20 +3494,20 @@ void nexus_data_chunked_list_chunk_add(NexusDataChunkedList *list) {
 
   if (list->chunk_count == list->chunk_capacity) {
     list->chunk_capacity = list->chunk_capacity == 0 ? 16 : list->chunk_capacity * 2;
-    grown                = (byte **)nexus_memory_allocate(list->chunk_capacity * NEXUS_SIZEOF(*grown));
+    grown                = (byte **)n_data_memory_allocate(list->arena, list->chunk_capacity * NEXUS_SIZEOF(*grown));
 
     for (index = 0; index < list->chunk_count; index++) {
       grown[index] = list->chunks[index];
     }
 
     if (list->chunks != NULL) {
-      nexus_memory_deallocate((void *)list->chunks);
+      n_data_memory_deallocate(list->arena, (void *)list->chunks);
     }
 
     list->chunks = grown;
   }
 
-  list->chunks[list->chunk_count] = (byte *)nexus_memory_allocate(((uint_large)1 << list->shift) * list->element_size);
+  list->chunks[list->chunk_count] = (byte *)n_data_memory_allocate(list->arena, ((uint_large)1 << list->shift) * list->element_size);
   list->chunk_count++;
 }
 
@@ -3357,6 +3519,8 @@ struct NexusDataWordMap {
   uint32      key_words;
   uint32      value_words;
   uint32      slot_words;
+
+  NexusDataArena *arena; /* NULL for a map that owns its memory */
 };
 
 static uint_large n_data_word_map_hash(const uint_large *key, uint32 key_words) {
@@ -3376,7 +3540,7 @@ static uint_large n_data_word_map_hash(const uint_large *key, uint32 key_words) 
   return (uint_large)hash;
 }
 
-NexusDataWordMap *nexus_data_word_map_create(uint32 key_words, uint32 value_words, uint_large initial_capacity) {
+static NexusDataWordMap *n_data_word_map_allocate(NexusDataArena *arena, uint32 key_words, uint32 value_words, uint_large initial_capacity) {
   NexusDataWordMap *map;
   uint_large        capacity;
 
@@ -3390,21 +3554,32 @@ NexusDataWordMap *nexus_data_word_map_create(uint32 key_words, uint32 value_word
     capacity *= 2;
   }
 
-  map              = (NexusDataWordMap *)nexus_memory_allocate(NEXUS_SIZEOF(*map));
+  map              = (NexusDataWordMap *)n_data_memory_allocate(arena, NEXUS_SIZEOF(*map));
+  map->arena       = arena;
   map->key_words   = key_words;
   map->value_words = value_words;
   map->slot_words  = 1U + key_words + value_words;
   map->capacity    = capacity;
   map->count       = 0;
   map->epoch       = 1;
-  map->slots       = (uint_large *)nexus_memory_allocate(capacity * map->slot_words * NEXUS_SIZEOF(uint_large));
+  map->slots       = (uint_large *)n_data_memory_allocate(arena, capacity * map->slot_words * NEXUS_SIZEOF(uint_large));
   nexus_memory_bytes_clear(map->slots, capacity * map->slot_words * NEXUS_SIZEOF(uint_large));
 
   return map;
 }
 
+NexusDataWordMap *nexus_data_word_map_create(uint32 key_words, uint32 value_words, uint_large initial_capacity) {
+  return n_data_word_map_allocate(NULL, key_words, value_words, initial_capacity);
+}
+
+NexusDataWordMap *nexus_data_word_map_create_in_arena(NexusDataArena *arena, uint32 key_words, uint32 value_words, uint_large initial_capacity) {
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_word_map_create_in_arena: arena is NULL");
+
+  return n_data_word_map_allocate(arena, key_words, value_words, initial_capacity);
+}
+
 void nexus_data_word_map_destroy(NexusDataWordMap *map) {
-  if (map == NULL) {
+  if (map == NULL || map->arena != NULL) {
     return;
   }
 
@@ -3468,7 +3643,7 @@ uint_large *nexus_data_word_map_insert(NexusDataWordMap *map, const uint_large *
 
   if ((map->count + 1) * 2 > map->capacity) {
     capacity = map->capacity * 2;
-    grown    = (uint_large *)nexus_memory_allocate(capacity * map->slot_words * NEXUS_SIZEOF(uint_large));
+    grown    = (uint_large *)n_data_memory_allocate(map->arena, capacity * map->slot_words * NEXUS_SIZEOF(uint_large));
     nexus_memory_bytes_clear(grown, capacity * map->slot_words * NEXUS_SIZEOF(uint_large));
     mask = capacity - 1;
 
@@ -3490,7 +3665,7 @@ uint_large *nexus_data_word_map_insert(NexusDataWordMap *map, const uint_large *
       }
     }
 
-    nexus_memory_deallocate(map->slots);
+    n_data_memory_deallocate(map->arena, map->slots);
     map->slots    = grown;
     map->capacity = capacity;
   }
