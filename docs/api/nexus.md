@@ -6333,6 +6333,8 @@ append, insert, or reserve; indices remain stable until structural edits.
 
 **Returns:** an owned list released by nexus_data_list_destroy.
 
+**See:** nexus_data_list_create_in_arena, for a list that lives as long as an arena
+
 **Errors:** zero element_size or allocation overflow is a programmer error (asserts).
 
 ### `nexus_data_list_destroy`
@@ -10316,35 +10318,31 @@ nexus_data_arena_string_format writes printf-style text into the arena, joining 
 
 **Errors:** a NULL format asserts.
 
-### `nexus_data_arena_array_append`
+### `nexus_data_list_create_in_arena`
 
 ```c
-extern void *nexus_data_arena_array_append(NexusDataArena *arena, void *items, uint32 *count, uint32 *capacity, const void *element,
-                                           uint_large element_size);
+extern NexusDataList *nexus_data_list_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity);
 ```
 
-nexus_data_arena_array_append appends a copy of element to a plain array that lives in an arena.
+nexus_data_list_create_in_arena creates a list whose memory comes from an arena.
 
-The array is the caller's own pointer, count and capacity, all zero when empty. It grows by moving to a larger allocation; the
-outgrown one stays in the arena, so what was read through the earlier pointer stays readable.
+Every nexus_data_list\_\* function works on it. It grows by moving its elements to a larger allocation; the outgrown one stays in
+the arena, so what was read through an earlier element or data pointer stays readable. The data pointer of a list that has
+allocated nothing yet is NULL.
 
 **Params:**
 
-- `items` the array, NULL while empty
-- `count` elements in use; one more on return
-- `capacity` elements allocated
-- `element` copied; may be an element of the array
+- `arena` borrowed; holds the list and its elements
+- `element_size` bytes per element; elements are eight-byte aligned, as the arena's allocations are
+- `initial_capacity` elements to allocate at once; 0 allocates on the first append
 
-**Returns:** the array, which the caller assigns back: widgets = nexus_data_arena_array_append(&arena, widgets, ...).
+**Returns:** the list.
 
-**Ownership:** the array lives in the arena; element is borrowed.
+**Ownership:** the arena owns the list and releases it; nexus_data_list_destroy does nothing to it.
 
-**Errors:**
+**Errors:** a NULL arena and an element_size of 0 assert.
 
-a NULL count, capacity or element, NULL items with a count, an element_size of 0 and growing past half of UINT32_MAX
-elements assert.
-
-**See:** NexusDataList, for a growable array with its own lifetime
+**Thread-safety:** callers synchronize access to the list and its arena.
 
 ### `NexusDataWordMap`
 
@@ -13913,20 +13911,19 @@ nexus_filesystem_directory_visit and a recursive nexus_filesystem_directory_dele
 
 ```c
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_directory_entries_collect(NexusDataArena *arena, const NexusPath *directory, boolean recursive,
-                                                                              NexusFilesystemEntry **out_entries, uint32 *out_count);
+                                                                              NexusDataList **out_entries);
 ```
 
 nexus_filesystem_directory_entries_collect lists a directory into an arena, sorted by the bytes of the paths.
 
-as nexus_filesystem_directory_walk, which follows no link, but with relative paths in one array.
+as nexus_filesystem_directory_walk, which follows no link, but with relative paths in one list.
 
 **Params:**
 
 - `directory` borrowed
-- `out_entries` out; NULL for an empty directory and on failure
-- `out_count` out
+- `out_entries` out; a list of NexusFilesystemEntry, empty for an empty directory; NULL on failure
 
-**Ownership:** the entries and their paths live in the arena.
+**Ownership:** the list, its entries and their paths live in the arena.
 
 **Errors:** NULL arguments assert. Returns what nexus_filesystem_directory_walk returns; a failed call may leave memory in the arena.
 

@@ -1,8 +1,6 @@
 #include <stdarg.h>
 #include "../nexus.h"
 
-#define N_DATA_ARENA_ARRAY_CAPACITY_FIRST 8U
-
 /* ---------------------------------------------------------------------------- */
 /* COMMON STORAGE                                                               */
 /* ---------------------------------------------------------------------------- */
@@ -22,7 +20,8 @@ typedef struct NDataBuffer {
 } NDataBuffer;
 
 struct NexusDataList {
-  NDataBuffer buffer;
+  NDataBuffer     buffer;
+  NexusDataArena *arena; /* NULL for a list that owns its memory */
 };
 
 struct NexusDataStack {
@@ -712,16 +711,64 @@ void nexus_data_bitset_difference_into(NexusDataBitset *destination, const Nexus
 /* LIST                                                                         */
 /* ---------------------------------------------------------------------------- */
 
+/* Summary: reserves in a list's own memory, or moves its elements to a larger allocation of its arena. */
+static void n_data_list_grow(NexusDataList *list, uint_large minimum_capacity) {
+  uint_large new_capacity;
+  byte      *grown;
+
+  if (list->arena == NULL) {
+    n_data_buffer_reserve(&list->buffer, minimum_capacity);
+
+    return;
+  }
+
+  if (minimum_capacity <= list->buffer.capacity) {
+    return;
+  }
+
+  /* A capacity whose bytes fit memory doubles without overflow; the size of the new one is checked. */
+  new_capacity = list->buffer.capacity == 0U ? 4U : list->buffer.capacity * 2U;
+  new_capacity = new_capacity < minimum_capacity ? minimum_capacity : new_capacity;
+  grown        = (byte *)nexus_data_arena_allocate(list->arena, n_data_allocation_size_get(list->buffer.stride, new_capacity));
+
+  if (list->buffer.length > 0U) {
+    nexus_memory_bytes_copy(list->buffer.data, grown, list->buffer.length * list->buffer.stride);
+  }
+
+  list->buffer.data     = grown;
+  list->buffer.capacity = new_capacity;
+}
+
 NexusDataList *nexus_data_list_create(uint_large element_size, uint_large initial_capacity) {
   NexusDataList *list;
 
   list = (NexusDataList *)nexus_memory_allocate(NEXUS_SIZEOF(*list));
   n_data_buffer_initialize(&list->buffer, element_size, initial_capacity);
+  list->arena = NULL;
+
+  return list;
+}
+
+NexusDataList *nexus_data_list_create_in_arena(NexusDataArena *arena, uint_large element_size, uint_large initial_capacity) {
+  NexusDataList *list;
+
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL, "data_list_create_in_arena: arena is NULL");
+
+  list = (NexusDataList *)nexus_data_arena_allocate(arena, NEXUS_SIZEOF(*list));
+  n_data_buffer_initialize(&list->buffer, element_size, 0U);
+  list->arena = arena;
+
+  if (initial_capacity > 0U) {
+    list->buffer.data     = (byte *)nexus_data_arena_allocate(arena, n_data_allocation_size_get(list->buffer.stride, initial_capacity));
+    list->buffer.capacity = initial_capacity;
+  }
+
   return list;
 }
 
 void nexus_data_list_destroy(NexusDataList *list) {
-  if (list == NULL) {
+  /* An arena list is the arena's to release. */
+  if (list == NULL || list->arena != NULL) {
     return;
   }
   n_data_buffer_destroy(&list->buffer);
@@ -745,7 +792,7 @@ uint_large nexus_data_list_capacity_get(const NexusDataList *list) {
 
 void nexus_data_list_reserve(NexusDataList *list, uint_large minimum_capacity) {
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_list_reserve: list is NULL");
-  n_data_buffer_reserve(&list->buffer, minimum_capacity);
+  n_data_list_grow(list, minimum_capacity);
 }
 
 void *nexus_data_list_at(NexusDataList *list, uint_large index) {
@@ -782,7 +829,7 @@ void *nexus_data_list_append_uninitialized(NexusDataList *list) {
 
   NEXUS_PROGRAM_PRECONDITION(list != NULL, "data_list_append_uninitialized: list is NULL");
 
-  n_data_buffer_reserve(&list->buffer, list->buffer.length + 1U);
+  n_data_list_grow(list, list->buffer.length + 1U);
   slot = n_data_buffer_at(&list->buffer, list->buffer.length);
   list->buffer.length++;
   return slot;
@@ -814,7 +861,7 @@ void nexus_data_list_insert(NexusDataList *list, uint_large index, const void *e
   NEXUS_PROGRAM_PRECONDITION(element != NULL, "data_list_insert: element is NULL");
   NEXUS_PROGRAM_PRECONDITION(index <= list->buffer.length, "data_list_insert: index is outside insertion range");
 
-  n_data_buffer_reserve(&list->buffer, list->buffer.length + 1U);
+  n_data_list_grow(list, list->buffer.length + 1U);
   slot = n_data_buffer_at(&list->buffer, index);
   n_data_bytes_move(slot + list->buffer.stride, slot, (list->buffer.length - index) * list->buffer.stride);
   nexus_memory_bytes_copy(element, slot, list->buffer.element_size);
@@ -3565,34 +3612,4 @@ char *nexus_data_arena_string_format(NexusDataArena *arena, const char *format, 
   va_end(args);
 
   return text;
-}
-
-void *nexus_data_arena_array_append(NexusDataArena *arena, void *items, uint32 *count, uint32 *capacity, const void *element,
-                                    uint_large element_size) {
-  byte  *array = (byte *)items;
-  byte  *grown;
-  uint32 grown_capacity;
-
-  NEXUS_PROGRAM_PRECONDITION(count != NULL && capacity != NULL && element != NULL && element_size > 0U, "data_arena_array_append: invalid arguments");
-  NEXUS_PROGRAM_PRECONDITION(items != NULL || *count == 0U, "data_arena_array_append: NULL items");
-
-  if (*count == *capacity) {
-    NEXUS_PROGRAM_PRECONDITION_ALWAYS(*capacity <= UINT32_MAX_VAL / 2U, "data_arena_array_append: too many elements");
-
-    /* The outgrown array stays in the arena, so what was handed out stays readable. */
-    grown_capacity = *capacity == 0U ? N_DATA_ARENA_ARRAY_CAPACITY_FIRST : *capacity * 2U;
-    grown          = (byte *)nexus_data_arena_allocate(arena, (uint_large)grown_capacity * element_size);
-
-    if (*count > 0U) {
-      nexus_memory_bytes_copy(array, grown, (uint_large)*count * element_size);
-    }
-
-    array     = grown;
-    *capacity = grown_capacity;
-  }
-
-  nexus_memory_bytes_copy(element, array + ((uint_large)*count * element_size), element_size);
-  (*count)++;
-
-  return array;
 }

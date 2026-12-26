@@ -33,13 +33,11 @@ int main(void) {
   byte  public_key[NEXUS_SIGNATURE_ED25519_PUBLIC_KEY_SIZE];
   char *long_path;
 
-  NexusFilesystemEntry *entries;
-  uint32                entry_count;
-  uint32                entry_index;
+  NexusDataList *entries;
+  uint_large     entry_index;
 
-  Package       *packages;
-  uint32         package_count;
-  uint32         package_capacity;
+  NexusDataList *package_list;
+  const Package *packages;
   NexusDataArray package_view;
   const char    *wanted;
   uint_large     found;
@@ -70,24 +68,24 @@ int main(void) {
   NEXUS_PROGRAM_CHECK(nexus_signature_ed25519_public_key_get(seed, public_key));
   nexus_memory_bytes_clear_secure(seed, NEXUS_SIZEOF(seed));
 
-  NEXUS_PROGRAM_CHECK(nexus_filesystem_directory_entries_collect(&arena, &packages_path, FALSE, &entries, &entry_count));
-  NEXUS_PROGRAM_ASSERT_ALWAYS(entry_count == 3, "expected two packages and a link");
+  NEXUS_PROGRAM_CHECK(nexus_filesystem_directory_entries_collect(&arena, &packages_path, FALSE, &entries));
+  NEXUS_PROGRAM_ASSERT_ALWAYS(nexus_data_list_length_get(entries) == 3, "expected two packages and a link");
 
-  packages         = NULL;
-  package_count    = 0;
-  package_capacity = 0;
+  package_list = nexus_data_list_create_in_arena(&arena, NEXUS_SIZEOF(Package), 0);
 
-  for (entry_index = 0; entry_index < entry_count; entry_index += 1) {
+  for (entry_index = 0; entry_index < nexus_data_list_length_get(entries); entry_index += 1) {
+    const NexusFilesystemEntry *entry = (const NexusFilesystemEntry *)nexus_data_list_at_const(entries, entry_index);
+
     const NexusJson *json;
     const NexusJson *version;
     const char      *relative;
     Package          package;
 
-    if (entries[entry_index].type != NPT_DIRECTORY) {
+    if (entry->type != NPT_DIRECTORY) {
       continue;
     }
 
-    relative = nexus_data_arena_string_format(&arena, "%s/%s", entries[entry_index].path, PACKAGE_JSON);
+    relative = nexus_data_arena_string_format(&arena, "%s/%s", entry->path, PACKAGE_JSON);
     NEXUS_PROGRAM_CHECK(nexus_filesystem_bytes_read_beneath(&arena, &packages_path, relative, &bytes, &length));
     NEXUS_PROGRAM_CHECK(nexus_json_parse(&arena, (const char *)bytes, length, &json));
 
@@ -96,7 +94,7 @@ int main(void) {
 
     nexus_memory_object_clear(package);
     package.name    = nexus_data_arena_string_copy(&arena, nexus_json_member_text_get(json, "name"));
-    package.folder  = entries[entry_index].path;
+    package.folder  = entry->path;
     package.signer  = nexus_data_arena_string_copy(&arena, nexus_json_member_text_get(json, "signer"));
     package.version = version->integer;
     NEXUS_PROGRAM_ASSERT_ALWAYS(package.name != NULL, "a package needs a name");
@@ -105,13 +103,15 @@ int main(void) {
     NEXUS_PROGRAM_CHECK(nexus_filesystem_bytes_read_beneath(&arena, &packages_path, relative, &bytes, &length));
     NEXUS_PROGRAM_CHECK(nexus_hash_sha256(bytes, length, package.digest));
 
-    packages = (Package *)nexus_data_arena_array_append(&arena, packages, &package_count, &package_capacity, &package, NEXUS_SIZEOF(Package));
+    (void)nexus_data_list_append(package_list, &package);
   }
 
-  package_view = nexus_data_array_view_create(packages, NEXUS_SIZEOF(Package), package_count);
-  nexus_data_array_sort(&package_view, nexus_strings_string_pointer_compare, NULL);
+  nexus_data_list_sort(package_list, nexus_strings_string_pointer_compare, NULL);
+  NEXUS_PROGRAM_ASSERT_ALWAYS(nexus_data_list_length_get(package_list) == 2, "expected two packages");
 
-  NEXUS_PROGRAM_ASSERT_ALWAYS(package_count == 2, "expected two packages");
+  packages     = (const Package *)nexus_data_list_data_get_const(package_list);
+  package_view = nexus_data_array_view_create(nexus_data_list_data_get(package_list), NEXUS_SIZEOF(Package), 2);
+
   NEXUS_PROGRAM_ASSERT_ALWAYS(nexus_strings_string_compare(packages[0].name, packages[1].name) < 0, "names are not sorted");
   NEXUS_PROGRAM_ASSERT_ALWAYS(nexus_strings_string_equals_nullable(packages[0].signer, NULL), "alpha names no signer");
   NEXUS_PROGRAM_ASSERT_ALWAYS(nexus_strings_string_equals_nullable(packages[1].signer, "com.acme.*"), "zeta names a signer");

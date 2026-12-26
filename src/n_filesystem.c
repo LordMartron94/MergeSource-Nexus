@@ -16,17 +16,16 @@ matcher for the same extended syntax; defining NEXUS_FILESYSTEM_BUILTIN_REGEX se
 
 /* Summary: the name beside path under which a whole file is written before it takes path's place. */
 static NexusError *n_filesystem_temporary_path_get(const NexusPath *path, NexusPath *out_temporary) {
-  static const char too_long[] = "the path is too long to write a file named .tmp beside it: %.64s...";
-  static const char form[]     = "%s.tmp";
 
   char name[NEXUS_FILESYSTEM_MAX_PATH_LENGTH + 1U];
 
   /* A name that .tmp does not fit behind would be cut short and could be the file itself, which the write would then truncate. */
   if (nexus_strings_string_length_get(path->buffer) + 4U > NEXUS_FILESYSTEM_MAX_PATH_LENGTH) {
-    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE, too_long, path->buffer);
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE,
+                                       "the path is too long to write a file named .tmp beside it: %.64s...", path->buffer);
   }
 
-  (void)nexus_strings_string_format_with_truncation(name, NEXUS_SIZEOF(name), form, path->buffer);
+  (void)nexus_strings_string_format_with_truncation(name, NEXUS_SIZEOF(name), "%s.tmp", path->buffer);
   *out_temporary = nexus_filesystem_path_create(name);
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
@@ -772,22 +771,16 @@ NexusError *nexus_filesystem_directory_create_parents(const NexusPath *directory
   return nexus_filesystem_directory_create(directory_path);
 }
 
-static const char n_filesystem_path_too_long[] = "the path is too long: %.64s.../%.64s";
-static const char n_filesystem_link_failed[]   = "failed to link '%s' to '%s'";
-
 /* Summary: nexus_filesystem_path_join for a name the file system gave, which may not fit. */
 static NexusError *n_filesystem_path_extend(NexusPath *base, const char *addition) {
   if (base->path_length + nexus_strings_string_length_get(addition) + 1U >= NEXUS_FILESYSTEM_MAX_PATH_LENGTH) {
-    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG, n_filesystem_path_too_long, base->buffer, addition);
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG, "the path is too long: %.64s.../%.64s", base->buffer, addition);
   }
 
   nexus_filesystem_path_join(base, addition);
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
-
-static const char n_filesystem_private_form[]   = "'%s' must be an owned private regular file of exactly %u bytes (chmod 600)";
-static const char n_filesystem_inspect_failed[] = "failed to inspect '%s'";
 
 NexusError *nexus_filesystem_bytes_read_private(const NexusPath *path, byte *out_bytes, uint_large size) {
   NEXUS_PROGRAM_PRECONDITION(path != NULL && out_bytes != NULL && size > 0U && size <= NEXUS_FILESYSTEM_PRIVATE_SIZE_MAXIMUM,
@@ -810,14 +803,19 @@ NexusError *nexus_filesystem_bytes_read_private(const NexusPath *path, byte *out
     }
 
     if (fstat(nexus_filesystem_file_descriptor_get(file), &info) != 0) {
-      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_inspect_failed, path->buffer);
+      /* Without the file's state nothing about it can be judged. */
+      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to inspect '%s'", path->buffer);
     } else if (!S_ISREG(info.st_mode) || info.st_uid != geteuid() || (info.st_mode & (S_IRWXG | S_IRWXO)) != 0 || (uint_large)info.st_size != size) {
-      error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_NOT_PRIVATE_FILE, n_filesystem_private_form, path->buffer, (uint32)size);
+      /* Not a regular file of the caller's own, open to others, or of another size. */
+      error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_NOT_PRIVATE_FILE,
+                                          "'%s' must be an owned private regular file of exactly %u bytes (chmod 600)", path->buffer, (uint32)size);
     } else {
+      /* It is private and of the right size: read it, watching for a change meanwhile. */
       error = nexus_filesystem_file_read(file, buffer, size + 1U, &length, &reached_eof);
 
       if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && (length != size || !reached_eof)) {
-        error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_CHANGED, n_filesystem_private_form, path->buffer, (uint32)size);
+        error = NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_CHANGED,
+                                            "'%s' must be an owned private regular file of exactly %u bytes (chmod 600)", path->buffer, (uint32)size);
       }
     }
 
@@ -837,16 +835,11 @@ NexusError *nexus_filesystem_bytes_read_private(const NexusPath *path, byte *out
   }
 #  else
   {
-    static const char context[]   = "nexus_filesystem_bytes_read_private";
-    static const char operation[] = "filesystem_bytes_read_private";
-
-    NEXUS_PROGRAM_CONTEXT_PUSH(context);
-    NEXUS_PLATFORM_UNSUPPORTED_RAISE(operation);
+    NEXUS_PROGRAM_CONTEXT_PUSH("nexus_filesystem_bytes_read_private");
+    NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_bytes_read_private");
   }
 #  endif
 }
-
-static const char n_filesystem_write_private_failed[] = "failed to write the private file '%s'";
 
 NexusError *nexus_filesystem_bytes_write_private(const NexusPath *path, const byte *bytes, uint_large size) {
   NEXUS_PROGRAM_PRECONDITION(path != NULL && bytes != NULL && size > 0U && size <= NEXUS_FILESYSTEM_PRIVATE_SIZE_MAXIMUM,
@@ -874,18 +867,18 @@ NexusError *nexus_filesystem_bytes_write_private(const NexusPath *path, const by
 
     /* What is at the name is removed and the file made anew, so that no link or wider permission of an old one is used. */
     if (unlink(temporary.buffer) != 0 && errno != ENOENT) {
-      return NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+      return NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to write the private file '%s'", path->buffer);
     }
 
     file = open(temporary.buffer, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, S_IRUSR | S_IWUSR);
 
     if (file < 0) {
-      return NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+      return NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to write the private file '%s'", path->buffer);
     }
 
     /* The umask may have taken the owner's bits too. */
     if (fchmod(file, S_IRUSR | S_IWUSR) != 0) {
-      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to write the private file '%s'", path->buffer);
     }
 
     for (;;) {
@@ -898,16 +891,16 @@ NexusError *nexus_filesystem_bytes_write_private(const NexusPath *path, const by
       if (taken >= 0) {
         written += (uint_large)taken;
       } else if (errno != EINTR) {
-        error = NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+        error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to write the private file '%s'", path->buffer);
       }
     }
 
     if (close(file) != 0 && error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
-      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to write the private file '%s'", path->buffer);
     }
 
     if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && rename(temporary.buffer, path->buffer) != 0) {
-      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_write_private_failed, path->buffer);
+      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to write the private file '%s'", path->buffer);
     }
 
     if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
@@ -918,11 +911,8 @@ NexusError *nexus_filesystem_bytes_write_private(const NexusPath *path, const by
   }
 #  else
   {
-    static const char context[]   = "nexus_filesystem_bytes_write_private";
-    static const char operation[] = "filesystem_bytes_write_private";
-
-    NEXUS_PROGRAM_CONTEXT_PUSH(context);
-    NEXUS_PLATFORM_UNSUPPORTED_RAISE(operation);
+    NEXUS_PROGRAM_CONTEXT_PUSH("nexus_filesystem_bytes_write_private");
+    NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_bytes_write_private");
   }
 #  endif
 }
@@ -932,17 +922,14 @@ NexusError *nexus_filesystem_symlink_create(const NexusPath *target, const Nexus
 
 #  if NEXUS_PLATFORM_POSIX
   if (symlink(target->buffer, link_path->buffer) != 0) {
-    return NEXUS_PROGRAM_ERROR_FROM_ERRNO(n_filesystem_link_failed, link_path->buffer, target->buffer);
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("failed to link '%s' to '%s'", link_path->buffer, target->buffer);
   }
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 #  else
   {
-    static const char context[]   = "nexus_filesystem_symlink_create";
-    static const char operation[] = "filesystem_symlink_create";
-
-    NEXUS_PROGRAM_CONTEXT_PUSH(context);
-    NEXUS_PLATFORM_UNSUPPORTED_RAISE(operation);
+    NEXUS_PROGRAM_CONTEXT_PUSH("nexus_filesystem_symlink_create");
+    NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_symlink_create");
   }
 #  endif
 }
@@ -2204,25 +2191,16 @@ NexusError *nexus_filesystem_directory_create_parents(const NexusPath *directory
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_directory_create_parents");
 }
 NexusError *nexus_filesystem_bytes_read_private(const NexusPath *path, byte *out_bytes, uint_large size) {
-  static const char context[]   = "nexus_filesystem_bytes_read_private";
-  static const char operation[] = "filesystem_bytes_read_private";
-
-  NEXUS_PROGRAM_CONTEXT_PUSH(context);
-  NEXUS_PLATFORM_UNSUPPORTED_RAISE(operation);
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_filesystem_bytes_read_private");
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_bytes_read_private");
 }
 NexusError *nexus_filesystem_bytes_write_private(const NexusPath *path, const byte *bytes, uint_large size) {
-  static const char context[]   = "nexus_filesystem_bytes_write_private";
-  static const char operation[] = "filesystem_bytes_write_private";
-
-  NEXUS_PROGRAM_CONTEXT_PUSH(context);
-  NEXUS_PLATFORM_UNSUPPORTED_RAISE(operation);
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_filesystem_bytes_write_private");
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_bytes_write_private");
 }
 NexusError *nexus_filesystem_symlink_create(const NexusPath *target, const NexusPath *link_path) {
-  static const char context[]   = "nexus_filesystem_symlink_create";
-  static const char operation[] = "filesystem_symlink_create";
-
-  NEXUS_PROGRAM_CONTEXT_PUSH(context);
-  NEXUS_PLATFORM_UNSUPPORTED_RAISE(operation);
+  NEXUS_PROGRAM_CONTEXT_PUSH("nexus_filesystem_symlink_create");
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE("filesystem_symlink_create");
 }
 NexusError *nexus_filesystem_directory_delete(const NexusPath *directory_path, boolean recursive) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_filesystem_directory_delete");
@@ -2941,8 +2919,6 @@ boolean nexus_filesystem_path_is_inside(const NexusPath *directory, const NexusP
   return (length > 0U && directory->buffer[length - 1U] == '/') || path->buffer[length] == '\0' || path->buffer[length] == '/' ? TRUE : FALSE;
 }
 
-static const char n_filesystem_relative_too_long[] = "the path is too long: %.64s.../%.64s";
-
 NexusError *nexus_filesystem_bytes_read_beneath(NexusDataArena *arena, const NexusPath *directory, const char *relative, byte **out_bytes,
                                                 uint_large *out_length) {
   NexusFileHandle *file = NULL;
@@ -2961,7 +2937,8 @@ NexusError *nexus_filesystem_bytes_read_beneath(NexusDataArena *arena, const Nex
   *out_length = 0U;
 
   if (directory->path_length + nexus_strings_string_length_get(relative) + 1U >= NEXUS_FILESYSTEM_MAX_PATH_LENGTH) {
-    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG, n_filesystem_relative_too_long, directory->buffer, relative);
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG, "the path is too long: %.64s.../%.64s", directory->buffer,
+                                       relative);
   }
 
   path = *directory;
@@ -2998,11 +2975,9 @@ NexusError *nexus_filesystem_bytes_read_beneath(NexusDataArena *arena, const Nex
 
 /* What the walk of nexus_filesystem_directory_entries_collect gathers. */
 typedef struct NFilesystemEntries {
-  NexusDataArena       *arena;
-  NexusFilesystemEntry *items;
-  uint32                count;
-  uint32                capacity;
-  uint_large            prefix_length; /* of the walked directory and its separator */
+  NexusDataArena *arena;
+  NexusDataList  *items;
+  uint_large      prefix_length; /* of the walked directory and its separator */
 } NFilesystemEntries;
 
 static NexusError *n_filesystem_entry_add(const NexusPath *entry_path, NexusPathType entry_type, void *user_data) {
@@ -3011,28 +2986,22 @@ static NexusError *n_filesystem_entry_add(const NexusPath *entry_path, NexusPath
 
   entry.path =
       nexus_data_arena_text_copy(entries->arena, entry_path->buffer + entries->prefix_length, entry_path->path_length - entries->prefix_length);
-  entry.type     = entry_type;
-  entries->items = (NexusFilesystemEntry *)nexus_data_arena_array_append(entries->arena, entries->items, &entries->count, &entries->capacity, &entry,
-                                                                         NEXUS_SIZEOF(entry));
+  entry.type = entry_type;
+  (void)nexus_data_list_append(entries->items, &entry);
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
 NexusError *nexus_filesystem_directory_entries_collect(NexusDataArena *arena, const NexusPath *directory, boolean recursive,
-                                                       NexusFilesystemEntry **out_entries, uint32 *out_count) {
+                                                       NexusDataList **out_entries) {
   NFilesystemEntries entries;
-  NexusDataArray     view;
   NexusError        *error;
 
-  NEXUS_PROGRAM_PRECONDITION(arena != NULL && directory != NULL && out_entries != NULL && out_count != NULL,
-                             "nexus_filesystem_directory_entries_collect: NULL arguments");
+  NEXUS_PROGRAM_PRECONDITION(arena != NULL && directory != NULL && out_entries != NULL, "nexus_filesystem_directory_entries_collect: NULL arguments");
 
   *out_entries          = NULL;
-  *out_count            = 0U;
   entries.arena         = arena;
-  entries.items         = NULL;
-  entries.count         = 0U;
-  entries.capacity      = 0U;
+  entries.items         = nexus_data_list_create_in_arena(arena, NEXUS_SIZEOF(NexusFilesystemEntry), 0U);
   entries.prefix_length = (uint_large)directory->path_length + 1U;
 
   error = nexus_filesystem_directory_walk(directory, recursive, n_filesystem_entry_add, &entries);
@@ -3041,13 +3010,8 @@ NexusError *nexus_filesystem_directory_entries_collect(NexusDataArena *arena, co
     return error;
   }
 
-  if (entries.count > 1U) {
-    view = nexus_data_array_view_create(entries.items, NEXUS_SIZEOF(entries.items[0]), entries.count);
-    nexus_data_array_sort(&view, nexus_strings_string_pointer_compare, NULL);
-  }
-
+  nexus_data_list_sort(entries.items, nexus_strings_string_pointer_compare, NULL);
   *out_entries = entries.items;
-  *out_count   = entries.count;
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }

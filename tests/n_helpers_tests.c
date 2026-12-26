@@ -232,29 +232,42 @@ static void n_helpers_tests_strings(void) {
   nexus_data_arena_release(&arena);
 }
 
-static void n_helpers_tests_arena_array(void) {
+static void n_helpers_tests_arena_list(void) {
   NexusDataArena arena;
-  uint32        *numbers  = NULL;
-  const uint32  *first    = NULL;
-  uint32         count    = 0U;
-  uint32         capacity = 0U;
+  NexusDataList *numbers;
+  NexusDataList *reserved;
+  const uint32  *first = NULL;
+  uint32         zero  = 0U;
   uint32         i;
 
   nexus_data_arena_initialize(&arena);
+  numbers = nexus_data_list_create_in_arena(&arena, NEXUS_SIZEOF(i), 0U);
+  CHECK(nexus_data_list_length_get(numbers) == 0U && nexus_data_list_capacity_get(numbers) == 0U);
 
   for (i = 0U; i < 100U; i++) {
-    numbers = (uint32 *)nexus_data_arena_array_append(&arena, numbers, &count, &capacity, &i, NEXUS_SIZEOF(i));
-    first   = first == NULL ? numbers : first;
+    (void)nexus_data_list_append(numbers, &i);
+    first = first == NULL ? (const uint32 *)nexus_data_list_data_get(numbers) : first;
   }
 
-  CHECK(count == 100U && capacity >= 100U);
+  CHECK(nexus_data_list_length_get(numbers) == 100U);
 
-  for (i = 0U; i < count; i++) {
-    CHECK(numbers[i] == i);
+  for (i = 0U; i < 100U; i++) {
+    CHECK(*(const uint32 *)nexus_data_list_at(numbers, i) == i);
   }
 
   /* What was handed out stays readable. */
-  CHECK(first[0] == 0U && first != numbers);
+  CHECK(first[0] == 0U && first != (const uint32 *)nexus_data_list_data_get(numbers));
+
+  nexus_data_list_insert(numbers, 1U, &zero);
+  CHECK(nexus_data_list_length_get(numbers) == 101U && *(const uint32 *)nexus_data_list_at(numbers, 2U) == 1U);
+
+  /* Destroy leaves an arena list to its arena. */
+  nexus_data_list_destroy(numbers);
+  CHECK(nexus_data_list_length_get(numbers) == 101U);
+
+  reserved = nexus_data_list_create_in_arena(&arena, NEXUS_SIZEOF(i), 8U);
+  nexus_data_list_reserve(reserved, 32U);
+  CHECK(nexus_data_list_length_get(reserved) == 0U && nexus_data_list_capacity_get(reserved) >= 32U);
   nexus_data_arena_release(&arena);
 }
 
@@ -287,8 +300,8 @@ static NexusError *n_helpers_tests_child_pass(const NexusPath *entry_path, void 
 A tree whose deepest path does not fit a NexusPath, which only a rename can make: both halves are created within it.
 */
 static void n_helpers_tests_deep_paths(void) {
-  NexusFilesystemEntry *entries = NULL;
-  NexusDataArena        arena;
+  NexusDataList *entries = NULL;
+  NexusDataArena arena;
 
   NexusPath root;
   NexusPath deep;
@@ -297,7 +310,6 @@ static void n_helpers_tests_deep_paths(void) {
   NexusPath moved;
 
   char   name[251];
-  uint32 count = 0U;
   uint32 i;
 
   for (i = 0U; i < 250U; i++) {
@@ -318,8 +330,8 @@ static void n_helpers_tests_deep_paths(void) {
 
   nexus_data_arena_initialize(&arena);
   CHECK(nexus_filesystem_directory_walk(&root, TRUE, n_helpers_tests_entry_pass, NULL)->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG);
-  CHECK(nexus_filesystem_directory_entries_collect(&arena, &root, TRUE, &entries, &count)->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG);
-  CHECK(entries == NULL && count == 0U);
+  CHECK(nexus_filesystem_directory_entries_collect(&arena, &root, TRUE, &entries)->code == GLOBAL_NEXUS_FILESYSTEM_ERROR_PATH_TOO_LONG);
+  CHECK(entries == NULL);
   nexus_data_arena_release(&arena);
 
   /* The visit and the delete join the same way. */
@@ -338,8 +350,9 @@ static void n_helpers_tests_deep_paths(void) {
 }
 
 static void n_helpers_tests_folder_reading(void) {
-  NexusFilesystemEntry *entries = NULL;
-  NexusDataArena        arena;
+  const NexusFilesystemEntry *found;
+  NexusDataList              *entries = NULL;
+  NexusDataArena              arena;
 
   NexusPath root;
   NexusPath path;
@@ -347,7 +360,6 @@ static void n_helpers_tests_folder_reading(void) {
 
   byte      *bytes = NULL;
   uint_large size  = 0U;
-  uint32     count = 0U;
   char       deep[5000];
   uint32     i;
 
@@ -364,18 +376,19 @@ static void n_helpers_tests_folder_reading(void) {
   CHECK(nexus_filesystem_symlink_create(&path, &link)->code != GLOBAL_NEXUS_ERROR_SUCCESS);
 
   nexus_data_arena_initialize(&arena);
-  OK(nexus_filesystem_directory_entries_collect(&arena, &root, TRUE, &entries, &count));
-  CHECK(count == 4U);
+  OK(nexus_filesystem_directory_entries_collect(&arena, &root, TRUE, &entries));
+  CHECK(nexus_data_list_length_get(entries) == 4U);
 
-  if (count == 4U) {
-    CHECK(nexus_strings_string_equals(entries[0].path, "a") && entries[0].type == NPT_FILE);
-    CHECK(nexus_strings_string_equals(entries[1].path, "b") && entries[1].type == NPT_DIRECTORY);
-    CHECK(nexus_strings_string_equals(entries[2].path, "b/inner") && entries[2].type == NPT_FILE);
-    CHECK(nexus_strings_string_equals(entries[3].path, "c") && entries[3].type == NPT_SYMLINK);
+  if (nexus_data_list_length_get(entries) == 4U) {
+    found = (const NexusFilesystemEntry *)nexus_data_list_data_get_const(entries);
+    CHECK(nexus_strings_string_equals(found[0].path, "a") && found[0].type == NPT_FILE);
+    CHECK(nexus_strings_string_equals(found[1].path, "b") && found[1].type == NPT_DIRECTORY);
+    CHECK(nexus_strings_string_equals(found[2].path, "b/inner") && found[2].type == NPT_FILE);
+    CHECK(nexus_strings_string_equals(found[3].path, "c") && found[3].type == NPT_SYMLINK);
   }
 
-  OK(nexus_filesystem_directory_entries_collect(&arena, &root, FALSE, &entries, &count));
-  CHECK(count == 3U);
+  OK(nexus_filesystem_directory_entries_collect(&arena, &root, FALSE, &entries));
+  CHECK(nexus_data_list_length_get(entries) == 3U);
 
   OK(nexus_filesystem_bytes_read_beneath(&arena, &root, "b/inner", &bytes, &size));
   CHECK(size == 5U && nexus_strings_string_equals((const char *)bytes, "inner"));
@@ -532,7 +545,7 @@ int main(void) {
   n_helpers_tests_files();
   n_helpers_tests_wait();
   n_helpers_tests_strings();
-  n_helpers_tests_arena_array();
+  n_helpers_tests_arena_list();
   n_helpers_tests_deep_paths();
   n_helpers_tests_folder_reading();
   n_helpers_tests_private_key();
