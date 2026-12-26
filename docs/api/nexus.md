@@ -6112,6 +6112,154 @@ binary-searches a sorted array for key.
 
 **Complexity:** O(log n).
 
+### `nexus_data_int8_compare`
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_data_int8_compare(const void *left, const void *right, void *user_data);
+```
+
+nexus_data_int32_compare and its siblings order two numbers ascending, as NexusDataCompareFunctions.
+
+One per standard number type, for nexus_data_array_sort and nexus_data_array_binary_search. Each element is
+a number of the named type, or a struct whose first member is one. The reals put NaN after every number, any
+two NaNs equal, and take -0 and 0 as equal.
+
+**Params:**
+
+- `user_data` unused; may be NULL
+
+**Returns:** below 0 when left sorts first, 0 when they are equal, above 0 when right sorts first.
+
+**Errors:** NULL left or right is a programmer error (asserts).
+
+### `nexus_data_int16_compare`
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_data_int16_compare(const void *left, const void *right, void *user_data);
+```
+
+### `nexus_data_int32_compare`
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_data_int32_compare(const void *left, const void *right, void *user_data);
+```
+
+### `nexus_data_int64_compare`
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_data_int64_compare(const void *left, const void *right, void *user_data);
+```
+
+### `nexus_data_uint8_compare`
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_data_uint8_compare(const void *left, const void *right, void *user_data);
+```
+
+### `nexus_data_uint16_compare`
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_data_uint16_compare(const void *left, const void *right, void *user_data);
+```
+
+### `nexus_data_uint32_compare`
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_data_uint32_compare(const void *left, const void *right, void *user_data);
+```
+
+### `nexus_data_uint64_compare`
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_data_uint64_compare(const void *left, const void *right, void *user_data);
+```
+
+### `nexus_data_real32_compare`
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_data_real32_compare(const void *left, const void *right, void *user_data);
+```
+
+### `nexus_data_real64_compare`
+
+```c
+static NEXUS_MAYBE_UNUSED int32 nexus_data_real64_compare(const void *left, const void *right, void *user_data);
+```
+
+### `nexus_data_uint32_find`
+
+```c
+extern uint_large nexus_data_uint32_find(const uint32 *values, uint_large count, uint32 value);
+```
+
+nexus_data_uint32_find gives the index of the first of count numbers equal to value.
+
+**Returns:** that index, from 0, or count when there is none.
+
+**Ownership:** borrows values for the call.
+
+**Errors:** NULL values with a count above 0 is a programmer error (asserts).
+
+**Complexity:** O(count).
+
+**See:** nexus_memory_bytes_find, nexus_data_array_binary_search
+
+### `nexus_data_uint16_find`
+
+Summary: nexus_data_uint32_find for uint16.
+
+```c
+extern uint_large nexus_data_uint16_find(const uint16 *values, uint_large count, uint16 value);
+```
+
+### `nexus_data_uint64_find`
+
+Summary: nexus_data_uint32_find for uint64.
+
+```c
+extern uint_large nexus_data_uint64_find(const uint64 *values, uint_large count, uint64 value);
+```
+
+### `nexus_data_uint8_find`
+
+Summary: nexus_data_uint32_find for uint8.
+
+```c
+static NEXUS_MAYBE_UNUSED uint_large nexus_data_uint8_find(const uint8 *values, uint_large count, uint8 value);
+```
+
+### `nexus_data_int8_find`
+
+Summary: nexus_data_uint32_find for int8.
+
+```c
+static NEXUS_MAYBE_UNUSED uint_large nexus_data_int8_find(const int8 *values, uint_large count, int8 value);
+```
+
+### `nexus_data_int16_find`
+
+Summary: nexus_data_uint32_find for int16.
+
+```c
+static NEXUS_MAYBE_UNUSED uint_large nexus_data_int16_find(const int16 *values, uint_large count, int16 value);
+```
+
+### `nexus_data_int32_find`
+
+Summary: nexus_data_uint32_find for int32.
+
+```c
+static NEXUS_MAYBE_UNUSED uint_large nexus_data_int32_find(const int32 *values, uint_large count, int32 value);
+```
+
+### `nexus_data_int64_find`
+
+Summary: nexus_data_uint32_find for int64.
+
+```c
+static NEXUS_MAYBE_UNUSED uint_large nexus_data_int64_find(const int64 *values, uint_large count, int64 value);
+```
+
 ### `nexus_data_keys_radix_sort`
 
 ```c
@@ -10308,6 +10456,22 @@ Summary: copies size bytes of text into the arena and terminates the copy with a
 extern char *nexus_data_arena_text_copy(NexusDataArena *arena, const char *text, uint_large size);
 ```
 
+### `nexus_data_arena_bytes_copy`
+
+```c
+extern void *nexus_data_arena_bytes_copy(NexusDataArena *arena, const void *bytes, uint_large size);
+```
+
+nexus_data_arena_bytes_copy copies size bytes into the arena, eight-byte aligned.
+
+**Returns:** the copy; for a size of 0 a pointer that is not NULL and may not be read or written through.
+
+**Ownership:** bytes is borrowed; the copy lives in the arena.
+
+**Errors:** a NULL arena, and NULL bytes with a size above 0, are programmer errors (assert).
+
+**Complexity:** O(size).
+
 ### `nexus_data_arena_string_copy`
 
 ```c
@@ -11031,6 +11195,25 @@ searched by name.
 
 **Errors:** a NULL element string asserts.
 
+### `nexus_strings_string_array_find`
+
+```c
+extern uint_large nexus_strings_string_array_find(const char *const *strings, uint_large count, const char *string);
+```
+
+nexus_strings_string_array_find gives the index of the first of count strings equal to string.
+
+**Returns:** that index, from 0, or count when there is none.
+
+**Ownership:** borrows both for the call.
+
+**Errors:**
+
+a NULL string, NULL strings with a count above 0, and a NULL element reached are programmer errors
+(assert).
+
+**Complexity:** O(total length compared).
+
 ### `nexus_strings_string_equals_nullable`
 
 ```c
@@ -11631,6 +11814,86 @@ Summary: the integer of a number member, or fallback when it is absent, not a nu
 extern int64 nexus_json_member_int64_get(const NexusJson *object, const char *key, int64 fallback);
 ```
 
+### `nexus_json_int64_read`
+
+```c
+extern boolean nexus_json_int64_read(const NexusJson *value, int64 minimum, int64 maximum, int64 *out_number);
+```
+
+nexus_json_int64_read reads an integer from a JSON value, refusing anything else.
+
+For input that must be right, where nexus_json_member_int64_get takes a fallback. Refused are NULL, a value
+that is not a number, a number written with a fraction or exponent and one outside minimum..maximum.
+
+**Params:**
+
+- `value` nullable, as nexus_json_member_get returns it
+- `out_number` out; written only on TRUE
+
+**Returns:** TRUE when out_number holds the number.
+
+**Errors:** a NULL out_number and a minimum above maximum are programmer errors (assert).
+
+### `nexus_json_int8_read`
+
+Summary: nexus_json_int64_read for int8.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_json_int8_read(const NexusJson *value, int8 minimum, int8 maximum, int8 *out_number);
+```
+
+### `nexus_json_int16_read`
+
+Summary: nexus_json_int64_read for int16.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_json_int16_read(const NexusJson *value, int16 minimum, int16 maximum, int16 *out_number);
+```
+
+### `nexus_json_int32_read`
+
+Summary: nexus_json_int64_read for int32.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_json_int32_read(const NexusJson *value, int32 minimum, int32 maximum, int32 *out_number);
+```
+
+### `nexus_json_uint8_read`
+
+Summary: nexus_json_int64_read for uint8.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_json_uint8_read(const NexusJson *value, uint8 minimum, uint8 maximum, uint8 *out_number);
+```
+
+### `nexus_json_uint16_read`
+
+Summary: nexus_json_int64_read for uint16.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_json_uint16_read(const NexusJson *value, uint16 minimum, uint16 maximum, uint16 *out_number);
+```
+
+### `nexus_json_uint32_read`
+
+Summary: nexus_json_int64_read for uint32.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_json_uint32_read(const NexusJson *value, uint32 minimum, uint32 maximum, uint32 *out_number);
+```
+
+### `nexus_json_uint64_read`
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_json_uint64_read(const NexusJson *value, uint64 minimum, uint64 maximum, uint64 *out_number);
+```
+
+nexus_json_int64_read for uint64.
+
+nexus_json_parse refuses integers above the int64 range, so none above it is read.
+
+**Errors:** as nexus_json_int64_read.
+
 ### `nexus_json_member_int8_get`
 
 ```c
@@ -12112,6 +12375,37 @@ static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_null(NexusJsonWriter *wr
 ```c
 static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_value(NexusJsonWriter *writer, const char *key, const NexusJson *value);
 ```
+
+### `nexus_json_writer_member_int8_array`, `nexus_json_writer_member_int16_array`, `nexus_json_writer_member_int32_array`, `nexus_json_writer_member_int64_array` and 8 more
+
+```c
+extern void nexus_json_writer_member_int8_array(NexusJsonWriter *writer, const char *key, const int8 *values, uint_large count);
+extern void nexus_json_writer_member_int16_array(NexusJsonWriter *writer, const char *key, const int16 *values, uint_large count);
+extern void nexus_json_writer_member_int32_array(NexusJsonWriter *writer, const char *key, const int32 *values, uint_large count);
+extern void nexus_json_writer_member_int64_array(NexusJsonWriter *writer, const char *key, const int64 *values, uint_large count);
+extern void nexus_json_writer_member_uint8_array(NexusJsonWriter *writer, const char *key, const uint8 *values, uint_large count);
+extern void nexus_json_writer_member_uint16_array(NexusJsonWriter *writer, const char *key, const uint16 *values, uint_large count);
+extern void nexus_json_writer_member_uint32_array(NexusJsonWriter *writer, const char *key, const uint32 *values, uint_large count);
+extern void nexus_json_writer_member_uint64_array(NexusJsonWriter *writer, const char *key, const uint64 *values, uint_large count);
+extern void nexus_json_writer_member_real32_array(NexusJsonWriter *writer, const char *key, const real32 *values, uint_large count);
+extern void nexus_json_writer_member_real64_array(NexusJsonWriter *writer, const char *key, const real64 *values, uint_large count);
+extern void nexus_json_writer_member_boolean_array(NexusJsonWriter *writer, const char *key, const boolean *values, uint_large count);
+extern void nexus_json_writer_member_string_array(NexusJsonWriter *writer, const char *key, const char *const *values, uint_large count);
+```
+
+nexus_json_writer_member_uint32_array writes a key and an array of count numbers in an object.
+
+The same as nexus_json_writer_key, array_begin, one call per value and array_end. There is one for each
+value type the writer takes.
+
+**Ownership:** borrows key and values for the call.
+
+**Errors:**
+
+NULL values with a count above 0 is a programmer error (asserts). Refusals are kept for
+nexus_json_writer_finish, as for the single values.
+
+**Complexity:** O(count).
 
 ### `nexus_json_writer_finish`
 
@@ -13374,6 +13668,37 @@ and links are not followed.
 **Ownership:** borrows both for the call.
 
 **Errors:** a NULL argument asserts.
+
+### `nexus_filesystem_path_is_present`
+
+```c
+extern boolean nexus_filesystem_path_is_present(const NexusPath *path);
+```
+
+nexus_filesystem_path_is_present tells whether something is at path, giving no error.
+
+Follows symbolic links, so a dangling link is not present. A path that cannot be looked at, say for lack of
+permission, counts as not present; use nexus_filesystem_path_exists where that must be told apart.
+
+**Returns:** TRUE only when something was found there.
+
+**Errors:** a NULL path is a programmer error (asserts).
+
+**See:** nexus_filesystem_path_exists
+
+### `nexus_filesystem_path_name_get`
+
+```c
+extern const char *nexus_filesystem_path_name_get(const NexusPath *path);
+```
+
+nexus_filesystem_path_name_get gives the last component of path, what follows its last '/'.
+
+the whole path when it has no '/', and empty when it ends in one. Does not access the filesystem.
+
+**Ownership:** returned pointer borrows storage from path; do not free.
+
+**Errors:** a NULL path is a programmer error (asserts).
 
 ### `nexus_filesystem_path_is_absolute`
 

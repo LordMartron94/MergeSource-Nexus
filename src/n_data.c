@@ -601,6 +601,48 @@ boolean nexus_data_array_binary_search(const NexusDataArray *array, const void *
   return FALSE;
 }
 
+uint_large nexus_data_uint16_find(const uint16 *values, uint_large count, uint16 value) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "data_uint16_find: NULL values");
+
+  for (index = 0U; index < count; index++) {
+    if (values[index] == value) {
+      break;
+    }
+  }
+
+  return index;
+}
+
+uint_large nexus_data_uint32_find(const uint32 *values, uint_large count, uint32 value) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "data_uint32_find: NULL values");
+
+  for (index = 0U; index < count; index++) {
+    if (values[index] == value) {
+      break;
+    }
+  }
+
+  return index;
+}
+
+uint_large nexus_data_uint64_find(const uint64 *values, uint_large count, uint64 value) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "data_uint64_find: NULL values");
+
+  for (index = 0U; index < count; index++) {
+    if (values[index] == value) {
+      break;
+    }
+  }
+
+  return index;
+}
+
 /* ---------------------------------------------------------------------------- */
 /* BITSET                                                                       */
 /* ---------------------------------------------------------------------------- */
@@ -3754,6 +3796,20 @@ char *nexus_data_arena_text_copy(NexusDataArena *arena, const char *text, uint_l
   }
 
   copy[size] = '\0';
+
+  return copy;
+}
+
+void *nexus_data_arena_bytes_copy(NexusDataArena *arena, const void *bytes, uint_large size) {
+  void *copy;
+
+  NEXUS_PROGRAM_PRECONDITION(bytes != NULL || size == 0U, "data_arena_bytes_copy: NULL bytes");
+
+  copy = nexus_data_arena_allocate(arena, size);
+
+  if (size > 0U) {
+    nexus_memory_bytes_copy(bytes, copy, size);
+  }
 
   return copy;
 }

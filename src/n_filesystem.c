@@ -166,14 +166,32 @@ boolean nexus_filesystem_path_has_extension(const NexusPath *path) {
   return nexus_filesystem_path_extension_get(path) != NULL;
 }
 
-const char *nexus_filesystem_path_extension_get(const NexusPath *path) {
-  const char *filename;
+boolean nexus_filesystem_path_is_present(const NexusPath *path) {
+  boolean     present = FALSE;
+  NexusError *error;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL, "filesystem_path_is_present: NULL path");
+
+  error = nexus_filesystem_path_exists(path, &present, TRUE);
+
+  return error->code == GLOBAL_NEXUS_ERROR_SUCCESS && present ? TRUE : FALSE;
+}
+
+const char *nexus_filesystem_path_name_get(const NexusPath *path) {
   const char *last_separator;
-  const char *last_dot;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL, "filesystem_path_name_get: NULL path");
 
   last_separator = nexus_strings_string_find_last(path->buffer, "/");
-  filename       = last_separator != NULL ? last_separator + 1 : path->buffer;
 
+  return last_separator != NULL ? last_separator + 1 : path->buffer;
+}
+
+const char *nexus_filesystem_path_extension_get(const NexusPath *path) {
+  const char *filename;
+  const char *last_dot;
+
+  filename = nexus_filesystem_path_name_get(path);
   last_dot = nexus_strings_string_find_last(filename, ".");
 
   if (last_dot == NULL || last_dot[1] == '\0')

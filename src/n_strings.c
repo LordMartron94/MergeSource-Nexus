@@ -336,6 +336,21 @@ int32 nexus_strings_string_compare(const char *left, const char *right) {
   return (int32)(byte)left[index] - (int32)(byte)right[index];
 }
 
+uint_large nexus_strings_string_array_find(const char *const *strings, uint_large count, const char *string) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(strings != NULL || count == 0U, "strings_string_array_find: NULL strings");
+  NEXUS_PROGRAM_PRECONDITION(string != NULL, "strings_string_array_find: NULL string");
+
+  for (index = 0U; index < count; index++) {
+    if (nexus_strings_string_equals(strings[index], string)) {
+      break;
+    }
+  }
+
+  return index;
+}
+
 int32 nexus_strings_string_pointer_compare(const void *left, const void *right, void *user_data) {
   (void)user_data;
 
