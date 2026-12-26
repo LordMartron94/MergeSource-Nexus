@@ -90,6 +90,7 @@ if(BUILD_TESTING AND nexus_test_sources)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_json_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_data_arena_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_data_arena_example.c"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_dates_amounts_example.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_helpers_tests.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_helpers_example.c"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/n_int128_tests.c"
@@ -141,6 +142,10 @@ if(BUILD_TESTING AND nexus_test_sources)
     add_executable(nexus_data_arena_example tests/n_data_arena_example.c)
     target_link_libraries(nexus_data_arena_example PRIVATE ${nexus_project_options} Nexus::Nexus)
     add_test(NAME nexus_data_arena_example COMMAND nexus_data_arena_example)
+
+    add_executable(nexus_dates_amounts_example tests/n_dates_amounts_example.c)
+    target_link_libraries(nexus_dates_amounts_example PRIVATE ${nexus_project_options} Nexus::Nexus)
+    add_test(NAME nexus_dates_amounts_example COMMAND nexus_dates_amounts_example)
 
     add_executable(nexus_helpers_tests tests/n_helpers_tests.c)
     target_link_libraries(nexus_helpers_tests PRIVATE ${nexus_project_options} Nexus::Nexus)
