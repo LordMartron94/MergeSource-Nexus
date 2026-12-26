@@ -3621,7 +3621,7 @@ Errors: NULL out_string is a programmer error (asserts).
 extern void nexus_identity_uuid_format(NexusUUID uuid, char out_string[NEXUS_UUID_STRING_BUFFER_SIZE]);
 
 /*
-Summary: parses one canonical 8-4-4-4-12 UUID representation.
+Summary: parses one 8-4-4-4-12 UUID representation, its hexadecimal digits in either case.
 Errors:
   NULL string/out_uuid is a programmer error. Returns
   NEXUS_IDENTITY_ERROR_INVALID_UUID for malformed text.
@@ -3629,7 +3629,7 @@ Errors:
 extern NEXUS_NODISCARD NexusError *nexus_identity_uuid_parse(const char *string, NexusUUID *out_uuid);
 
 /*
-Summary: TRUE when text is a UUID in the one spelling nexus_identity_uuid_format writes: 36 characters, 8-4-4-4-12, lowercase.
+Summary: TRUE when text is a UUID in the one spelling nexus_identity_uuid_format writes: 36 characters, 8-4-4-4-12, lowercase. Uppercase digits, which nexus_identity_uuid_parse accepts, give FALSE.
 Params: text  NUL-terminated, not NULL
 Errors: NULL text is a programmer error (asserts). Any other text only gives FALSE; no NexusError is made.
 */

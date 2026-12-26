@@ -4718,7 +4718,7 @@ writes the lowercase canonical 8-4-4-4-12 UUID representation.
 extern NEXUS_NODISCARD NexusError *nexus_identity_uuid_parse(const char *string, NexusUUID *out_uuid);
 ```
 
-parses one canonical 8-4-4-4-12 UUID representation.
+parses one 8-4-4-4-12 UUID representation, its hexadecimal digits in either case.
 
 **Errors:**
 
@@ -4731,7 +4731,7 @@ NEXUS_IDENTITY_ERROR_INVALID_UUID for malformed text.
 extern boolean nexus_identity_uuid_is_canonical(const char *text);
 ```
 
-TRUE when text is a UUID in the one spelling nexus_identity_uuid_format writes: 36 characters, 8-4-4-4-12, lowercase.
+TRUE when text is a UUID in the one spelling nexus_identity_uuid_format writes: 36 characters, 8-4-4-4-12, lowercase. Uppercase digits, which nexus_identity_uuid_parse accepts, give FALSE.
 
 **Params:**
 
