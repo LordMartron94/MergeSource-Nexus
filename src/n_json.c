@@ -690,6 +690,19 @@ int64 nexus_json_member_int64_get(const NexusJson *object, const char *key, int6
   return nexus_json_number_is_integer(value) ? value->integer : fallback;
 }
 
+boolean nexus_json_int64_read(const NexusJson *value, int64 minimum, int64 maximum, int64 *out_number) {
+  NEXUS_PROGRAM_PRECONDITION(out_number != NULL, "json_int64_read: NULL out_number");
+  NEXUS_PROGRAM_PRECONDITION(minimum <= maximum, "json_int64_read: minimum above maximum");
+
+  if (!nexus_json_number_is_integer(value) || value->integer < minimum || value->integer > maximum) {
+    return FALSE;
+  }
+
+  *out_number = value->integer;
+
+  return TRUE;
+}
+
 NexusError *nexus_json_quote_append(NexusStringBuilder *builder, const char *text) {
   NexusError *error;
   char        one[2];
@@ -1162,4 +1175,172 @@ NexusError *nexus_json_writer_finish(NexusJsonWriter *writer) {
                              "finish needs one complete JSON value: nothing open, something written");
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+void nexus_json_writer_member_int8_array(NexusJsonWriter *writer, const char *key, const int8 *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_int8_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_int8(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_int16_array(NexusJsonWriter *writer, const char *key, const int16 *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_int16_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_int16(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_int32_array(NexusJsonWriter *writer, const char *key, const int32 *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_int32_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_int32(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_int64_array(NexusJsonWriter *writer, const char *key, const int64 *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_int64_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_int64(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_uint8_array(NexusJsonWriter *writer, const char *key, const uint8 *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_uint8_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_uint8(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_uint16_array(NexusJsonWriter *writer, const char *key, const uint16 *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_uint16_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_uint16(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_uint32_array(NexusJsonWriter *writer, const char *key, const uint32 *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_uint32_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_uint32(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_uint64_array(NexusJsonWriter *writer, const char *key, const uint64 *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_uint64_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_uint64(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_real32_array(NexusJsonWriter *writer, const char *key, const real32 *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_real32_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_real32(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_real64_array(NexusJsonWriter *writer, const char *key, const real64 *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_real64_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_real64(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_boolean_array(NexusJsonWriter *writer, const char *key, const boolean *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_boolean_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_boolean(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
+}
+
+void nexus_json_writer_member_string_array(NexusJsonWriter *writer, const char *key, const char *const *values, uint_large count) {
+  uint_large index;
+
+  NEXUS_PROGRAM_PRECONDITION(values != NULL || count == 0U, "json_writer_member_string_array: NULL values");
+  nexus_json_writer_key(writer, key);
+  nexus_json_writer_array_begin(writer);
+
+  for (index = 0U; index < count; index++) {
+    nexus_json_writer_string(writer, values[index]);
+  }
+
+  nexus_json_writer_array_end(writer);
 }
