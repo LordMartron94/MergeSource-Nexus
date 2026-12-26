@@ -435,6 +435,59 @@ static int nexus_test_time_utc(void) {
   return 0;
 }
 
+static int nexus_test_time_date_parse(void) {
+  static const char *days[]   = {"1970-01-01", "2024-02-29", "2000-02-29", "2026-12-31", "0000-02-29", "9999-12-31"};
+  static const int32 years[]  = {1970, 2024, 2000, 2026, 0, 9999};
+  static const uint8 months[] = {1U, 2U, 2U, 12U, 2U, 12U};
+  static const uint8 dates[]  = {1U, 29U, 29U, 31U, 29U, 31U};
+  static const char *others[] = {
+      "",          "2025-02-29", "1900-02-29", "2026-04-31", "2026-00-10", "2026-13-10",  "2026-01-00",  "2026-99-99",          "2026-1-05",
+      "2026-01-5", "2026/01/05", "2026-01/05", "+026-01-05", " 026-01-05", "2026-01-05 ", "2026-01-050", "2026-01-05 10:00:00",
+  };
+  NexusDateTime date_time;
+  uint32        index;
+
+  for (index = 0U; index < NEXUS_ARRAY_SIZE_ELEMENTS(days); index++) {
+    nexus_memory_object_clear(date_time);
+    date_time.hour = 7U;
+
+    if (!nexus_time_date_parse(days[index], &date_time) || date_time.year != years[index] || date_time.month != months[index] ||
+        date_time.day != dates[index] || date_time.hour != 0U || date_time.minute != 0U || date_time.second != 0U || date_time.nanosecond != 0U ||
+        date_time.precision != NTP_SECOND || date_time.is_dst != -1) {
+      return nexus_test_fail(380 + (int)index);
+    }
+  }
+
+  for (index = 0U; index < NEXUS_ARRAY_SIZE_ELEMENTS(others); index++) {
+    date_time.year = 1234;
+
+    if (nexus_time_date_parse(others[index], &date_time) || date_time.year != 1234) {
+      return nexus_test_fail(400 + (int)index);
+    }
+  }
+
+  return 0;
+}
+
+/* The unit constants are unsigned 64-bit and written in C89: the C checker reads these lines. */
+static int nexus_test_unit_constants(void) {
+  uint64     nanoseconds = 5000U * NEXUS_NANOSECONDS_PER_SECOND;
+  uint_large kilobyte    = NEXUS_MEMORY_KILOBYTE_SIZE;
+
+  /* Negated, only an unsigned type wider than 32 bits is above the 32-bit bound. */
+  if (0U - NEXUS_NANOSECONDS_PER_MICROSECOND <= UINT32_MAX_VAL || 0U - NEXUS_NANOSECONDS_PER_MILLISECOND <= UINT32_MAX_VAL ||
+      0U - NEXUS_NANOSECONDS_PER_SECOND <= UINT32_MAX_VAL || 0U - NEXUS_MEMORY_BYTE_SIZE <= UINT32_MAX_VAL) {
+    return nexus_test_fail(420);
+  }
+
+  if (NEXUS_NANOSECONDS_PER_MICROSECOND != 1000U || NEXUS_NANOSECONDS_PER_MILLISECOND != 1000000U || NEXUS_NANOSECONDS_PER_SECOND != 1000000000U ||
+      kilobyte != 1024U || nanoseconds / NEXUS_NANOSECONDS_PER_SECOND / 1000U != 5U) {
+    return nexus_test_fail(421);
+  }
+
+  return 0;
+}
+
 static int nexus_test_strings_ignoring_case(void) {
   if (!nexus_strings_string_contains_ignoring_case("Graph.Zoom the View", "zoom") || !nexus_strings_string_contains_ignoring_case("abc", "ABC") ||
       !nexus_strings_string_contains_ignoring_case("abc", "") || !nexus_strings_string_contains_ignoring_case("", "") ||
@@ -1299,6 +1352,36 @@ static int nexus_test_random(void) {
   if (result != 0)
     return result;
   return nexus_test_random_seeds();
+}
+
+static int nexus_test_identity_canonical(void) {
+  static const char *canonical[] = {"00000000-0000-0000-0000-000000000000", "0123456a-bcde-f789-abcd-ef0123456789",
+                                    "ffffffff-ffff-ffff-ffff-ffffffffffff"};
+  static const char *others[]    = {
+      "",
+      "0123456A-bcde-f789-abcd-ef0123456789",
+      "0123456g-bcde-f789-abcd-ef0123456789",
+      "0123456a0bcde-f789-abcd-ef0123456789",
+      "0123456a-bcde-f789-abcd-ef012345678",
+      "0123456a-bcde-f789-abcd-ef01234567890",
+      "0123456abcdef789abcdef0123456789",
+      "{0123456a-bcde-f789-abcd-ef0123456789}",
+  };
+  uint32 index;
+
+  for (index = 0U; index < NEXUS_ARRAY_SIZE_ELEMENTS(canonical); index++) {
+    if (!nexus_identity_uuid_is_canonical(canonical[index])) {
+      return nexus_test_fail(360 + (int)index);
+    }
+  }
+
+  for (index = 0U; index < NEXUS_ARRAY_SIZE_ELEMENTS(others); index++) {
+    if (nexus_identity_uuid_is_canonical(others[index])) {
+      return nexus_test_fail(370 + (int)index);
+    }
+  }
+
+  return 0;
 }
 
 static int nexus_test_identity_key(void);
@@ -4908,6 +4991,19 @@ int main(void) {
   if (result != 0) {
     return result;
   }
+
+  result = nexus_test_time_date_parse();
+
+  if (result != 0) {
+    return result;
+  }
+
+  result = nexus_test_unit_constants();
+
+  if (result != 0) {
+    return result;
+  }
+
   result = nexus_test_hashes();
   if (result != 0) {
     return result;
@@ -4928,6 +5024,13 @@ int main(void) {
   if (result != 0) {
     return result;
   }
+
+  result = nexus_test_identity_canonical();
+
+  if (result != 0) {
+    return result;
+  }
+
 #if NEXUS_DEVELOPER_MODE
   result = nexus_test_data_pointer_size_assertions();
   if (result != 0) {

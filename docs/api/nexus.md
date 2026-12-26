@@ -653,11 +653,13 @@ typedef double f_real;
 ### `NEXUS_MEMORY_BYTE_SIZE`, `NEXUS_MEMORY_KILOBYTE_SIZE`, `NEXUS_MEMORY_MEGABYTE_SIZE`, `NEXUS_MEMORY_GIGABYTE_SIZE`
 
 ```c
-#define NEXUS_MEMORY_BYTE_SIZE     1ULL
+#define NEXUS_MEMORY_BYTE_SIZE     ((uint64)1U)
 #define NEXUS_MEMORY_KILOBYTE_SIZE (NEXUS_MEMORY_BYTE_SIZE * 1024)
 #define NEXUS_MEMORY_MEGABYTE_SIZE (NEXUS_MEMORY_KILOBYTE_SIZE * 1024)
 #define NEXUS_MEMORY_GIGABYTE_SIZE (NEXUS_MEMORY_MEGABYTE_SIZE * 1024)
 ```
+
+the unit constants, unsigned 64-bit. A cast, not a ULL suffix, which C89 does not have; so none of them can be used in #if.
 
 ### `NEXUS_SIZEOF`, `NEXUS_OFFSETOF`, `NEXUS_ARRAY_SIZE_BYTES`, `NEXUS_ARRAY_SIZE_ELEMENTS` and 1 more
 
@@ -4722,6 +4724,20 @@ parses one canonical 8-4-4-4-12 UUID representation.
 
 NULL string/out_uuid is a programmer error. Returns
 NEXUS_IDENTITY_ERROR_INVALID_UUID for malformed text.
+
+### `nexus_identity_uuid_is_canonical`
+
+```c
+extern boolean nexus_identity_uuid_is_canonical(const char *text);
+```
+
+TRUE when text is a UUID in the one spelling nexus_identity_uuid_format writes: 36 characters, 8-4-4-4-12, lowercase.
+
+**Params:**
+
+- `text` NUL-terminated, not NULL
+
+**Errors:** NULL text is a programmer error (asserts). Any other text only gives FALSE; no NexusError is made.
 
 ### `nexus_identity_uuid_version_get`
 
@@ -11997,6 +12013,106 @@ are a NULL writer, one not created and, in the tree, a NULL string, key or numbe
 JSON value kind (assert). While the writer has no failure, so are a value without a key inside an object
 and a second top-level value (assert).
 
+### `nexus_json_writer_member_string`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_string(NexusJsonWriter *writer, const char *key, const char *value);
+```
+
+nexus_json_writer_member\_\<kind> writes one object member: nexus_json_writer_key with key, then nexus_json_writer\_\<kind> with the value.
+
+**Params:**
+
+- `key` UTF-8, not NULL
+- `value` as the value call takes it; a text or a NexusJson is not NULL
+
+**Errors:** those of the two calls. A failure is kept for nexus_json_writer_finish; a call outside an object asserts.
+
+A member that is an object or an array is nexus_json_writer_key and then its begin call. The usage:
+
+nexus_json_writer_object_begin(&writer);
+nexus_json_writer_member_string(&writer, "name", "Rent");
+nexus_json_writer_member_int64(&writer, "cents", 1250);
+nexus_json_writer_object_end(&writer);
+
+### `nexus_json_writer_member_int8`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_int8(NexusJsonWriter *writer, const char *key, int8 value);
+```
+
+### `nexus_json_writer_member_int16`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_int16(NexusJsonWriter *writer, const char *key, int16 value);
+```
+
+### `nexus_json_writer_member_int32`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_int32(NexusJsonWriter *writer, const char *key, int32 value);
+```
+
+### `nexus_json_writer_member_int64`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_int64(NexusJsonWriter *writer, const char *key, int64 value);
+```
+
+### `nexus_json_writer_member_uint8`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_uint8(NexusJsonWriter *writer, const char *key, uint8 value);
+```
+
+### `nexus_json_writer_member_uint16`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_uint16(NexusJsonWriter *writer, const char *key, uint16 value);
+```
+
+### `nexus_json_writer_member_uint32`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_uint32(NexusJsonWriter *writer, const char *key, uint32 value);
+```
+
+### `nexus_json_writer_member_uint64`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_uint64(NexusJsonWriter *writer, const char *key, uint64 value);
+```
+
+### `nexus_json_writer_member_boolean`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_boolean(NexusJsonWriter *writer, const char *key, boolean value);
+```
+
+### `nexus_json_writer_member_real32`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_real32(NexusJsonWriter *writer, const char *key, real32 value);
+```
+
+### `nexus_json_writer_member_real64`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_real64(NexusJsonWriter *writer, const char *key, real64 value);
+```
+
+### `nexus_json_writer_member_null`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_null(NexusJsonWriter *writer, const char *key);
+```
+
+### `nexus_json_writer_member_value`
+
+```c
+static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_value(NexusJsonWriter *writer, const char *key, const NexusJson *value);
+```
+
 ### `nexus_json_writer_finish`
 
 ```c
@@ -12655,10 +12771,12 @@ Allocation failure follows nexus_memory_allocate's contract.
 
 ### `NEXUS_NANOSECONDS_PER_MICROSECOND`, `NEXUS_NANOSECONDS_PER_MILLISECOND`, `NEXUS_NANOSECONDS_PER_SECOND`
 
+Unsigned 64-bit, spelled with a cast as NEXUS_MEMORY_BYTE_SIZE is.
+
 ```c
-#define NEXUS_NANOSECONDS_PER_MICROSECOND 1000ULL
-#define NEXUS_NANOSECONDS_PER_MILLISECOND 1000000ULL
-#define NEXUS_NANOSECONDS_PER_SECOND      1000000000ULL
+#define NEXUS_NANOSECONDS_PER_MICROSECOND ((uint64)1000U)
+#define NEXUS_NANOSECONDS_PER_MILLISECOND ((uint64)1000000U)
+#define NEXUS_NANOSECONDS_PER_SECOND      ((uint64)1000000000U)
 ```
 
 ### `NexusTimePrecision`
@@ -12954,6 +13072,25 @@ extern boolean nexus_time_datetime_parse(const char *string, NexusDateTime *out_
 parses "YYYY-MM-DD HH:MM:SS\[.nanosecond\]" into out_date_time.
 
 **Returns:** FALSE on a NULL argument or fewer than 6 parsed fields (date+time; the fractional part is optional).
+
+### `nexus_time_date_parse`
+
+```c
+extern boolean nexus_time_date_parse(const char *string, NexusDateTime *out_date_time);
+```
+
+parses a calendar date written exactly as "YYYY-MM-DD" that exists in the proleptic Gregorian calendar.
+
+**Params:**
+
+- `string` NUL-terminated, not NULL
+- `out_date_time` out, not NULL; on TRUE the date at 00:00:00, precision NTP_SECOND, is_dst -1. Unchanged on FALSE.
+
+**Returns:** FALSE for another shape, anything before or after the date, or a day its month does not have (2026-02-29).
+
+**Errors:** a NULL argument is a programmer error (asserts).
+
+The years are 0000 to 9999. nexus_time_from_utc_datetime counts time from 1970 only, so a caller that goes on to a NexusTime checks the year.
 
 ### `nexus_time_from_local_datetime_string`
 

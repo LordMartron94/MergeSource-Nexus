@@ -393,6 +393,45 @@ static boolean n_json_tests_round_trips(NexusDataArena *arena, const NexusJson *
   return same;
 }
 
+/* Each member call writes what nexus_json_writer_key and the value call after it write. */
+static void n_json_tests_writer_members(void) {
+  NexusStringBuilder builder;
+  NexusJsonWriter    writer;
+  NexusDataArena     arena;
+  const NexusJson   *value;
+  static const char  document[] = "[1,\"two\"]";
+
+  builder = nexus_strings_string_builder_create_growable(0U);
+  writer  = nexus_json_writer_create(&builder);
+  nexus_json_writer_object_begin(&writer);
+  nexus_json_writer_member_string(&writer, "text", "a\"b");
+  nexus_json_writer_member_int8(&writer, "i8", -127);
+  nexus_json_writer_member_int16(&writer, "i16", -32767);
+  nexus_json_writer_member_int32(&writer, "i32", -2147483647);
+  nexus_json_writer_member_int64(&writer, "i64", -(int64)(~(uint64)0 >> 1) - 1);
+  nexus_json_writer_member_uint8(&writer, "u8", 255U);
+  nexus_json_writer_member_uint16(&writer, "u16", 65535U);
+  nexus_json_writer_member_uint32(&writer, "u32", 4294967295U);
+  nexus_json_writer_member_uint64(&writer, "u64", ~(uint64)0 >> 1);
+  nexus_json_writer_member_boolean(&writer, "yes", TRUE);
+  nexus_json_writer_member_null(&writer, "none");
+  nexus_json_writer_member_real32(&writer, "r32", 0.5F);
+  nexus_json_writer_member_real64(&writer, "r64", -2.25);
+
+  nexus_data_arena_initialize(&arena);
+
+  if (nexus_json_parse(&arena, document, NEXUS_SIZEOF(document) - 1U, &value)->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
+    nexus_json_writer_member_value(&writer, "tree", value);
+  }
+
+  nexus_json_writer_object_end(&writer);
+  WRITTEN(&writer, &builder,
+          "{\"text\":\"a\\\"b\",\"i8\":-127,\"i16\":-32767,\"i32\":-2147483647,\"i64\":-9223372036854775808,\"u8\":255,"
+          "\"u16\":65535,\"u32\":4294967295,\"u64\":9223372036854775807,\"yes\":true,\"none\":null,\"r32\":0.5,"
+          "\"r64\":-2.25,\"tree\":[1,\"two\"]}");
+  nexus_data_arena_release(&arena);
+}
+
 static void n_json_tests_writer_values(void) {
   static const char *documents[] = {
       "null",
@@ -1001,6 +1040,7 @@ static void n_json_tests_typed(void) {
 int main(void) {
   n_json_tests_typed();
   n_json_tests_writer_shapes();
+  n_json_tests_writer_members();
   n_json_tests_writer_values();
   n_json_tests_writer_reals();
   n_json_tests_writer_strings();

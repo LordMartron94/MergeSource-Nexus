@@ -392,6 +392,24 @@ NexusError *nexus_identity_uuid_parse(const char *string, NexusUUID *out_uuid) {
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
+boolean nexus_identity_uuid_is_canonical(const char *text) {
+  uint32 index;
+
+  NEXUS_PROGRAM_PRECONDITION(text != NULL, "uuid_is_canonical: text is NULL");
+
+  for (index = 0U; index < NEXUS_UUID_STRING_LENGTH; index++) {
+    boolean is_separator = index == 8U || index == 13U || index == 18U || index == 23U;
+    boolean is_digit     = nexus_strings_character_is_digit(text[index]) || (text[index] >= 'a' && text[index] <= 'f');
+
+    /* A terminator is neither, so a shorter text ends here. */
+    if (is_separator ? text[index] != '-' : !is_digit) {
+      return FALSE;
+    }
+  }
+
+  return text[NEXUS_UUID_STRING_LENGTH] == '\0';
+}
+
 uint8 nexus_identity_uuid_version_get(NexusUUID uuid) {
   byte bytes[16];
   nexus_identity_uuid_bytes_write(uuid, bytes);

@@ -392,12 +392,17 @@ NexusDateTime nexus_time_to_utc_datetime(NexusTime utc_time) {
   return date_time;
 }
 
-NexusTime nexus_time_from_utc_datetime(NexusDateTime date_time) {
+/* Summary: the number of days of month, 1 to 12, in year. */
+static uint32 n_time_month_days(int32 year, uint32 month) {
   static const uint8 month_days[12] = {31U, 28U, 31U, 30U, 31U, 30U, 31U, 31U, 30U, 31U, 30U, 31U};
-  NexusTime          utc_time;
-  int64              days;
-  uint32             limit;
-  boolean            leap;
+  boolean            is_leap        = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+
+  return (uint32)month_days[month - 1U] + (month == 2U && is_leap ? 1U : 0U);
+}
+
+NexusTime nexus_time_from_utc_datetime(NexusDateTime date_time) {
+  NexusTime utc_time;
+  int64     days;
 
   utc_time.time         = 0;
   utc_time.clock_origin = NCO_REAL;
@@ -408,11 +413,7 @@ NexusTime nexus_time_from_utc_datetime(NexusDateTime date_time) {
     return utc_time;
   }
 
-  leap  = (date_time.year % 4 == 0 && date_time.year % 100 != 0) || date_time.year % 400 == 0;
-  limit = month_days[date_time.month - 1U];
-  limit += date_time.month == 2U && leap ? 1U : 0U;
-
-  if (date_time.day < 1U || date_time.day > limit) {
+  if (date_time.day < 1U || date_time.day > n_time_month_days(date_time.year, date_time.month)) {
     return utc_time;
   }
 
@@ -462,6 +463,50 @@ boolean nexus_time_datetime_parse(const char *string, NexusDateTime *out_date_ti
   out_date_time->nanosecond = nanosecond;
   out_date_time->precision  = NTP_NANO_SECOND;
   out_date_time->is_dst     = -1;
+  return TRUE;
+}
+
+boolean nexus_time_date_parse(const char *string, NexusDateTime *out_date_time) {
+  static const char shape[] = "0000-00-00";
+  uint32            fields[3];
+  uint32            field;
+  uint32            index;
+  boolean           month_exists;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL, "date_parse: string is NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_date_time != NULL, "date_parse: out_date_time is NULL");
+
+  nexus_memory_object_clear(fields);
+  field = 0U;
+
+  /* Where shape has a '0' a digit stands, and elsewhere its own character. A terminator is neither, so a shorter text ends here. */
+  for (index = 0U; shape[index] != '\0'; index++) {
+    if (shape[index] != '0') {
+      if (string[index] != shape[index]) {
+        return FALSE;
+      }
+
+      field++;
+    } else if (nexus_strings_character_is_digit(string[index])) {
+      fields[field] = (fields[field] * 10U) + (uint32)(string[index] - '0');
+    } else {
+      return FALSE;
+    }
+  }
+
+  month_exists = fields[1] >= 1U && fields[1] <= 12U;
+
+  if (string[index] != '\0' || !month_exists || fields[2] < 1U || fields[2] > n_time_month_days((int32)fields[0], fields[1])) {
+    return FALSE;
+  }
+
+  nexus_memory_object_clear(*out_date_time);
+  out_date_time->year      = (int32)fields[0];
+  out_date_time->month     = (uint8)fields[1];
+  out_date_time->day       = (uint8)fields[2];
+  out_date_time->precision = NTP_SECOND;
+  out_date_time->is_dst    = -1;
+
   return TRUE;
 }
 

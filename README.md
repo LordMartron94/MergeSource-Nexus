@@ -33,7 +33,8 @@ cover uint16/32/64, int16/32/64, and real32/64, alongside the existing
 explicit `_lsb` and `_msb` decoders.
 
 Identity lives in `nexus_identity_*`. `nexus_identity_uuid_is_nil` tests for the
-Nil UUID. `nexus_identity_uuid_key_write` writes a UUID as the key of a
+Nil UUID, and `nexus_identity_uuid_is_canonical` for text in the lowercase
+8-4-4-4-12 spelling. `nexus_identity_uuid_key_write` writes a UUID as the key of a
 `NexusDataWordMap` with `NEXUS_UUID_KEY_WORDS` key words. Equal UUIDs, and only
 those, give equal keys. The word order may differ between architectures, so do
 not store the key.
