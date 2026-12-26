@@ -61,6 +61,14 @@ static int decimal_amounts_test(void) {
     return 27;
   }
 
+  if (nexus_strings_decimal_unit(0U) != 1U || nexus_strings_decimal_unit(18U) != (uint64)1000000000U * 1000000000U) {
+    return 100;
+  }
+
+  if (nexus_int64_magnitude(-5) != 5U || nexus_int64_magnitude(INT64_MIN_VAL) != (uint64)1U << 63U) {
+    return 101;
+  }
+
   return 0;
 }
 

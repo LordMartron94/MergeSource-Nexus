@@ -367,6 +367,14 @@ serialize / deserialize a uint128 to and from 16 bytes in the named order.
 static NEXUS_MAYBE_UNUSED boolean nexus_uint128_compare(uint128 value_a, uint128 value_b);
 ```
 
+### `nexus_int64_magnitude`
+
+Summary: nexus_int64_magnitude gives the size of a value without its sign, INT64_MIN_VAL's included.
+
+```c
+static NEXUS_MAYBE_UNUSED uint64 nexus_int64_magnitude(int64 value);
+```
+
 ### `NexusInt128`
 
 ```c
@@ -12757,6 +12765,19 @@ Bytes that hold any nexus_strings_decimal_format text, with its NUL.
 #define NEXUS_STRINGS_DECIMAL_TEXT_CAPACITY 22U
 ```
 
+### `nexus_strings_decimal_unit`
+
+```c
+extern uint64 nexus_strings_decimal_unit(uint32 scale);
+```
+
+nexus_strings_decimal_unit gives 10^scale, the units in one whole.
+
+**Errors:**
+
+a scale above NEXUS_STRINGS_DECIMAL_SCALE_MAX is a programmer error
+(asserts).
+
 ### `nexus_strings_decimal_parse`
 
 ```c
@@ -13213,6 +13234,11 @@ the days from 1970-01-01 to date, negative before it.
 
 dates compare, subtract and step by weeks as these numbers.
 
+**Errors:**
+
+a date that is not of the years 0000 to 9999 is a programmer error
+(asserts).
+
 **See:** nexus_time_date_from_days
 
 ### `nexus_time_date_from_days`
@@ -13276,6 +13302,11 @@ extern NexusWeekday nexus_time_date_weekday(NexusDateTime date);
 ```
 
 the day of the week date falls on.
+
+**Errors:**
+
+a date that is not of the years 0000 to 9999 is a programmer error
+(asserts).
 
 ### `nexus_time_date_format`
 
