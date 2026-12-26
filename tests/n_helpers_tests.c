@@ -588,14 +588,15 @@ static void n_helpers_tests_names(void) {
 
 /* The shell starts a child of its own: only a group signal reaches both. */
 static void n_helpers_tests_group_signal(void) {
-  static const char *const argv[] = {"setsid", "--", "sh", "-c", "sleep 30 & wait", NULL};
+  static const char *const argv[]  = {"setsid", "--", "sh", "-c", "sleep 30 & wait", NULL};
+  static const char *const alone[] = {"sleep", "30", NULL};
   NexusProcessSpawnOptions options;
   NexusProcess            *process = NULL;
   NexusProcessExitStatus   status;
   boolean                  exited = FALSE;
-  NexusError              *error  = NULL;
-  uint32                   attempt;
   byte                     output[1];
+  uint_large               taken = 0U;
+  boolean                  ended = FALSE;
 
   options.argv              = argv;
   options.envp              = NULL;
@@ -605,31 +606,58 @@ static void n_helpers_tests_group_signal(void) {
   options.stderr_mode       = NEXUS_PROCESS_STREAM_DISCARD;
   OK(nexus_process_spawn(&options, &process));
 
-  /* setsid has to have made the group first. */
-  for (attempt = 0U; attempt < 1000U; attempt += 1U) {
-    error = nexus_process_group_signal(process, NEXUS_PROCESS_SIGNAL_TERMINATE);
-
-    if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
-      break;
-    }
-
-    nexus_program_errors_pool_reset();
-    (void)usleep(1000U);
-  }
-
-  CHECK(attempt < 1000U);
+  /* At once, whether or not setsid has made the group yet. */
+  OK(nexus_process_group_signal(process, NEXUS_PROCESS_SIGNAL_TERMINATE));
   OK(nexus_process_wait(process, 5000, &status, &exited));
   CHECK(exited);
 
   /* The pipe ends only once the sleeping child, which holds it too, is gone. */
-  CHECK(read(nexus_process_stdout_fd_get(process), output, NEXUS_SIZEOF(output)) == 0);
+  OK(nexus_platform_descriptor_read(nexus_process_stdout_fd_get(process), output, NEXUS_SIZEOF(output), &taken, &ended));
+  CHECK(ended);
   nexus_process_destroy(process);
+
+  /* A child that leads no group is signalled itself. */
+  options.argv = alone;
+  OK(nexus_process_spawn(&options, &process));
+  OK(nexus_process_group_signal(process, NEXUS_PROCESS_SIGNAL_KILL));
+  OK(nexus_process_wait(process, 5000, &status, &exited));
+  CHECK(exited);
+  nexus_process_destroy(process);
+}
+
+static void n_helpers_tests_shared_small(void) {
+  static const char *const json_text = "{\"a\":\"b\",\"n\":1}";
+  NexusDataArena           arena;
+  const NexusJson         *json     = NULL;
+  int32                    read_end = -1;
+  int32                    end      = -1;
+  boolean                  writable = FALSE;
+  NexusTime                start;
+
+  nexus_data_arena_initialize(&arena);
+  OK(nexus_json_parse(&arena, json_text, nexus_strings_string_length_get(json_text), &json));
+  CHECK(nexus_json_member_text_equals(json, "a", "b"));
+  CHECK(!nexus_json_member_text_equals(json, "a", "c"));
+  CHECK(!nexus_json_member_text_equals(json, "n", "1"));
+  CHECK(!nexus_json_member_text_equals(NULL, "a", "b"));
+  nexus_data_arena_release(&arena);
+
+  start = nexus_time_get_monotonic();
+  nexus_threads_sleep(nexus_time_duration_from_milliseconds(2));
+  CHECK(nexus_time_elapsed_get(start).nanoseconds >= nexus_time_duration_from_milliseconds(2).nanoseconds);
+
+  OK(nexus_platform_descriptor_pipe_create(&read_end, &end));
+  OK(nexus_platform_descriptor_wait_writable(end, 0, &writable));
+  CHECK(writable);
+  OK(nexus_platform_descriptor_close(read_end));
+  OK(nexus_platform_descriptor_close(end));
 }
 
 int main(void) {
   n_helpers_tests_iso8601();
   n_helpers_tests_names();
   n_helpers_tests_group_signal();
+  n_helpers_tests_shared_small();
   n_helpers_tests_text();
   n_helpers_tests_reals();
   n_helpers_tests_time_and_arena();

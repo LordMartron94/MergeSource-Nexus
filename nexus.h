@@ -8020,6 +8020,7 @@ Summary: nexus_strings_utf8_prefix_size_get gives how many leading bytes of UTF-
 Params:
   text  borrowed; size bytes of well-formed UTF-8
 Returns: size when it is within limit, otherwise the start of the character that would be cut.
+Ownership: borrows text for the call.
 Errors: a NULL text with a size above 0 asserts.
 */
 static NEXUS_MAYBE_UNUSED uint_large nexus_strings_utf8_prefix_size_get(const char *text, uint_large size, uint_large limit) {
@@ -8436,6 +8437,13 @@ extern const NexusJson *nexus_json_member_get(const NexusJson *object, const cha
 
 /* Summary: the text of a string member, or NULL when it is absent or not a string. */
 extern const char *nexus_json_member_text_get(const NexusJson *object, const char *key);
+
+/* Summary: nexus_json_member_text_equals tells whether the object's member is a string equal to text. */
+static NEXUS_MAYBE_UNUSED boolean nexus_json_member_text_equals(const NexusJson *object, const char *key, const char *text) {
+  const char *member = nexus_json_member_text_get(object, key);
+
+  return member != NULL && nexus_strings_string_equals(member, text) ? TRUE : FALSE;
+}
 
 /*
 Summary: nexus_json_number_is_integer tells a number written without fraction or exponent, whose "integer" is exact.
@@ -9530,6 +9538,14 @@ Summary: the signed interval from start to end (negative if end precedes start).
 Errors: NEXUS_PROGRAM_ASSERT (NEXUS_DEVELOPER_MODE only): start.clock_origin must equal end.clock_origin.
 */
 extern NexusDuration nexus_time_duration_between(NexusTime start, NexusTime end);
+
+/*
+Summary: nexus_time_elapsed_get gives the time passed since a moment nexus_time_get_monotonic gave.
+Errors: a moment of another clock asserts (NEXUS_DEVELOPER_MODE only).
+*/
+static NEXUS_MAYBE_UNUSED NexusDuration nexus_time_elapsed_get(NexusTime since) {
+  return nexus_time_duration_between(since, nexus_time_get_monotonic());
+}
 /*
 Summary: the milliseconds left until a monotonic deadline, for a call that waits.
 Description: rounded up, so that a wait of that length does not end before the deadline and spin.
@@ -9644,7 +9660,8 @@ extern NEXUS_NODISCARD uint_large nexus_time_datetime_format(char *string, uint_
 Summary: nexus_time_iso8601_format writes a UTC time as "YYYY-MM-DDTHH:MM:SS.mmmZ".
 Description: finer digits than milliseconds are cut off, not rounded.
 Params: string  out; a text longer than max_string_length is cut short
-Returns: the length of the whole text, snprintf-style.
+Returns: the length of the whole text, snprintf-style; NEXUS_TIME_ISO8601_SIZE bytes are never cut short before the year 10000.
+Ownership: writes into the caller's string.
 Errors: a NULL string or a zero max_string_length asserts, as does a utc_time of another clock
   (NEXUS_DEVELOPER_MODE only).
 */
@@ -9655,6 +9672,7 @@ Summary: nexus_time_iso8601_parse reads "YYYY-MM-DDTHH:MM:SS[.fraction]Z" as a U
 Description: the fraction is one to nine digits. Nothing may precede or follow the text, and
   no other zone than Z is taken.
 Params: out_utc_time  out; unchanged on FALSE
+Ownership: borrows string for the call.
 Returns: FALSE for another shape, a date or time that does not exist, or one that NexusTime cannot hold
   (before 1970 or after 2554-07-21 23:34:33).
 Errors: a NULL argument asserts.
@@ -10192,6 +10210,7 @@ extern const char *nexus_filesystem_path_extension_get(const NexusPath *path);
 /*
 Summary: nexus_filesystem_path_name_get gives the part of path after its last '/'.
 Returns: a pointer into path: the whole of it without a '/', empty when it ends in one.
+Ownership: borrows path; the result lives as long as it does.
 Errors: a NULL path asserts.
 */
 extern const char *nexus_filesystem_path_name_get(const char *path);
@@ -11611,12 +11630,14 @@ extern NEXUS_NODISCARD NexusError *nexus_process_signal(NexusProcess *process, N
 /*
 Summary: nexus_process_group_signal sends signal to every process of the group that process leads.
 Description:
-  The child must lead a process group of its own, as one started through "setsid" or one that
-  called setpgid does; otherwise no group has its id and the send fails. A group outlives its
-  leader, so this still reaches what the child started after the child has ended. Signal before
-  the group is empty and the child reaped: after that the system may give the id to another.
+  The child is meant to lead a process group of its own, as one started through "setsid" or one
+  that called setpgid does. Where no group has its id and the child is not yet reaped, the child
+  itself is signalled: just after spawning, "setsid" may not have made the group, and there is
+  nothing else to reach. A group outlives its leader, so this still reaches what the child started
+  after the child has ended. Signal before the child is reaped: once the group is then empty, the
+  system may give the id to another.
 Ownership: borrows process for the call.
-Errors: as nexus_process_signal; ESRCH, an empty or missing group, is a NexusError.
+Errors: as nexus_process_signal; a missing group of a child already reaped is a NexusError.
 */
 extern NEXUS_NODISCARD NexusError *nexus_process_group_signal(NexusProcess *process, NexusProcessSignal signal);
 /*
@@ -12158,6 +12179,18 @@ Errors:
 Thread-safety: the descriptor must stay open for the call; shared errors.
 */
 extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_wait_readable(int32 descriptor, int32 timeout_ms, boolean *out_readable);
+
+/*
+Summary: waits until a native descriptor can be written to, as nexus_platform_descriptor_wait_readable waits to read.
+Description: a pipe that is writable takes PIPE_BUF bytes (4096 on Linux) without blocking, so a writer that must not
+  hang waits here and writes no more than that at a time. Hang-up and error conditions also count as writable, so
+  the next write reports them.
+Params:
+  descriptor    borrowed open descriptor
+  out_writable  out; FALSE when the timeout passed first, and on failure
+Errors: as nexus_platform_descriptor_wait_readable.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_platform_descriptor_wait_writable(int32 descriptor, int32 timeout_ms, boolean *out_writable);
 
 /*
 Summary: closes a native descriptor the caller owns.

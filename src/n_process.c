@@ -1080,10 +1080,16 @@ NexusError *nexus_process_group_signal(NexusProcess *process, NexusProcessSignal
   native_signal = n_process_native_signal_number_get(signal);
 
   if (kill(-process->pid, native_signal) != 0) {
-    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("process_group_signal: kill failed for group %ld", (long)process->pid);
-    NEXUS_PROGRAM_CONTEXT_POP();
+    /* No group yet: the child has not made it, so it has started nothing either. */
+    if (errno != ESRCH || process->has_exited || n_process_pidfd_send_signal(process->pidfd, native_signal) != 0) {
+      error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("process_group_signal: kill failed for group %ld", (long)process->pid);
+      NEXUS_PROGRAM_CONTEXT_POP();
 
-    return error;
+      return error;
+    }
+
+    /* It may have made the group meanwhile; what is in it is reached too. */
+    (void)kill(-process->pid, native_signal);
   }
 
   NEXUS_PROGRAM_CONTEXT_POP();
