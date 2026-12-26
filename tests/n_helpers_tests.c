@@ -538,7 +538,98 @@ static void n_helpers_tests_file_digest(void) {
   nexus_program_errors_pool_reset();
 }
 
+static void n_helpers_tests_iso8601(void) {
+  static const char *const refused[] = {"2026-01-02T03:04:05",   "2026-01-02 03:04:05Z",
+                                        "2026-01-02T03:04:05.Z", "2026-01-02T03:04:05+01:00",
+                                        "2026-02-29T00:00:00Z",  "2026-01-02T24:00:00Z",
+                                        "2026-01-02T03:60:00Z",  "1969-12-31T23:59:59Z",
+                                        "2600-01-01T00:00:00Z",  "2026-01-02T03:04:05.1234567890Z",
+                                        "2026-01-02T03:04:05Zx", "2026-01-02",
+                                        "2026-01-02T3:04:05Z",   ""};
+  NexusTime                time;
+  char                     text[NEXUS_TIME_ISO8601_SIZE];
+  uint32                   index;
+
+  CHECK(nexus_time_iso8601_parse("2026-01-02T03:04:05.678Z", &time));
+  CHECK(nexus_time_iso8601_format(text, NEXUS_SIZEOF(text), time) == NEXUS_TIME_ISO8601_SIZE - 1U);
+  CHECK(nexus_strings_string_equals(text, "2026-01-02T03:04:05.678Z"));
+
+  CHECK(nexus_time_iso8601_parse("2026-01-02T03:04:05Z", &time));
+  (void)nexus_time_iso8601_format(text, NEXUS_SIZEOF(text), time);
+  CHECK(nexus_strings_string_equals(text, "2026-01-02T03:04:05.000Z"));
+
+  CHECK(nexus_time_iso8601_parse("1970-01-01T00:00:00Z", &time) && time.time == 0U);
+
+  for (index = 0U; index < NEXUS_SIZEOF(refused) / NEXUS_SIZEOF(refused[0]); index += 1U) {
+    time.time = 7U;
+    CHECK(!nexus_time_iso8601_parse(refused[index], &time));
+    CHECK(time.time == 7U);
+  }
+}
+
+static void n_helpers_tests_names(void) {
+  char *copy = nexus_strings_string_duplicate("abc");
+
+  CHECK(nexus_strings_string_equals(copy, "abc"));
+  CHECK(nexus_strings_string_duplicate(NULL) == NULL);
+  nexus_memory_deallocate(copy);
+
+  /* "a", then a two-byte and a four-byte character. */
+  CHECK(nexus_strings_utf8_prefix_size_get("a\xC3\xA9\xF0\x9F\x99\x82", 7U, 7U) == 7U);
+  CHECK(nexus_strings_utf8_prefix_size_get("a\xC3\xA9\xF0\x9F\x99\x82", 7U, 6U) == 3U);
+  CHECK(nexus_strings_utf8_prefix_size_get("a\xC3\xA9\xF0\x9F\x99\x82", 7U, 3U) == 3U);
+  CHECK(nexus_strings_utf8_prefix_size_get("a\xC3\xA9\xF0\x9F\x99\x82", 7U, 2U) == 1U);
+  CHECK(nexus_strings_utf8_prefix_size_get("abc", 3U, 0U) == 0U);
+
+  CHECK(nexus_strings_string_equals(nexus_filesystem_path_name_get("/a/b/c.txt"), "c.txt"));
+  CHECK(nexus_strings_string_equals(nexus_filesystem_path_name_get("name"), "name"));
+  CHECK(nexus_strings_string_equals(nexus_filesystem_path_name_get("a/"), ""));
+}
+
+/* The shell starts a child of its own: only a group signal reaches both. */
+static void n_helpers_tests_group_signal(void) {
+  static const char *const argv[] = {"setsid", "--", "sh", "-c", "sleep 30 & wait", NULL};
+  NexusProcessSpawnOptions options;
+  NexusProcess            *process = NULL;
+  NexusProcessExitStatus   status;
+  boolean                  exited = FALSE;
+  NexusError              *error  = NULL;
+  uint32                   attempt;
+  byte                     output[1];
+
+  options.argv              = argv;
+  options.envp              = NULL;
+  options.working_directory = NULL;
+  options.stdin_mode        = NEXUS_PROCESS_STREAM_DISCARD;
+  options.stdout_mode       = NEXUS_PROCESS_STREAM_PIPE;
+  options.stderr_mode       = NEXUS_PROCESS_STREAM_DISCARD;
+  OK(nexus_process_spawn(&options, &process));
+
+  /* setsid has to have made the group first. */
+  for (attempt = 0U; attempt < 1000U; attempt += 1U) {
+    error = nexus_process_group_signal(process, NEXUS_PROCESS_SIGNAL_TERMINATE);
+
+    if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS) {
+      break;
+    }
+
+    nexus_program_errors_pool_reset();
+    (void)usleep(1000U);
+  }
+
+  CHECK(attempt < 1000U);
+  OK(nexus_process_wait(process, 5000, &status, &exited));
+  CHECK(exited);
+
+  /* The pipe ends only once the sleeping child, which holds it too, is gone. */
+  CHECK(read(nexus_process_stdout_fd_get(process), output, NEXUS_SIZEOF(output)) == 0);
+  nexus_process_destroy(process);
+}
+
 int main(void) {
+  n_helpers_tests_iso8601();
+  n_helpers_tests_names();
+  n_helpers_tests_group_signal();
   n_helpers_tests_text();
   n_helpers_tests_reals();
   n_helpers_tests_time_and_arena();

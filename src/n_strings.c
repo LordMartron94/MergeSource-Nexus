@@ -838,6 +838,22 @@ NexusError *nexus_strings_string_builder_append_bytes(NexusStringBuilder *builde
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
 
+char *nexus_strings_string_duplicate(const char *string) {
+  uint_large size;
+  char      *copy;
+
+  if (string == NULL) {
+    return NULL;
+  }
+
+  size = nexus_strings_string_length_get(string) + 1U;
+  copy = (char *)nexus_memory_allocate(size);
+
+  nexus_memory_bytes_copy(string, copy, size);
+
+  return copy;
+}
+
 boolean nexus_strings_utf8_is_valid(const void *text, uint_large size) {
   const byte *bytes = (const byte *)text;
   uint_large  position;

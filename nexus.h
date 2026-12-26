@@ -8016,6 +8016,39 @@ Complexity: O(size).
 extern boolean nexus_strings_utf8_is_valid(const void *text, uint_large size);
 
 /*
+Summary: nexus_strings_utf8_prefix_size_get gives how many leading bytes of UTF-8 text fit in limit without cutting a character.
+Params:
+  text  borrowed; size bytes of well-formed UTF-8
+Returns: size when it is within limit, otherwise the start of the character that would be cut.
+Errors: a NULL text with a size above 0 asserts.
+*/
+static NEXUS_MAYBE_UNUSED uint_large nexus_strings_utf8_prefix_size_get(const char *text, uint_large size, uint_large limit) {
+  uint_large length = limit;
+  uint32     back;
+
+  NEXUS_PROGRAM_PRECONDITION(text != NULL || size == 0U, "nexus_strings_utf8_prefix_size_get: text is NULL");
+
+  if (size <= limit) {
+    return size;
+  }
+
+  /* A character has at most three continuation bytes, each 10xxxxxx. */
+  for (back = 0U; back < 3U && length > 0U && ((byte)text[length] & 0xC0U) == 0x80U; back += 1U) {
+    length -= 1U;
+  }
+
+  return length;
+}
+
+/*
+Summary: nexus_strings_string_duplicate copies a NUL-terminated string to the heap.
+Returns: the copy, or NULL when string is NULL.
+Ownership: string is borrowed; the caller frees the copy with nexus_memory_deallocate.
+See: nexus_data_arena_string_copy, for a copy that lives in an arena
+*/
+extern char *nexus_strings_string_duplicate(const char *string);
+
+/*
 Summary: TRUE when the size bytes of text are string, ignoring ASCII case.
 Description: for a piece of a longer text, which no NUL byte ends. A NUL byte among the size bytes matches nothing.
 Returns: whether they are equal; the sizes have to be.
@@ -9604,6 +9637,30 @@ Summary: formats date_time as "YYYY-MM-DD HH:MM:SS.nanosecond". See nexus_time_d
 */
 extern NEXUS_NODISCARD uint_large nexus_time_datetime_format(char *string, uint_large max_string_length, NexusDateTime date_time);
 
+/* Summary: the bytes nexus_time_iso8601_format writes for the years 1970 to 9999, the NUL included. */
+#define NEXUS_TIME_ISO8601_SIZE 25U
+
+/*
+Summary: nexus_time_iso8601_format writes a UTC time as "YYYY-MM-DDTHH:MM:SS.mmmZ".
+Description: finer digits than milliseconds are cut off, not rounded.
+Params: string  out; a text longer than max_string_length is cut short
+Returns: the length of the whole text, snprintf-style.
+Errors: a NULL string or a zero max_string_length asserts, as does a utc_time of another clock
+  (NEXUS_DEVELOPER_MODE only).
+*/
+extern NEXUS_NODISCARD uint_large nexus_time_iso8601_format(char *string, uint_large max_string_length, NexusTime utc_time);
+
+/*
+Summary: nexus_time_iso8601_parse reads "YYYY-MM-DDTHH:MM:SS[.fraction]Z" as a UTC time.
+Description: the fraction is one to nine digits. Nothing may precede or follow the text, and
+  no other zone than Z is taken.
+Params: out_utc_time  out; unchanged on FALSE
+Returns: FALSE for another shape, a date or time that does not exist, or one that NexusTime cannot hold
+  (before 1970 or after 2554-07-21 23:34:33).
+Errors: a NULL argument asserts.
+*/
+extern boolean nexus_time_iso8601_parse(const char *string, NexusTime *out_utc_time);
+
 /* ============================================================================ */
 /* ---------------------------------------------------------------------------- */
 /* FILESYSTEM                                                                   */
@@ -10131,6 +10188,13 @@ Summary: returns the path's extension without the leading dot, or NULL if absent
 Ownership: returned pointer borrows storage from path; do not free.
 */
 extern const char *nexus_filesystem_path_extension_get(const NexusPath *path);
+
+/*
+Summary: nexus_filesystem_path_name_get gives the part of path after its last '/'.
+Returns: a pointer into path: the whole of it without a '/', empty when it ends in one.
+Errors: a NULL path asserts.
+*/
+extern const char *nexus_filesystem_path_name_get(const char *path);
 
 /*
 Summary: TRUE if the path has the specified extension (without the leading dot).
@@ -11543,6 +11607,18 @@ Errors: NULL process or signal >= NEXUS_PROCESS_SIGNAL_COUNT is a programmer err
   NEXUS_PROGRAM_ERROR_FROM_ERRNO.
 */
 extern NEXUS_NODISCARD NexusError *nexus_process_signal(NexusProcess *process, NexusProcessSignal signal);
+
+/*
+Summary: nexus_process_group_signal sends signal to every process of the group that process leads.
+Description:
+  The child must lead a process group of its own, as one started through "setsid" or one that
+  called setpgid does; otherwise no group has its id and the send fails. A group outlives its
+  leader, so this still reaches what the child started after the child has ended. Signal before
+  the group is empty and the child reaped: after that the system may give the id to another.
+Ownership: borrows process for the call.
+Errors: as nexus_process_signal; ESRCH, an empty or missing group, is a NexusError.
+*/
+extern NEXUS_NODISCARD NexusError *nexus_process_group_signal(NexusProcess *process, NexusProcessSignal signal);
 /*
 Summary: releases process's Nexus-side resources (pidfd, any open pipe fds, the handle itself).
 Description: never sends any signal and never blocks waiting for exit, regardless of whether

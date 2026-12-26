@@ -10,6 +10,8 @@
 Directory collection by pattern uses the C library's POSIX regex where there is one. MinGW-w64 has none, so Nexus carries a small
 matcher for the same extended syntax; defining NEXUS_FILESYSTEM_BUILTIN_REGEX selects it everywhere (the tests run it on Linux).
 */
+#define N_FILESYSTEM_SEPARATOR "/"
+
 #if !NEXUS_PLATFORM_POSIX || defined(NEXUS_FILESYSTEM_BUILTIN_REGEX)
 #  define NEXUS_FILESYSTEM_USE_BUILTIN_REGEX 1
 #endif
@@ -166,13 +168,21 @@ boolean nexus_filesystem_path_has_extension(const NexusPath *path) {
   return nexus_filesystem_path_extension_get(path) != NULL;
 }
 
+const char *nexus_filesystem_path_name_get(const char *path) {
+  const char *last_separator;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL, "filesystem_path_name_get: path must not be NULL");
+
+  last_separator = nexus_strings_string_find_last(path, N_FILESYSTEM_SEPARATOR);
+
+  return last_separator != NULL ? last_separator + 1 : path;
+}
+
 const char *nexus_filesystem_path_extension_get(const NexusPath *path) {
   const char *filename;
-  const char *last_separator;
   const char *last_dot;
 
-  last_separator = nexus_strings_string_find_last(path->buffer, "/");
-  filename       = last_separator != NULL ? last_separator + 1 : path->buffer;
+  filename = nexus_filesystem_path_name_get(path->buffer);
 
   last_dot = nexus_strings_string_find_last(filename, ".");
 

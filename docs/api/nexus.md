@@ -11144,6 +11144,36 @@ TRUE when size bytes of text are well-formed UTF-8. A NUL byte is one character 
 
 **Complexity:** O(size).
 
+### `nexus_strings_utf8_prefix_size_get`
+
+```c
+static NEXUS_MAYBE_UNUSED uint_large nexus_strings_utf8_prefix_size_get(const char *text, uint_large size, uint_large limit);
+```
+
+nexus_strings_utf8_prefix_size_get gives how many leading bytes of UTF-8 text fit in limit without cutting a character.
+
+**Params:**
+
+- `text` borrowed; size bytes of well-formed UTF-8
+
+**Returns:** size when it is within limit, otherwise the start of the character that would be cut.
+
+**Errors:** a NULL text with a size above 0 asserts.
+
+### `nexus_strings_string_duplicate`
+
+```c
+extern char *nexus_strings_string_duplicate(const char *string);
+```
+
+nexus_strings_string_duplicate copies a NUL-terminated string to the heap.
+
+**Returns:** the copy, or NULL when string is NULL.
+
+**Ownership:** string is borrowed; the caller frees the copy with nexus_memory_deallocate.
+
+**See:** nexus_data_arena_string_copy, for a copy that lives in an arena
+
 ### `nexus_strings_bytes_equal_ignoring_case`
 
 ```c
@@ -13144,6 +13174,57 @@ extern NEXUS_NODISCARD uint_large nexus_time_datetime_format(char *string, uint_
 
 formats date_time as "YYYY-MM-DD HH:MM:SS.nanosecond". See nexus_time_duration_format's Description re: return type.
 
+### `NEXUS_TIME_ISO8601_SIZE`
+
+Summary: the bytes nexus_time_iso8601_format writes for the years 1970 to 9999, the NUL included.
+
+```c
+#define NEXUS_TIME_ISO8601_SIZE 25U
+```
+
+### `nexus_time_iso8601_format`
+
+```c
+extern NEXUS_NODISCARD uint_large nexus_time_iso8601_format(char *string, uint_large max_string_length, NexusTime utc_time);
+```
+
+nexus_time_iso8601_format writes a UTC time as "YYYY-MM-DDTHH:MM:SS.mmmZ".
+
+finer digits than milliseconds are cut off, not rounded.
+
+**Params:**
+
+- `string` out; a text longer than max_string_length is cut short
+
+**Returns:** the length of the whole text, snprintf-style.
+
+**Errors:**
+
+a NULL string or a zero max_string_length asserts, as does a utc_time of another clock
+(NEXUS_DEVELOPER_MODE only).
+
+### `nexus_time_iso8601_parse`
+
+```c
+extern boolean nexus_time_iso8601_parse(const char *string, NexusTime *out_utc_time);
+```
+
+nexus_time_iso8601_parse reads "YYYY-MM-DDTHH:MM:SS\[.fraction\]Z" as a UTC time.
+
+the fraction is one to nine digits. Nothing may precede or follow the text, and
+no other zone than Z is taken.
+
+**Params:**
+
+- `out_utc_time` out; unchanged on FALSE
+
+**Returns:**
+
+FALSE for another shape, a date or time that does not exist, or one that NexusTime cannot hold
+(before 1970 or after 2554-07-21 23:34:33).
+
+**Errors:** a NULL argument asserts.
+
 ## FILESYSTEM
 
 ### `lstat`, `mkdir`, `S_ISLNK`, `S_ISSOCK` and 2 more
@@ -13437,6 +13518,18 @@ extern const char *nexus_filesystem_path_extension_get(const NexusPath *path);
 returns the path's extension without the leading dot, or NULL if absent.
 
 **Ownership:** returned pointer borrows storage from path; do not free.
+
+### `nexus_filesystem_path_name_get`
+
+```c
+extern const char *nexus_filesystem_path_name_get(const char *path);
+```
+
+nexus_filesystem_path_name_get gives the part of path after its last '/'.
+
+**Returns:** a pointer into path: the whole of it without a '/', empty when it ends in one.
+
+**Errors:** a NULL path asserts.
 
 ### `nexus_filesystem_path_extension_equals`
 
@@ -15481,6 +15574,23 @@ since been reused by an unrelated process, unlike kill(pid, ...) against a store
 NULL process or signal >= NEXUS_PROCESS_SIGNAL_COUNT is a programmer error (asserts). A
 real send failure, including ESRCH because process already exited, is a NexusError via
 NEXUS_PROGRAM_ERROR_FROM_ERRNO.
+
+### `nexus_process_group_signal`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_process_group_signal(NexusProcess *process, NexusProcessSignal signal);
+```
+
+nexus_process_group_signal sends signal to every process of the group that process leads.
+
+The child must lead a process group of its own, as one started through "setsid" or one that
+called setpgid does; otherwise no group has its id and the send fails. A group outlives its
+leader, so this still reaches what the child started after the child has ended. Signal before
+the group is empty and the child reaped: after that the system may give the id to another.
+
+**Ownership:** borrows process for the call.
+
+**Errors:** as nexus_process_signal; ESRCH, an empty or missing group, is a NexusError.
 
 ### `nexus_process_destroy`
 

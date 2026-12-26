@@ -284,6 +284,9 @@ void nexus_process_environment_destroy(NexusProcessEnvironment *environment) {
 /* SPAWN, WAIT AND COMMUNICATE                                                   */
 /* ---------------------------------------------------------------------------- */
 
+#define N_PROCESS_GROUP_SIGNAL_CONTEXT   "nexus_process_group_signal"
+#define N_PROCESS_GROUP_SIGNAL_OPERATION "process_group_signal"
+
 #if NEXUS_PLATFORM_LINUX
 
 #  include <errno.h>
@@ -1066,6 +1069,28 @@ NexusError *nexus_process_signal(NexusProcess *process, NexusProcessSignal signa
   return &nexus_program_errors_success;
 }
 
+NexusError *nexus_process_group_signal(NexusProcess *process, NexusProcessSignal signal) {
+  int         native_signal;
+  NexusError *error;
+
+  NEXUS_PROGRAM_CONTEXT_PUSH(N_PROCESS_GROUP_SIGNAL_CONTEXT);
+  NEXUS_PROGRAM_PRECONDITION(process != NULL, "process_group_signal: process must not be NULL");
+  NEXUS_PROGRAM_PRECONDITION(signal < NEXUS_PROCESS_SIGNAL_COUNT, "process_group_signal: invalid NexusProcessSignal: %d", (int)signal);
+
+  native_signal = n_process_native_signal_number_get(signal);
+
+  if (kill(-process->pid, native_signal) != 0) {
+    error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("process_group_signal: kill failed for group %ld", (long)process->pid);
+    NEXUS_PROGRAM_CONTEXT_POP();
+
+    return error;
+  }
+
+  NEXUS_PROGRAM_CONTEXT_POP();
+
+  return &nexus_program_errors_success;
+}
+
 void nexus_process_destroy(NexusProcess *process) {
   if (process == NULL) {
     return;
@@ -1135,6 +1160,10 @@ NexusError *nexus_process_communicate(NexusProcess *process, const void *stdin_d
 NexusError *nexus_process_signal(NexusProcess *process, NexusProcessSignal signal) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_signal");
   NEXUS_PLATFORM_UNSUPPORTED_RAISE("process_signal");
+}
+NexusError *nexus_process_group_signal(NexusProcess *process, NexusProcessSignal signal) {
+  NEXUS_PROGRAM_CONTEXT_PUSH(N_PROCESS_GROUP_SIGNAL_CONTEXT);
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE(N_PROCESS_GROUP_SIGNAL_OPERATION);
 }
 void nexus_process_destroy(NexusProcess *process) {
   NEXUS_PROGRAM_CONTEXT_PUSH("nexus_process_destroy");
