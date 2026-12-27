@@ -15865,6 +15865,9 @@ extern NEXUS_NODISCARD NexusError *nexus_process_wait(NexusProcess *process, int
 
 like nexus_process_poll, but blocks until process exits or timeout_milliseconds elapses.
 
+a signal the process handles does not end the wait, nor nexus_process_communicate's: a caller that
+must react to one passes a finite timeout.
+
 **Params:**
 
 - `timeout_milliseconds` negative waits with no time limit; zero polls once without blocking

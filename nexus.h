@@ -11971,6 +11971,8 @@ Errors: NULL process/out_status/out_has_exited is a programmer error (asserts). 
 extern NEXUS_NODISCARD NexusError *nexus_process_poll(NexusProcess *process, NexusProcessExitStatus *out_status, boolean *out_has_exited);
 /*
 Summary: like nexus_process_poll, but blocks until process exits or timeout_milliseconds elapses.
+Description: a signal the process handles does not end the wait, nor nexus_process_communicate's: a caller that
+  must react to one passes a finite timeout.
 Params: timeout_milliseconds  negative waits with no time limit; zero polls once without blocking
 Errors: same as nexus_process_poll.
 */
