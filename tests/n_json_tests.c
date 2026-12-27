@@ -1037,8 +1037,87 @@ static void n_json_tests_typed(void) {
   CHECK(!nexus_strings_character_is_alphanumeric('_'));
 }
 
+static void n_json_tests_checked_reads(void) {
+  static const char *const text = "[5,-5,5.0,\"5\",-0,300]";
+  NexusDataArena           arena;
+  const NexusJson         *value = NULL;
+  int64                    wide  = 77;
+
+  int8  i8  = 0;
+  int16 i16 = 0;
+  int32 i32 = 0;
+
+  uint8  u8      = 9U;
+  uint16 u16     = 0U;
+  uint32 u32     = 0U;
+  uint64 u64     = 0U;
+  uint64 highest = ~(uint64)0;
+
+  nexus_data_arena_initialize(&arena);
+  NEXUS_PROGRAM_CHECK(nexus_json_parse(&arena, text, nexus_strings_string_length_get(text), &value));
+
+  CHECK(nexus_json_int64_read(value->items[0], 5, 5, &wide) && wide == 5);
+  CHECK(!nexus_json_int64_read(value->items[0], 6, 10, &wide) && !nexus_json_int64_read(value->items[0], 0, 4, &wide) && wide == 5);
+  CHECK(!nexus_json_int64_read(value->items[2], 0, 10, &wide) && !nexus_json_int64_read(value->items[3], 0, 10, &wide));
+  CHECK(!nexus_json_int64_read(NULL, 0, 10, &wide) && !nexus_json_int64_read(value, 0, 10, &wide));
+  CHECK(nexus_json_int64_read(value->items[4], 0, 10, &wide) && wide == 0);
+  CHECK(nexus_json_int8_read(value->items[1], -5, 5, &i8) && i8 == -5);
+  CHECK(nexus_json_int16_read(value->items[5], 0, 300, &i16) && i16 == 300);
+  CHECK(nexus_json_int32_read(value->items[1], -10, 0, &i32) && i32 == -5);
+  CHECK(!nexus_json_uint8_read(value->items[5], 0U, 255U, &u8) && !nexus_json_uint8_read(value->items[1], 0U, 255U, &u8) && u8 == 9U);
+  CHECK(nexus_json_uint16_read(value->items[5], 0U, 65535U, &u16) && u16 == 300U);
+  CHECK(nexus_json_uint32_read(value->items[0], 1U, 5U, &u32) && u32 == 5U);
+  CHECK(nexus_json_uint64_read(value->items[0], 0U, highest, &u64) && u64 == 5U);
+  CHECK(!nexus_json_uint64_read(value->items[0], highest - 1U, highest, &u64));
+  CHECK(!nexus_json_uint64_read(value->items[1], 0U, highest, &u64));
+
+  nexus_data_arena_release(&arena);
+}
+
+static void n_json_tests_writer_arrays(void) {
+  const int8  i8[]  = {-1};
+  const int16 i16[] = {-2};
+  const int32 i32[] = {-3};
+  const int64 i64[] = {-4};
+
+  const uint8  u8[]  = {1U};
+  const uint16 u16[] = {2U};
+  const uint32 u32[] = {3U, 4U};
+  const uint64 u64[] = {5U};
+
+  const char *const strings[]  = {"a", "b"};
+  const real32      r32[]      = {0.5F};
+  const real64      r64[]      = {1.5};
+  const boolean     booleans[] = {TRUE, FALSE};
+
+  NexusStringBuilder builder = nexus_strings_string_builder_create_growable(0U);
+  NexusJsonWriter    writer  = nexus_json_writer_create(&builder);
+
+  nexus_json_writer_object_begin(&writer);
+  nexus_json_writer_member_int8_array(&writer, "a", i8, 1U);
+  nexus_json_writer_member_int16_array(&writer, "b", i16, 1U);
+  nexus_json_writer_member_int32_array(&writer, "c", i32, 1U);
+  nexus_json_writer_member_int64_array(&writer, "d", i64, 1U);
+  nexus_json_writer_member_uint8_array(&writer, "e", u8, 1U);
+  nexus_json_writer_member_uint16_array(&writer, "f", u16, 1U);
+  nexus_json_writer_member_uint32_array(&writer, "g", u32, 2U);
+  nexus_json_writer_member_uint64_array(&writer, "h", u64, 1U);
+  nexus_json_writer_member_real32_array(&writer, "i", r32, 1U);
+  nexus_json_writer_member_real64_array(&writer, "j", r64, 1U);
+  nexus_json_writer_member_boolean_array(&writer, "k", booleans, 2U);
+  nexus_json_writer_member_string_array(&writer, "l", strings, 2U);
+  nexus_json_writer_member_uint32_array(&writer, "m", NULL, 0U);
+  nexus_json_writer_object_end(&writer);
+
+  n_json_tests_written(__LINE__, &writer, &builder,
+                       "{\"a\":[-1],\"b\":[-2],\"c\":[-3],\"d\":[-4],\"e\":[1],\"f\":[2],\"g\":[3,4],\"h\":[5],\"i\":[0.5],\"j\":[1.5],"
+                       "\"k\":[true,false],\"l\":[\"a\",\"b\"],\"m\":[]}");
+}
+
 int main(void) {
   n_json_tests_typed();
+  n_json_tests_checked_reads();
+  n_json_tests_writer_arrays();
   n_json_tests_writer_shapes();
   n_json_tests_writer_members();
   n_json_tests_writer_values();

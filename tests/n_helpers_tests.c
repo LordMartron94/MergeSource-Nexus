@@ -538,9 +538,93 @@ static void n_helpers_tests_file_digest(void) {
   nexus_program_errors_pool_reset();
 }
 
+static void n_helpers_tests_numbers(void) {
+  uint32 values[]   = {7U, 3U, 9U, 3U};
+  int8   signed8[]  = {5, -1};
+  uint8  bytes[]    = {5U, 200U};
+  int16  signed16[] = {4, -2};
+  uint16 words[]    = {4U, 65000U};
+  int32  signed32[] = {4, -2};
+  int64  signed64[] = {4, -2};
+  uint64 wide[]     = {4U, 6U};
+
+  volatile real64 zero   = 0.0;
+  volatile real64 nought = 0.0;
+  real64          reals[4];
+  real32          floats[2] = {2.0F, -2.0F};
+  int32           same      = -2;
+
+  const char *const names[] = {"one", "two", "two"};
+  NexusDataArray    array   = nexus_data_array_view_create(values, NEXUS_SIZEOF(uint32), 4U);
+  NexusDataArena    arena;
+  const uint32     *copy;
+
+  CHECK(nexus_data_uint32_find(values, 4U, 3U) == 1U);
+  CHECK(nexus_data_uint32_find(values, 4U, 4U) == 4U);
+  CHECK(nexus_data_uint32_find(NULL, 0U, 4U) == 0U);
+  CHECK(nexus_data_int8_find(signed8, 2U, -1) == 1U);
+  CHECK(nexus_data_uint8_find(bytes, 2U, 200U) == 1U);
+  CHECK(nexus_data_int16_find(signed16, 2U, -2) == 1U);
+  CHECK(nexus_data_uint16_find(words, 2U, 65000U) == 1U);
+  CHECK(nexus_data_int32_find(signed32, 2U, -2) == 1U);
+  CHECK(nexus_data_int64_find(signed64, 2U, -2) == 1U);
+  CHECK(nexus_data_uint64_find(wide, 2U, 6U) == 1U);
+
+  CHECK(nexus_strings_string_array_find(names, 3U, "two") == 1U);
+  CHECK(nexus_strings_string_array_find(names, 3U, "three") == 3U);
+  CHECK(nexus_strings_string_array_find(NULL, 0U, "one") == 0U);
+
+  nexus_data_arena_initialize(&arena);
+  copy = (const uint32 *)nexus_data_arena_bytes_copy(&arena, values, NEXUS_SIZEOF(values));
+  CHECK(copy != values && nexus_memory_bytes_equal(copy, values, NEXUS_SIZEOF(values)));
+  CHECK(nexus_data_arena_bytes_copy(&arena, NULL, 0U) != NULL);
+  nexus_data_arena_release(&arena);
+
+  nexus_data_array_sort(&array, nexus_data_uint32_compare, NULL);
+  CHECK(values[0] == 3U && values[1] == 3U && values[2] == 7U && values[3] == 9U);
+  CHECK(nexus_data_int8_compare(&signed8[1], &signed8[0], NULL) < 0);
+  CHECK(nexus_data_uint8_compare(&bytes[1], &bytes[0], NULL) > 0);
+  CHECK(nexus_data_int16_compare(&signed16[1], &signed16[0], NULL) < 0);
+  CHECK(nexus_data_uint16_compare(&words[1], &words[0], NULL) > 0);
+  CHECK(nexus_data_int32_compare(&signed32[1], &signed32[0], NULL) < 0);
+  CHECK(nexus_data_int32_compare(&signed32[1], &same, NULL) == 0);
+  CHECK(nexus_data_int64_compare(&signed64[1], &signed64[0], NULL) < 0);
+  CHECK(nexus_data_uint64_compare(&wide[1], &wide[0], NULL) > 0);
+  CHECK(nexus_data_real32_compare(&floats[1], &floats[0], NULL) < 0);
+
+  reals[0] = zero / nought;
+  reals[1] = 1.0 / zero;
+  reals[2] = -0.0;
+  reals[3] = 0.0;
+  CHECK(nexus_data_real64_compare(&reals[0], &reals[1], NULL) > 0);
+  CHECK(nexus_data_real64_compare(&reals[1], &reals[0], NULL) < 0);
+  CHECK(nexus_data_real64_compare(&reals[0], &reals[0], NULL) == 0);
+  CHECK(nexus_data_real64_compare(&reals[2], &reals[3], NULL) == 0);
+}
+
+static void n_helpers_tests_path_names(void) {
+  NexusPath path = nexus_filesystem_path_create("a/b/card.png");
+
+  CHECK(nexus_strings_string_equals(nexus_filesystem_path_name_get(&path), "card.png"));
+  path = nexus_filesystem_path_create("card");
+  CHECK(nexus_strings_string_equals(nexus_filesystem_path_name_get(&path), "card"));
+  path = nexus_filesystem_path_create("a/b/");
+  CHECK(nexus_strings_string_equals(nexus_filesystem_path_name_get(&path), ""));
+
+  path = nexus_filesystem_path_create(".");
+  CHECK(nexus_filesystem_path_is_present(&path));
+  path = nexus_filesystem_path_create("./n_helpers_tests_nothing_here");
+  CHECK(!nexus_filesystem_path_is_present(&path));
+  /* A path through a file is not present either. */
+  path = nexus_filesystem_path_create("/dev/null/below");
+  CHECK(!nexus_filesystem_path_is_present(&path));
+}
+
 int main(void) {
   n_helpers_tests_text();
   n_helpers_tests_reals();
+  n_helpers_tests_numbers();
+  n_helpers_tests_path_names();
   n_helpers_tests_time_and_arena();
   n_helpers_tests_files();
   n_helpers_tests_wait();
