@@ -70,15 +70,6 @@ static void n_line_editor_unlock(NexusLineEditor *editor) {
   NEXUS_PROGRAM_ASSERT_ALWAYS(error->code == GLOBAL_NEXUS_ERROR_SUCCESS, "line editor unlock failed");
 }
 
-static char *n_line_editor_text_copy(const char *text) {
-  uint_large size = nexus_strings_string_length_get(text) + 1U;
-  char      *copy = (char *)nexus_memory_allocate(size);
-
-  nexus_memory_bytes_copy(text, copy, size);
-
-  return copy;
-}
-
 static boolean n_line_editor_byte_leads(byte value) {
   return (value & 0xc0U) != 0x80U;
 }
@@ -253,7 +244,7 @@ static void n_line_editor_history_show(NexusLineEditor *editor, uint32 index) {
       nexus_memory_deallocate(editor->draft);
     }
 
-    editor->draft = n_line_editor_text_copy(editor->line);
+    editor->draft = nexus_strings_string_duplicate(editor->line);
   }
 
   editor->history_index = index;
@@ -275,7 +266,7 @@ static void n_line_editor_history_add(NexusLineEditor *editor) {
       editor->history_count--;
     }
 
-    editor->history[editor->history_count++] = n_line_editor_text_copy(editor->line);
+    editor->history[editor->history_count++] = nexus_strings_string_duplicate(editor->line);
   }
 
   editor->history_index = editor->history_count;
@@ -450,7 +441,7 @@ NexusError *nexus_line_editor_create(const NexusLineEditorConfiguration *configu
   editor->write            = configuration->write != NULL ? configuration->write : n_line_editor_stdout_write;
   editor->write_user_data  = configuration->write_user_data;
   editor->frame            = nexus_strings_string_builder_create_growable(N_LINE_EDITOR_LINE_INITIAL);
-  editor->prompt           = n_line_editor_text_copy(configuration->prompt);
+  editor->prompt           = nexus_strings_string_duplicate(configuration->prompt);
   editor->prompt_columns   = n_line_editor_columns_count(editor->prompt);
   editor->columns          = configuration->columns;
   editor->capacity         = N_LINE_EDITOR_LINE_INITIAL;

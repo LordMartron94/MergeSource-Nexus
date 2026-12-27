@@ -81,6 +81,29 @@ static int example_fine_control(void) {
   return 0;
 }
 
+/* A date written the ways people write one, as for the choices of a setting. */
+static int example_shapes(void) {
+  static const char *patterns[] = {"d mmm yyyy", "d mmmm yyyy", "dd-mm-yyyy", "dd/mm/yyyy", "dd.mm.yyyy", "mm/dd/yyyy", "yyyy-mm-dd"};
+  static const char *texts[]    = {"6 Sep 2026", "6 September 2026", "06-09-2026", "06/09/2026", "06.09.2026", "09/06/2026", "2026-09-06"};
+  NexusDateTime      date;
+  char               text[NEXUS_TIME_DATE_SHAPE_TEXT_CAPACITY];
+  uint32             shape;
+
+  if (!nexus_time_date_parse("2026-09-06", &date) || NEXUS_ARRAY_SIZE_ELEMENTS(patterns) != (uint_large)NDS_COUNT) {
+    return 30;
+  }
+
+  for (shape = 0U; shape < (uint32)NDS_COUNT; shape++) {
+    if (nexus_time_date_shape_format(text, NEXUS_SIZEOF(text), date, (NexusDateShape)shape) != nexus_strings_string_length_get(texts[shape]) ||
+        !nexus_strings_string_equals_nullable(text, texts[shape]) ||
+        !nexus_strings_string_equals_nullable(nexus_time_date_shape_pattern((NexusDateShape)shape), patterns[shape])) {
+      return 31;
+    }
+  }
+
+  return 0;
+}
+
 int main(void) {
   int result = example_read_and_write();
 
@@ -90,6 +113,10 @@ int main(void) {
 
   if (result == 0) {
     result = example_fine_control();
+  }
+
+  if (result == 0) {
+    result = example_shapes();
   }
 
   return result;
