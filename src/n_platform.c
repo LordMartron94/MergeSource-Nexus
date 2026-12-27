@@ -36,7 +36,17 @@ void _nexus_platform_unsupported_raise(const char *operation, const char *file, 
   abort();
 }
 
-NexusError *nexus_platform_descriptor_wait_readable(int32 descriptor, int32 timeout_ms, boolean *out_readable) {
+#if NEXUS_PLATFORM_POSIX
+#  define N_PLATFORM_EVENTS_READ  POLLIN
+#  define N_PLATFORM_EVENTS_WRITE POLLOUT
+#else
+#  define N_PLATFORM_EVENTS_READ  0
+#  define N_PLATFORM_EVENTS_WRITE 0
+#endif
+
+#define N_PLATFORM_WAIT_OPERATION "nexus_platform_descriptor_wait"
+
+static NexusError *_n_platform_descriptor_wait(int32 descriptor, int32 timeout_ms, short events, boolean *out_ready) {
 #if NEXUS_PLATFORM_POSIX
   struct pollfd entry;
   int64         deadline;
@@ -44,12 +54,12 @@ NexusError *nexus_platform_descriptor_wait_readable(int32 descriptor, int32 time
   int           timeout;
   int           result;
 
-  NEXUS_PROGRAM_PRECONDITION(descriptor >= 0 && timeout_ms >= -1, "platform_descriptor_wait_readable: invalid descriptor/timeout");
-  NEXUS_PROGRAM_PRECONDITION(out_readable != NULL, "platform_descriptor_wait_readable: NULL output");
+  NEXUS_PROGRAM_PRECONDITION(descriptor >= 0 && timeout_ms >= -1, "platform_descriptor_wait: invalid descriptor/timeout");
+  NEXUS_PROGRAM_PRECONDITION(out_ready != NULL, "platform_descriptor_wait: NULL output");
 
-  *out_readable = FALSE;
-  deadline      = 0;
-  timeout       = (int)timeout_ms;
+  *out_ready = FALSE;
+  deadline   = 0;
+  timeout    = (int)timeout_ms;
 
   if (timeout_ms > 0) {
     deadline = (int64)nexus_time_get_monotonic().time + ((int64)timeout_ms * 1000000LL);
@@ -57,7 +67,7 @@ NexusError *nexus_platform_descriptor_wait_readable(int32 descriptor, int32 time
 
   for (;;) {
     entry.fd      = (int)descriptor;
-    entry.events  = POLLIN;
+    entry.events  = events;
     entry.revents = 0;
     result        = poll(&entry, 1U, timeout);
 
@@ -66,7 +76,7 @@ NexusError *nexus_platform_descriptor_wait_readable(int32 descriptor, int32 time
     }
 
     if (errno != EINTR) {
-      return NEXUS_PROGRAM_ERROR_FROM_ERRNO("platform_descriptor_wait_readable: poll failed");
+      return NEXUS_PROGRAM_ERROR_FROM_ERRNO("platform_descriptor_wait: poll failed");
     }
 
     if (timeout_ms == 0) {
@@ -88,18 +98,27 @@ NexusError *nexus_platform_descriptor_wait_readable(int32 descriptor, int32 time
   if (result > 0 && (entry.revents & POLLNVAL) != 0) {
     errno = EBADF;
 
-    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("platform_descriptor_wait_readable: descriptor is not open");
+    return NEXUS_PROGRAM_ERROR_FROM_ERRNO("platform_descriptor_wait: descriptor is not open");
   }
 
-  *out_readable = result > 0;
+  *out_ready = result > 0;
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 #else
   (void)descriptor;
   (void)timeout_ms;
-  (void)out_readable;
-  NEXUS_PLATFORM_UNSUPPORTED_RAISE("nexus_platform_descriptor_wait_readable");
+  (void)events;
+  (void)out_ready;
+  NEXUS_PLATFORM_UNSUPPORTED_RAISE(N_PLATFORM_WAIT_OPERATION);
 #endif
+}
+
+NexusError *nexus_platform_descriptor_wait_readable(int32 descriptor, int32 timeout_ms, boolean *out_readable) {
+  return _n_platform_descriptor_wait(descriptor, timeout_ms, N_PLATFORM_EVENTS_READ, out_readable);
+}
+
+NexusError *nexus_platform_descriptor_wait_writable(int32 descriptor, int32 timeout_ms, boolean *out_writable) {
+  return _n_platform_descriptor_wait(descriptor, timeout_ms, N_PLATFORM_EVENTS_WRITE, out_writable);
 }
 
 NexusError *nexus_platform_descriptor_close(int32 descriptor) {

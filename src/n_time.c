@@ -689,3 +689,111 @@ int32 nexus_time_timeout_ms_get(NexusTime deadline) {
 
   return milliseconds > (int64)INT32_MAX_VAL ? INT32_MAX_VAL : (int32)milliseconds;
 }
+
+/* ---------------------------------------------------------------------------- */
+/* ISO 8601                                                                      */
+/* ---------------------------------------------------------------------------- */
+
+#define N_TIME_ISO8601_FORMAT         "%04d-%02u-%02uT%02u:%02u:%02u.%03uZ"
+#define N_TIME_ISO8601_DATE_LENGTH    10U
+#define N_TIME_ISO8601_PARTS          3U
+#define N_TIME_ISO8601_PART_LENGTH    3U /* a separator and two digits */
+#define N_TIME_ISO8601_FRACTION_LIMIT 9U
+#define N_TIME_ISO8601_EPOCH_YEAR     1970
+
+static const char   n_time_iso8601_separators[N_TIME_ISO8601_PARTS] = {'T', ':', ':'};
+static const uint32 n_time_iso8601_limits[N_TIME_ISO8601_PARTS]     = {24U, 60U, 60U};
+
+uint_large nexus_time_iso8601_format(char *string, uint_large max_string_length, NexusTime utc_time) {
+  NexusDateTime date;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL && max_string_length > 0U, "nexus_time_iso8601_format: no room to write");
+
+  date = nexus_time_to_utc_datetime(utc_time);
+
+  return nexus_strings_string_format_with_truncation(string, max_string_length, N_TIME_ISO8601_FORMAT, date.year, (uint32)date.month,
+                                                     (uint32)date.day, (uint32)date.hour, (uint32)date.minute, (uint32)date.second,
+                                                     date.nanosecond / (uint32)NEXUS_NANOSECONDS_PER_MILLISECOND)
+      .required_length;
+}
+
+boolean nexus_time_iso8601_parse(const char *string, NexusTime *out_utc_time) {
+  char          date_text[N_TIME_ISO8601_DATE_LENGTH + 1U];
+  NexusDateTime date;
+  NexusTime     time;
+  uint32        parts[N_TIME_ISO8601_PARTS];
+  uint32        nanosecond = 0U;
+  uint32        scale      = (uint32)NEXUS_NANOSECONDS_PER_SECOND;
+  const char   *cursor;
+  boolean       at_epoch;
+  uint32        index;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL && out_utc_time != NULL, "nexus_time_iso8601_parse: NULL argument");
+
+  if (nexus_strings_string_length_get(string) <= N_TIME_ISO8601_DATE_LENGTH) {
+    return FALSE;
+  }
+
+  nexus_memory_bytes_copy(string, date_text, N_TIME_ISO8601_DATE_LENGTH);
+  date_text[N_TIME_ISO8601_DATE_LENGTH] = '\0';
+
+  if (!nexus_time_date_parse(date_text, &date) || date.year < N_TIME_ISO8601_EPOCH_YEAR) {
+    return FALSE;
+  }
+
+  cursor = string + N_TIME_ISO8601_DATE_LENGTH;
+
+  /* Each test stops at the NUL, so none reads past the text. */
+  for (index = 0U; index < N_TIME_ISO8601_PARTS; index += 1U) {
+    if (cursor[0] != n_time_iso8601_separators[index] || !nexus_strings_character_is_digit(cursor[1]) ||
+        !nexus_strings_character_is_digit(cursor[2])) {
+      return FALSE;
+    }
+
+    parts[index] = ((uint32)(cursor[1] - '0') * 10U) + (uint32)(cursor[2] - '0');
+
+    if (parts[index] >= n_time_iso8601_limits[index]) {
+      return FALSE;
+    }
+
+    cursor += N_TIME_ISO8601_PART_LENGTH;
+  }
+
+  if (cursor[0] == '.') {
+    cursor += 1;
+
+    for (index = 0U; index < N_TIME_ISO8601_FRACTION_LIMIT && nexus_strings_character_is_digit(cursor[0]); index += 1U) {
+      scale /= 10U;
+      nanosecond += (uint32)(cursor[0] - '0') * scale;
+      cursor += 1;
+    }
+
+    if (index == 0U) {
+      return FALSE;
+    }
+  }
+
+  if (cursor[0] != 'Z' || cursor[1] != '\0') {
+    return FALSE;
+  }
+
+  date.hour       = (uint8)parts[0];
+  date.minute     = (uint8)parts[1];
+  date.second     = (uint8)parts[2];
+  date.nanosecond = nanosecond;
+  time            = nexus_time_from_utc_datetime(date);
+
+  /* A time past what the count holds comes back zeroed, which only the epoch itself may be. */
+  at_epoch = date.year == N_TIME_ISO8601_EPOCH_YEAR && date.month == 1 && date.day == 1 && date.hour == 0 && date.minute == 0 && date.second == 0 &&
+                     date.nanosecond == 0U
+                 ? TRUE
+                 : FALSE;
+
+  if (time.time == 0U && !at_epoch) {
+    return FALSE;
+  }
+
+  *out_utc_time = time;
+
+  return TRUE;
+}
