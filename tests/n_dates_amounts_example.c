@@ -104,6 +104,24 @@ static int example_shapes(void) {
   return 0;
 }
 
+/* The English name of a weekday, as for the choices of a setting. */
+static int example_weekdays(void) {
+  static const char *names[] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+  uint32             weekday;
+
+  if (NEXUS_ARRAY_SIZE_ELEMENTS(names) != (uint_large)NWD_COUNT) {
+    return 40;
+  }
+
+  for (weekday = 0U; weekday < (uint32)NWD_COUNT; weekday++) {
+    if (!nexus_strings_string_equals_nullable(nexus_time_weekday_name((NexusWeekday)weekday), names[weekday])) {
+      return 41;
+    }
+  }
+
+  return 0;
+}
+
 int main(void) {
   int result = example_read_and_write();
 
@@ -117,6 +135,10 @@ int main(void) {
 
   if (result == 0) {
     result = example_shapes();
+  }
+
+  if (result == 0) {
+    result = example_weekdays();
   }
 
   return result;

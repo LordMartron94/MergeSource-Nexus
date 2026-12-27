@@ -13652,6 +13652,18 @@ the day of the week date falls on.
 a date that is not of the years 0000 to 9999 is a programmer error
 (asserts).
 
+### `nexus_time_weekday_name`
+
+```c
+static NEXUS_MAYBE_UNUSED const char *nexus_time_weekday_name(NexusWeekday weekday);
+```
+
+the English name of a weekday, such as "Monday" for NWD_MONDAY.
+
+**Returns:** a static string.
+
+**Errors:** a weekday that is none of NexusWeekday is a programmer error (asserts, in every build).
+
 ### `nexus_time_date_format`
 
 ```c

@@ -10119,6 +10119,18 @@ Errors: a date that is not of the years 0000 to 9999 is a programmer error
 */
 extern NexusWeekday nexus_time_date_weekday(NexusDateTime date);
 /*
+Summary: the English name of a weekday, such as "Monday" for NWD_MONDAY.
+Returns: a static string.
+Errors: a weekday that is none of NexusWeekday is a programmer error (asserts, in every build).
+*/
+static NEXUS_MAYBE_UNUSED const char *nexus_time_weekday_name(NexusWeekday weekday) {
+  static const char *const names[NWD_COUNT] = {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"};
+
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS((uint32)weekday < (uint32)NWD_COUNT, "weekday_name: not a weekday");
+
+  return names[weekday];
+}
+/*
 Summary: writes date as "YYYY-MM-DD", the text nexus_time_date_parse reads.
 Params:
   string             out, caller-owned; max_string_length bytes, NUL-terminated
