@@ -15447,6 +15447,16 @@ report a crash (NEXUS_PROCESS_EXIT_SIGNALED) exactly like any other outcome, wit
 on whether the child itself made any C-level distinction between an assert, a precondition, or
 a raw segfault -- from here, all of those are just "terminated by a signal".
 
+### `nexus_process_exit_status_is_success`
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_process_exit_status_is_success(const NexusProcessExitStatus *status);
+```
+
+TRUE when the process ran to its end and said it succeeded: it exited, with status 0.
+
+**Errors:** NULL status asserts.
+
 ### `NexusProcessSignal`
 
 ```c

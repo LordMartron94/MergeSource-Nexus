@@ -11737,6 +11737,16 @@ typedef struct NexusProcessExitStatus {
 } NexusProcessExitStatus;
 
 /*
+Summary: TRUE when the process ran to its end and said it succeeded: it exited, with status 0.
+Errors: NULL status asserts.
+*/
+static NEXUS_MAYBE_UNUSED boolean nexus_process_exit_status_is_success(const NexusProcessExitStatus *status) {
+  NEXUS_PROGRAM_PRECONDITION(status != NULL, "nexus_process_exit_status_is_success: NULL status");
+
+  return status->kind == NEXUS_PROCESS_EXIT_NORMAL && status->detail == 0 ? TRUE : FALSE;
+}
+
+/*
 Summary: a signal nexus_process_signal can send to a running child.
 Description: deliberately a separate type from NexusSignal (SIGNALS section above): NexusSignal
   models a signal delivered TO this process; this type models a signal THIS process sends TO a
