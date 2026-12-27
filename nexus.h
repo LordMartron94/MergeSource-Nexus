@@ -10130,6 +10130,52 @@ Errors: a NULL string or a zero max_string_length is a programmer error (asserts
 extern NEXUS_NODISCARD uint_large nexus_time_date_format(char *string, uint_large max_string_length, NexusDateTime date);
 
 /*
+Summary: the ways of writing a date out. Each is shown as it writes 6 September 2026.
+Description:
+  A shape's pattern has dd or d, mm, mmm or mmmm and yyyy where its parts stand: dd and mm are two
+  digits, d has no leading zero, mmmm is the month's English name and mmm its first three letters.
+*/
+typedef enum NexusDateShape {
+  NDS_DAY_SHORT_MONTH_YEAR, /* 6 Sep 2026 */
+  NDS_DAY_MONTH_NAME_YEAR,  /* 6 September 2026 */
+  NDS_DAY_FIRST_DASHES,     /* 06-09-2026 */
+  NDS_DAY_FIRST_SLASHES,    /* 06/09/2026 */
+  NDS_DAY_FIRST_DOTS,       /* 06.09.2026 */
+  NDS_MONTH_FIRST_SLASHES,  /* 09/06/2026 */
+  NDS_ISO,                  /* 2026-09-06 */
+
+  NDS_COUNT
+} NexusDateShape;
+
+/* Bytes that hold any nexus_time_date_shape_format text, with its NUL: "30 September 2026" is the longest. */
+#define NEXUS_TIME_DATE_SHAPE_TEXT_CAPACITY 18U
+
+/*
+Summary: the pattern of a shape, such as "dd-mm-yyyy" for NDS_DAY_FIRST_DASHES.
+Returns: a static string.
+Errors: a shape that is none of NexusDateShape is a programmer error (asserts, in every build).
+*/
+static NEXUS_MAYBE_UNUSED const char *nexus_time_date_shape_pattern(NexusDateShape shape) {
+  static const char *const patterns[NDS_COUNT] = {"d mmm yyyy", "d mmmm yyyy", "dd-mm-yyyy", "dd/mm/yyyy", "dd.mm.yyyy", "mm/dd/yyyy", "yyyy-mm-dd"};
+
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS((uint32)shape < (uint32)NDS_COUNT, "date_shape_pattern: not a shape");
+
+  return patterns[shape];
+}
+/*
+Summary: writes date in a shape.
+Params:
+  string             out, caller-owned; max_string_length bytes, NUL-terminated
+  max_string_length  above 0; NEXUS_TIME_DATE_SHAPE_TEXT_CAPACITY always suffices
+  date               a day as under CALENDAR DATES
+Returns: the length of the whole text without its NUL, snprintf-style; it was cut off when that is
+  not below max_string_length.
+Errors: a NULL string, a zero max_string_length, a date that does not exist or a shape that is none
+  of NexusDateShape is a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD uint_large nexus_time_date_shape_format(char *string, uint_large max_string_length, NexusDateTime date, NexusDateShape shape);
+
+/*
 Summary: nexus_time_datetime_parse followed by nexus_time_from_local_datetime, in one call.
 */
 extern boolean nexus_time_from_local_datetime_string(const char *string, NexusTime *out_time);

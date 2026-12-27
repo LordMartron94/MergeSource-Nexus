@@ -614,6 +614,54 @@ uint_large nexus_time_date_format(char *string, uint_large max_string_length, Ne
                                     (unsigned int)date.day);
 }
 
+static const char *const n_time_month_names[] = {"January", "February", "March",     "April",   "May",      "June",
+                                                 "July",    "August",   "September", "October", "November", "December"};
+
+uint_large nexus_time_date_shape_format(char *string, uint_large max_string_length, NexusDateTime date, NexusDateShape shape) {
+  const char             *month_name;
+  uint32                  day;
+  uint32                  month;
+  int32                   year;
+  NexusStringFormatResult written = {0};
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL && max_string_length > 0U, "date_shape_format: no room to write");
+  NEXUS_PROGRAM_PRECONDITION(n_time_date_exists(date), "date_shape_format: not a date of the years 0000 to 9999");
+
+  day        = (uint32)date.day;
+  month      = (uint32)date.month;
+  year       = date.year;
+  month_name = n_time_month_names[month - 1U];
+
+  switch (shape) {
+  case NDS_DAY_SHORT_MONTH_YEAR:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%u %.3s %04d", day, month_name, year);
+    break;
+  case NDS_DAY_MONTH_NAME_YEAR:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%u %s %04d", day, month_name, year);
+    break;
+  case NDS_DAY_FIRST_DASHES:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%02u-%02u-%04d", day, month, year);
+    break;
+  case NDS_DAY_FIRST_SLASHES:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%02u/%02u/%04d", day, month, year);
+    break;
+  case NDS_DAY_FIRST_DOTS:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%02u.%02u.%04d", day, month, year);
+    break;
+  case NDS_MONTH_FIRST_SLASHES:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%02u/%02u/%04d", month, day, year);
+    break;
+  case NDS_ISO:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, n_time_date_text_format, year, month, day);
+    break;
+  case NDS_COUNT:
+  default:
+    NEXUS_PROGRAM_PANIC("date_shape_format: not a shape");
+  }
+
+  return written.required_length;
+}
+
 boolean nexus_time_from_local_datetime_string(const char *string, NexusTime *out_time) {
   NexusDateTime date_time;
 
