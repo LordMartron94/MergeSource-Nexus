@@ -15748,6 +15748,16 @@ report a crash (NEXUS_PROCESS_EXIT_SIGNALED) exactly like any other outcome, wit
 on whether the child itself made any C-level distinction between an assert, a precondition, or
 a raw segfault -- from here, all of those are just "terminated by a signal".
 
+### `nexus_process_exit_status_is_success`
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_process_exit_status_is_success(const NexusProcessExitStatus *status);
+```
+
+TRUE when the process ran to its end and said it succeeded: it exited, with status 0.
+
+**Errors:** NULL status asserts.
+
 ### `NexusProcessSignal`
 
 ```c
@@ -16155,6 +16165,9 @@ extern NEXUS_NODISCARD NexusError *nexus_process_wait(NexusProcess *process, int
 ```
 
 like nexus_process_poll, but blocks until process exits or timeout_milliseconds elapses.
+
+a signal the process handles does not end the wait, nor nexus_process_communicate's: a caller that
+must react to one passes a finite timeout.
 
 **Params:**
 

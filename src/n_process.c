@@ -779,6 +779,31 @@ int32 nexus_process_stdout_fd_get(const NexusProcess *process) {
   return descriptor;
 }
 
+/* Summary: poll, gone on with for the time still left when a handled signal interrupts it. */
+static int n_process_targets_poll(struct pollfd *targets, nfds_t count, int32 timeout_milliseconds) {
+  NexusTime deadline  = nexus_time_get_monotonic();
+  int       remaining = timeout_milliseconds < 0 ? -1 : (int)timeout_milliseconds;
+  int       result;
+
+  if (timeout_milliseconds > 0) {
+    deadline = nexus_time_add_duration(deadline, nexus_time_duration_from_milliseconds(timeout_milliseconds));
+  }
+
+  for (;;) {
+    result = poll(targets, count, remaining);
+
+    if (result >= 0 || errno != EINTR) {
+      break;
+    }
+
+    if (timeout_milliseconds > 0) {
+      remaining = (int)nexus_time_timeout_ms_get(deadline);
+    }
+  }
+
+  return result;
+}
+
 /*
 Summary: reaps process via waitid(P_PIDFD, ...) and fills its cached exit status. Only called
   once pidfd has actually indicated the child is exited/exiting -- waitid here never blocks.
@@ -823,7 +848,7 @@ NexusError *nexus_process_poll(NexusProcess *process, NexusProcessExitStatus *ou
 
   poll_target.fd     = process->pidfd;
   poll_target.events = POLLIN;
-  poll_result        = poll(&poll_target, 1, 0);
+  poll_result        = n_process_targets_poll(&poll_target, 1, 0);
   if (poll_result < 0) {
     error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("process_poll: poll failed for pid %ld", (long)process->pid);
     NEXUS_PROGRAM_CONTEXT_POP();
@@ -865,7 +890,7 @@ NexusError *nexus_process_wait(NexusProcess *process, int32 timeout_milliseconds
 
   poll_target.fd     = process->pidfd;
   poll_target.events = POLLIN;
-  poll_result        = poll(&poll_target, 1, timeout_milliseconds < 0 ? -1 : (int)timeout_milliseconds);
+  poll_result        = n_process_targets_poll(&poll_target, 1, timeout_milliseconds);
   if (poll_result < 0) {
     error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("process_wait: poll failed for pid %ld", (long)process->pid);
     NEXUS_PROGRAM_CONTEXT_POP();
@@ -972,7 +997,7 @@ NexusError *nexus_process_communicate(NexusProcess *process, const void *stdin_d
     poll_targets[poll_count].events = POLLIN;
     poll_count++;
 
-    poll_result = poll(poll_targets, poll_count, timeout_milliseconds < 0 ? -1 : (int)timeout_milliseconds);
+    poll_result = n_process_targets_poll(poll_targets, poll_count, timeout_milliseconds);
     if (poll_result < 0) {
       error = NEXUS_PROGRAM_ERROR_FROM_ERRNO("process_communicate: poll failed for pid %ld", (long)process->pid);
       NEXUS_PROGRAM_CONTEXT_POP();
