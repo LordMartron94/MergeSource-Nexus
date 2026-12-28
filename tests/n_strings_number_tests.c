@@ -4,6 +4,25 @@
 #define DECIMAL_TEST_MAX ((int64)(((uint64)1U << 63U) - 1U))
 #define DECIMAL_TEST_MIN (-DECIMAL_TEST_MAX - 1)
 
+/* A sum that does not fit is refused and leaves the result alone. */
+static int checked_add_test(void) {
+  int64 sum = 7;
+
+  if (!nexus_int64_add(2, -5, &sum) || sum != -3) {
+    return 102;
+  }
+
+  if (!nexus_int64_add(INT64_MAX_VAL, INT64_MIN_VAL, &sum) || sum != -1) {
+    return 103;
+  }
+
+  if (nexus_int64_add(INT64_MAX_VAL, 1, &sum) || nexus_int64_add(INT64_MIN_VAL, -1, &sum) || sum != -1) {
+    return 104;
+  }
+
+  return 0;
+}
+
 /* Decimal amounts as whole units of 10^-scale: what is read, what is refused and why, and what is written. */
 static int decimal_amounts_test(void) {
   static const char  *texts[]  = {"12.34", "12.5", "12", "-0.05", "0", "007.10", "-0", "1.234", "5", "92233720368547758.07", "-92233720368547758.08"};
@@ -69,7 +88,7 @@ static int decimal_amounts_test(void) {
     return 101;
   }
 
-  return 0;
+  return checked_add_test();
 }
 
 /* Reading reals at the edges of their range. */

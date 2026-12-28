@@ -610,6 +610,17 @@ typedef float f_real;
 #  define INT64_MIN_VAL  (-INT64_MAX_VAL - 1)
 #endif
 
+/* Summary: nexus_int64_add adds into out_sum; FALSE, leaving it alone, for a sum outside int64. */
+static NEXUS_MAYBE_UNUSED boolean nexus_int64_add(int64 left, int64 right, int64 *out_sum) {
+  if ((right > 0 && left > INT64_MAX_VAL - right) || (right < 0 && left < INT64_MIN_VAL - right)) {
+    return FALSE;
+  }
+
+  *out_sum = left + right;
+
+  return TRUE;
+}
+
 #define TIMESTAMP_MAX_VAL UINT64_MAX_VAL
 
 #if NEXUS_ARCHITECTURE_BITS == 64

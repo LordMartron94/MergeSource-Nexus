@@ -618,6 +618,14 @@ typedef double f_real;
 #define UINT64_MAX_VAL _UI64_MAX
 ```
 
+### `nexus_int64_add`
+
+Summary: nexus_int64_add adds into out_sum; FALSE, leaving it alone, for a sum outside int64.
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_int64_add(int64 left, int64 right, int64 *out_sum);
+```
+
 ### `TIMESTAMP_MAX_VAL`
 
 ```c
