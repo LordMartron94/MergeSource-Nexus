@@ -11925,6 +11925,16 @@ typedef struct NexusProcessExitStatus {
 } NexusProcessExitStatus;
 
 /*
+Summary: TRUE when the process ran to its end and said it succeeded: it exited, with status 0.
+Errors: NULL status asserts.
+*/
+static NEXUS_MAYBE_UNUSED boolean nexus_process_exit_status_is_success(const NexusProcessExitStatus *status) {
+  NEXUS_PROGRAM_PRECONDITION(status != NULL, "nexus_process_exit_status_is_success: NULL status");
+
+  return status->kind == NEXUS_PROCESS_EXIT_NORMAL && status->detail == 0 ? TRUE : FALSE;
+}
+
+/*
 Summary: a signal nexus_process_signal can send to a running child.
 Description: deliberately a separate type from NexusSignal (SIGNALS section above): NexusSignal
   models a signal delivered TO this process; this type models a signal THIS process sends TO a
@@ -12149,6 +12159,8 @@ Errors: NULL process/out_status/out_has_exited is a programmer error (asserts). 
 extern NEXUS_NODISCARD NexusError *nexus_process_poll(NexusProcess *process, NexusProcessExitStatus *out_status, boolean *out_has_exited);
 /*
 Summary: like nexus_process_poll, but blocks until process exits or timeout_milliseconds elapses.
+Description: a signal the process handles does not end the wait, nor nexus_process_communicate's: a caller that
+  must react to one passes a finite timeout.
 Params: timeout_milliseconds  negative waits with no time limit; zero polls once without blocking
 Errors: same as nexus_process_poll.
 */
