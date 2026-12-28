@@ -559,19 +559,6 @@ boolean nexus_time_date_from_days(int64 days, NexusDateTime *out_date) {
   return TRUE;
 }
 
-boolean nexus_time_date_add_days(NexusDateTime date, int64 days, NexusDateTime *out_date) {
-  int64 start = nexus_time_date_to_days(date);
-
-  NEXUS_PROGRAM_PRECONDITION(out_date != NULL, "date_add_days: out_date is NULL");
-
-  /* Compared against what is left on either side, so that no count overflows. */
-  if (days < N_TIME_DATE_DAYS_MIN - start || days > N_TIME_DATE_DAYS_MAX - start) {
-    return FALSE;
-  }
-
-  return nexus_time_date_from_days(start + days, out_date);
-}
-
 boolean nexus_time_date_add_months(NexusDateTime date, int64 months, NexusDateTime *out_date) {
   int64  start;
   int64  last;

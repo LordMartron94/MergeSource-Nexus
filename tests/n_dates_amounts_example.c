@@ -48,8 +48,8 @@ static int example_schedule(void) {
 
     weekend_days = weekday >= NWD_SATURDAY ? (int64)weekday - (int64)NWD_FRIDAY : 0;
 
-    if (!nexus_time_date_add_days(due, -weekend_days, &due) || nexus_time_date_format(text, NEXUS_SIZEOF(text), due) != 10U ||
-        !nexus_strings_string_equals_nullable(text, expected[month])) {
+    if (!nexus_time_date_from_days(nexus_time_date_to_days(due) - weekend_days, &due) ||
+        nexus_time_date_format(text, NEXUS_SIZEOF(text), due) != 10U || !nexus_strings_string_equals_nullable(text, expected[month])) {
       return 12;
     }
   }

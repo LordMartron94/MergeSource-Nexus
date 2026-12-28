@@ -10104,13 +10104,6 @@ Errors: a NULL out_date is a programmer error (asserts).
 */
 extern NEXUS_NODISCARD boolean nexus_time_date_from_days(int64 days, NexusDateTime *out_date);
 /*
-Summary: the date days later than date, earlier when days is negative.
-Params: out_date  out; written only on success
-Returns: FALSE when the result is outside the years 0000 to 9999.
-Errors: a NULL out_date is a programmer error (asserts).
-*/
-extern NEXUS_NODISCARD boolean nexus_time_date_add_days(NexusDateTime date, int64 days, NexusDateTime *out_date);
-/*
 Summary: the same day of the month months later than date, earlier when months is negative.
 Description:
   A month without that day gives its last day: 2026-01-31 and 1 month is

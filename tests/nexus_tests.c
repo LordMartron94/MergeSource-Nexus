@@ -521,11 +521,11 @@ static int nexus_test_time_date_arithmetic(void) {
     }
   }
 
-  if (!nexus_time_date_add_days(nexus_test_date("2024-02-28"), 2, &date) || !nexus_test_date_is(date, "2024-03-01")) {
+  if (!nexus_time_date_from_days(nexus_time_date_to_days(nexus_test_date("2024-02-28")) + 2, &date) || !nexus_test_date_is(date, "2024-03-01")) {
     return nexus_test_fail(460);
   }
 
-  if (!nexus_time_date_add_days(date, -61, &date) || !nexus_test_date_is(date, "2023-12-31")) {
+  if (!nexus_time_date_from_days(nexus_time_date_to_days(date) - 61, &date) || !nexus_test_date_is(date, "2023-12-31")) {
     return nexus_test_fail(461);
   }
 
@@ -533,9 +533,6 @@ static int nexus_test_time_date_arithmetic(void) {
   date.year = 1234;
 
   if (nexus_time_date_from_days(2932897, &date) || nexus_time_date_from_days(-719529, &date) ||
-      nexus_time_date_add_days(nexus_test_date("9999-12-31"), 1, &date) || nexus_time_date_add_days(nexus_test_date("0000-01-01"), -1, &date) ||
-      nexus_time_date_add_days(nexus_test_date("2026-01-01"), most, &date) ||
-      nexus_time_date_add_days(nexus_test_date("2026-01-01"), -most - 1, &date) ||
       nexus_time_date_add_months(nexus_test_date("9999-12-01"), 1, &date) || nexus_time_date_add_months(nexus_test_date("0000-01-31"), -1, &date) ||
       nexus_time_date_add_months(nexus_test_date("2026-01-01"), most, &date) ||
       nexus_time_date_add_months(nexus_test_date("2026-01-01"), -most - 1, &date) || date.year != 1234) {

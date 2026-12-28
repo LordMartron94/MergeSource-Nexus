@@ -13609,22 +13609,6 @@ the date that many days from 1970-01-01.
 
 **Errors:** a NULL out_date is a programmer error (asserts).
 
-### `nexus_time_date_add_days`
-
-```c
-extern NEXUS_NODISCARD boolean nexus_time_date_add_days(NexusDateTime date, int64 days, NexusDateTime *out_date);
-```
-
-the date days later than date, earlier when days is negative.
-
-**Params:**
-
-- `out_date` out; written only on success
-
-**Returns:** FALSE when the result is outside the years 0000 to 9999.
-
-**Errors:** a NULL out_date is a programmer error (asserts).
-
 ### `nexus_time_date_add_months`
 
 ```c
