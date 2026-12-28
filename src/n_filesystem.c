@@ -3035,3 +3035,26 @@ NexusError *nexus_filesystem_directory_entries_collect(NexusDataArena *arena, co
 
   return NEXUS_PROGRAM_ERROR_SUCCESS();
 }
+
+NexusError *nexus_filesystem_path_delete(const NexusPath *path) {
+  boolean       present = FALSE;
+  NexusPathType type    = NPT_UNKNOWN;
+  NexusError   *error;
+
+  NEXUS_PROGRAM_PRECONDITION(path != NULL, "nexus_filesystem_path_delete: NULL path");
+
+  /* A link is asked about, not followed: what it points at stays. */
+  error = nexus_filesystem_path_exists(path, &present, FALSE);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS || !present) {
+    return error;
+  }
+
+  error = nexus_filesystem_path_type_get(path, &type);
+
+  if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
+    return error;
+  }
+
+  return type == NPT_DIRECTORY ? nexus_filesystem_directory_delete(path, TRUE) : nexus_filesystem_file_delete(path);
+}

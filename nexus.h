@@ -11177,6 +11177,15 @@ Description: the recursive case classifies each entry via nexus_filesystem_path_
 */
 extern NEXUS_NODISCARD NexusError *nexus_filesystem_directory_delete(const NexusPath *directory_path, boolean recursive);
 /*
+Summary: deletes what is at path, whatever it is: a directory with all in it, anything else as a file. Nonexistence is not an error.
+Description: for a caller that does not know which of the two is there. A symlink is deleted itself, whatever it points at, as
+  nexus_filesystem_directory_delete does with the links it meets.
+Params: path  what to delete
+Errors: NULL path asserts. Returns the OS error of looking at or deleting it; what was deleted before the error stays deleted.
+See: nexus_filesystem_file_delete, nexus_filesystem_directory_delete
+*/
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_path_delete(const NexusPath *path);
+/*
 Summary: nexus_filesystem_bytes_read_private reads a secret of a known size from a file that only its owner can reach, such as a
   signing key.
 Description:

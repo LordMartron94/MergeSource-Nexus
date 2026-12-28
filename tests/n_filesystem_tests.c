@@ -274,6 +274,49 @@ static int nexus_filesystem_test_links(const NexusPath *root) {
   return 0;
 }
 
+/* A file, a folder with all in it and a link are each deleted as what they are; nothing at the path is success. */
+static int nexus_filesystem_test_path_delete(const NexusPath *root) {
+  NexusPath file;
+  NexusPath folder;
+  NexusPath inner;
+  NexusPath link;
+
+  file = *root;
+  nexus_filesystem_path_join(&file, "doomed.txt");
+  folder = *root;
+  nexus_filesystem_path_join(&folder, "doomed");
+  inner = folder;
+  nexus_filesystem_path_join(&inner, "inner.txt");
+  link = *root;
+  nexus_filesystem_path_join(&link, "doomed_link");
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_path_delete(&file))) {
+    return nexus_filesystem_test_fail(310);
+  }
+
+  if (!nexus_filesystem_test_write(&file, "doomed") || !nexus_filesystem_test_ok(nexus_filesystem_path_delete(&file)) ||
+      nexus_filesystem_test_exists(&file)) {
+    return nexus_filesystem_test_fail(311);
+  }
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_directory_create(&folder)) || !nexus_filesystem_test_write(&inner, "doomed")) {
+    return nexus_filesystem_test_fail(312);
+  }
+
+  if (nexus_filesystem_test_link(folder.buffer, link.buffer)) {
+    if (!nexus_filesystem_test_ok(nexus_filesystem_path_delete(&link)) || nexus_filesystem_test_exists(&link) ||
+        !nexus_filesystem_test_exists(&inner)) {
+      return nexus_filesystem_test_fail(313);
+    }
+  }
+
+  if (!nexus_filesystem_test_ok(nexus_filesystem_path_delete(&folder)) || nexus_filesystem_test_exists(&folder)) {
+    return nexus_filesystem_test_fail(314);
+  }
+
+  return 0;
+}
+
 /* Text goes to a file whole, under folders that did not exist, and over what was there; it comes back as it went. */
 static int nexus_filesystem_test_text(const NexusPath *root) {
   static const char first[]  = "line one\nline two\n";
@@ -899,6 +942,7 @@ int main(void) {
   result = nexus_filesystem_test_rename_replaces(&root);
   result = result != 0 ? result : nexus_filesystem_test_patterns(&root);
   result = result != 0 ? result : nexus_filesystem_test_links(&root);
+  result = result != 0 ? result : nexus_filesystem_test_path_delete(&root);
   result = result != 0 ? result : nexus_filesystem_test_text(&root);
   result = result != 0 ? result : nexus_filesystem_test_bytes(&root);
   result = result != 0 ? result : nexus_filesystem_test_read_into(&root);
