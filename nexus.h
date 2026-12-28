@@ -451,6 +451,11 @@ static NEXUS_INLINE boolean nexus_uint128_compare(uint128 value_a, uint128 value
   return value_a.hi == value_b.hi && value_a.lo == value_b.lo;
 }
 
+/* Summary: nexus_int64_magnitude gives the size of a value without its sign, INT64_MIN_VAL's included. */
+static NEXUS_MAYBE_UNUSED uint64 nexus_int64_magnitude(int64 value) {
+  return value < 0 ? (uint64)0U - (uint64)value : (uint64)value;
+}
+
 /* --- Exact Signed 128-bit Integers --- */
 
 /*
@@ -613,9 +618,10 @@ typedef float f_real;
 #  define INT64_MIN_VAL  _I64_MIN
 #  define UINT64_MAX_VAL _UI64_MAX
 #else
-#  define INT64_MAX_VAL  ((int64)9223372036854775807LL)
-#  define INT64_MIN_VAL  ((int64)(-9223372036854775807LL - 1))
-#  define UINT64_MAX_VAL ((uint64)18446744073709551615ULL)
+/* Made from casts: an LL or ULL suffix is not C89, and warns wherever the macro is used. None can be used in #if. */
+#  define UINT64_MAX_VAL ((uint64) - 1)
+#  define INT64_MAX_VAL  ((int64)(UINT64_MAX_VAL >> 1))
+#  define INT64_MIN_VAL  (-INT64_MAX_VAL - 1)
 #endif
 
 #define TIMESTAMP_MAX_VAL UINT64_MAX_VAL
@@ -9691,6 +9697,59 @@ NEXUS_INTERNAL_STRINGS_REAL_CONVERSION(nexus_strings_string_to_f_real, f_real, s
 
 #undef NEXUS_INTERNAL_STRINGS_SIGNED_CONVERSION
 #undef NEXUS_INTERNAL_STRINGS_UNSIGNED_CONVERSION
+
+/* DECIMAL AMOUNTS */
+
+/* The most decimals a decimal amount can have: 10 to this power is an int64. */
+#define NEXUS_STRINGS_DECIMAL_SCALE_MAX 18U
+
+/* Bytes that hold any nexus_strings_decimal_format text, with its NUL. */
+#define NEXUS_STRINGS_DECIMAL_TEXT_CAPACITY 22U
+
+/*
+Summary: nexus_strings_decimal_unit gives 10^scale, the units in one whole.
+Errors: a scale above NEXUS_STRINGS_DECIMAL_SCALE_MAX is a programmer error
+  (asserts).
+*/
+extern uint64 nexus_strings_decimal_unit(uint32 scale);
+/*
+Summary: reads a decimal amount as a whole number of units of 10^-scale, without floating point.
+Description:
+  The text is an optional '-', one or more digits and, when scale is above 0,
+  optionally a '.' with one to scale digits. Missing decimals are zeros: at
+  scale 2 "12.5" is 1250 units. There is no '+', space, digit grouping or
+  decimal comma, and no locale.
+Params:
+  string     borrowed, NUL-terminated
+  scale      decimals of one unit, 0 to NEXUS_STRINGS_DECIMAL_SCALE_MAX (2 for cents)
+  out_units  out; written only on success
+Errors:
+  A NULL string or out_units, or a scale above the maximum, is a programmer
+  error (asserts). Returns GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER for
+  another shape, more than scale decimals included, and otherwise
+  GLOBAL_NEXUS_STRINGS_ERROR_NUMBER_OUT_OF_RANGE when int64 cannot hold the units.
+  Success is not NULL: test the result with nexus_program_errors_is_error or
+  compare its code with GLOBAL_NEXUS_ERROR_SUCCESS.
+Thread-safety: inherits the NexusError pool's synchronization policy.
+See: nexus_strings_decimal_format
+*/
+extern NEXUS_NODISCARD NexusError *nexus_strings_decimal_parse(const char *string, uint32 scale, int64 *out_units);
+
+/*
+Summary: writes units of 10^-scale as a decimal amount with exactly scale decimals.
+Description:
+  1234 at scale 2 is "12.34", -5 is "-0.05", and at scale 0 there is no '.'.
+  The text reads back through nexus_strings_decimal_parse at the same scale.
+Params:
+  string             out, caller-owned; max_string_length bytes, NUL-terminated
+  max_string_length  above 0; NEXUS_STRINGS_DECIMAL_TEXT_CAPACITY always suffices
+  scale              0 to NEXUS_STRINGS_DECIMAL_SCALE_MAX
+Returns: the length of the whole text without its NUL, snprintf-style; it was
+  cut off when that is not below max_string_length.
+Errors: a NULL string, a zero max_string_length or a scale above the maximum is
+  a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD uint_large nexus_strings_decimal_format(char *string, uint_large max_string_length, int64 units, uint32 scale);
 #undef NEXUS_INTERNAL_STRINGS_REAL_CONVERSION
 
 /*
@@ -9998,6 +10057,135 @@ Description:
   The years are 0000 to 9999. nexus_time_from_utc_datetime counts time from 1970 only, so a caller that goes on to a NexusTime checks the year.
 */
 extern boolean nexus_time_date_parse(const char *string, NexusDateTime *out_date_time);
+
+/* ------------------------------ CALENDAR DATES ------------------------------ */
+
+/*
+These read only the year, month and day of a date passed in, which must be a day
+of the proleptic Gregorian calendar in the years 0000 to 9999, as
+nexus_time_date_parse gives: anything else is a programmer error (asserts). A
+date they give out is as nexus_time_date_parse gives it: 00:00:00, precision
+NTP_SECOND, is_dst -1. No time zone is involved.
+*/
+
+/* Summary: the days of the week, in ISO 8601 order. */
+typedef enum NexusWeekday {
+  NWD_MONDAY,
+  NWD_TUESDAY,
+  NWD_WEDNESDAY,
+  NWD_THURSDAY,
+  NWD_FRIDAY,
+  NWD_SATURDAY,
+  NWD_SUNDAY,
+
+  NWD_COUNT
+} NexusWeekday;
+
+/* Bytes that hold any nexus_time_date_format text, with its NUL. */
+#define NEXUS_TIME_DATE_TEXT_CAPACITY 11U
+
+/*
+Summary: the number of days of a month, 28 to 31; also the day number of its last day.
+Errors: a month outside 1 to 12 is a programmer error (asserts, in every build).
+*/
+extern uint32 nexus_time_month_days(int32 year, uint32 month);
+/*
+Summary: the days from 1970-01-01 to date, negative before it.
+Description: dates compare, subtract and step by weeks as these numbers.
+Errors: a date that is not of the years 0000 to 9999 is a programmer error
+  (asserts).
+See: nexus_time_date_from_days
+*/
+extern int64 nexus_time_date_to_days(NexusDateTime date);
+/*
+Summary: the date that many days from 1970-01-01.
+Params: out_date  out; written only on success
+Returns: FALSE when the date is outside the years 0000 to 9999.
+Errors: a NULL out_date is a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD boolean nexus_time_date_from_days(int64 days, NexusDateTime *out_date);
+/*
+Summary: the date days later than date, earlier when days is negative.
+Params: out_date  out; written only on success
+Returns: FALSE when the result is outside the years 0000 to 9999.
+Errors: a NULL out_date is a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD boolean nexus_time_date_add_days(NexusDateTime date, int64 days, NexusDateTime *out_date);
+/*
+Summary: the same day of the month months later than date, earlier when months is negative.
+Description:
+  A month without that day gives its last day: 2026-01-31 and 1 month is
+  2026-02-28. The clamped day is what a further step starts from, so 1 month
+  twice gives 2026-03-28 where 2 months give 2026-03-31: a repeating date is
+  counted from its first one. For the last day of a month, set the day of the
+  result to nexus_time_month_days.
+Params: out_date  out; written only on success
+Returns: FALSE when the result is outside the years 0000 to 9999.
+Errors: a NULL out_date is a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD boolean nexus_time_date_add_months(NexusDateTime date, int64 months, NexusDateTime *out_date);
+/*
+Summary: the day of the week date falls on.
+Errors: a date that is not of the years 0000 to 9999 is a programmer error
+  (asserts).
+*/
+extern NexusWeekday nexus_time_date_weekday(NexusDateTime date);
+/*
+Summary: writes date as "YYYY-MM-DD", the text nexus_time_date_parse reads.
+Params:
+  string             out, caller-owned; max_string_length bytes, NUL-terminated
+  max_string_length  above 0; NEXUS_TIME_DATE_TEXT_CAPACITY always suffices
+Returns: the length of the whole text without its NUL, 10, snprintf-style; it
+  was cut off when that is not below max_string_length.
+Errors: a NULL string or a zero max_string_length is a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD uint_large nexus_time_date_format(char *string, uint_large max_string_length, NexusDateTime date);
+
+/*
+Summary: the ways of writing a date out. Each is shown as it writes 6 September 2026.
+Description:
+  A shape's pattern has dd or d, mm, mmm or mmmm and yyyy where its parts stand: dd and mm are two
+  digits, d has no leading zero, mmmm is the month's English name and mmm its first three letters.
+*/
+typedef enum NexusDateShape {
+  NDS_DAY_SHORT_MONTH_YEAR, /* 6 Sep 2026 */
+  NDS_DAY_MONTH_NAME_YEAR,  /* 6 September 2026 */
+  NDS_DAY_FIRST_DASHES,     /* 06-09-2026 */
+  NDS_DAY_FIRST_SLASHES,    /* 06/09/2026 */
+  NDS_DAY_FIRST_DOTS,       /* 06.09.2026 */
+  NDS_MONTH_FIRST_SLASHES,  /* 09/06/2026 */
+  NDS_ISO,                  /* 2026-09-06 */
+
+  NDS_COUNT
+} NexusDateShape;
+
+/* Bytes that hold any nexus_time_date_shape_format text, with its NUL: "30 September 2026" is the longest. */
+#define NEXUS_TIME_DATE_SHAPE_TEXT_CAPACITY 18U
+
+/*
+Summary: the pattern of a shape, such as "dd-mm-yyyy" for NDS_DAY_FIRST_DASHES.
+Returns: a static string.
+Errors: a shape that is none of NexusDateShape is a programmer error (asserts, in every build).
+*/
+static NEXUS_MAYBE_UNUSED const char *nexus_time_date_shape_pattern(NexusDateShape shape) {
+  static const char *const patterns[NDS_COUNT] = {"d mmm yyyy", "d mmmm yyyy", "dd-mm-yyyy", "dd/mm/yyyy", "dd.mm.yyyy", "mm/dd/yyyy", "yyyy-mm-dd"};
+
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS((uint32)shape < (uint32)NDS_COUNT, "date_shape_pattern: not a shape");
+
+  return patterns[shape];
+}
+/*
+Summary: writes date in a shape.
+Params:
+  string             out, caller-owned; max_string_length bytes, NUL-terminated
+  max_string_length  above 0; NEXUS_TIME_DATE_SHAPE_TEXT_CAPACITY always suffices
+  date               a day as under CALENDAR DATES
+Returns: the length of the whole text without its NUL, snprintf-style; it was cut off when that is
+  not below max_string_length.
+Errors: a NULL string, a zero max_string_length, a date that does not exist or a shape that is none
+  of NexusDateShape is a programmer error (asserts).
+*/
+extern NEXUS_NODISCARD uint_large nexus_time_date_shape_format(char *string, uint_large max_string_length, NexusDateTime date, NexusDateShape shape);
 
 /*
 Summary: nexus_time_datetime_parse followed by nexus_time_from_local_datetime, in one call.

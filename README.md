@@ -39,6 +39,12 @@ Nil UUID, and `nexus_identity_uuid_is_canonical` for text in the lowercase
 those, give equal keys. The word order may differ between architectures, so do
 not store the key.
 
+Calendar dates live in `nexus_time_date_*`: parse and format `YYYY-MM-DD`, count
+days from 1970-01-01, add days or months (clamped to the month's end) and find
+the weekday, with no time zone. Decimal amounts are whole numbers of units of
+10^-scale: `nexus_strings_decimal_parse` and `nexus_strings_decimal_format` read
+and write them without floating point.
+
 ## Dependencies and build
 
 On Debian 12, install the build tools and OpenSSL 3 development files with

@@ -469,6 +469,87 @@ static int nexus_test_time_date_parse(void) {
   return 0;
 }
 
+/* The date of a text the test knows to be one. */
+static NexusDateTime nexus_test_date(const char *text) {
+  NexusDateTime date;
+
+  nexus_memory_object_clear(date);
+
+  if (!nexus_time_date_parse(text, &date)) {
+    date.year = -1;
+  }
+
+  return date;
+}
+
+static boolean nexus_test_date_is(NexusDateTime date, const char *text) {
+  char       written[NEXUS_TIME_DATE_TEXT_CAPACITY];
+  uint_large length = nexus_time_date_format(written, NEXUS_SIZEOF(written), date);
+
+  return length == 10U && nexus_strings_string_equals_nullable(written, text);
+}
+
+static int nexus_test_time_date_arithmetic(void) {
+  static const char        *dates[]    = {"1970-01-01", "1969-12-31", "2000-03-01", "0000-01-01", "9999-12-31"};
+  static const int64        days[]     = {0, -1, 11017, -719528, 2932896};
+  static const NexusWeekday weekdays[] = {NWD_THURSDAY, NWD_WEDNESDAY, NWD_WEDNESDAY, NWD_SATURDAY, NWD_FRIDAY};
+  static const char        *starts[]   = {"2026-01-31", "2024-01-31", "2024-02-29", "2026-03-31", "2026-01-15", "1970-01-31", "2026-05-05"};
+  static const int64        months[]   = {1, 1, 12, -1, -13, -2, 0};
+  static const char        *results[]  = {"2026-02-28", "2024-02-29", "2025-02-28", "2026-02-28", "2024-12-15", "1969-11-30", "2026-05-05"};
+  int64                     most       = (int64)(((uint64)1U << 63U) - 1U);
+  NexusDateTime             date;
+  uint32                    index;
+
+  for (index = 0U; index < NEXUS_ARRAY_SIZE_ELEMENTS(dates); index++) {
+    date = nexus_test_date(dates[index]);
+
+    if (nexus_time_date_to_days(date) != days[index] || nexus_time_date_weekday(date) != weekdays[index]) {
+      return nexus_test_fail(430 + (int)index);
+    }
+
+    nexus_memory_object_clear(date);
+
+    if (!nexus_time_date_from_days(days[index], &date) || !nexus_test_date_is(date, dates[index]) || date.hour != 0U ||
+        date.precision != NTP_SECOND || date.is_dst != -1) {
+      return nexus_test_fail(440 + (int)index);
+    }
+  }
+
+  for (index = 0U; index < NEXUS_ARRAY_SIZE_ELEMENTS(starts); index++) {
+    if (!nexus_time_date_add_months(nexus_test_date(starts[index]), months[index], &date) || !nexus_test_date_is(date, results[index])) {
+      return nexus_test_fail(450 + (int)index);
+    }
+  }
+
+  if (!nexus_time_date_add_days(nexus_test_date("2024-02-28"), 2, &date) || !nexus_test_date_is(date, "2024-03-01")) {
+    return nexus_test_fail(460);
+  }
+
+  if (!nexus_time_date_add_days(date, -61, &date) || !nexus_test_date_is(date, "2023-12-31")) {
+    return nexus_test_fail(461);
+  }
+
+  /* Past either end of the years, and by counts that would overflow, the output is left alone. */
+  date.year = 1234;
+
+  if (nexus_time_date_from_days(2932897, &date) || nexus_time_date_from_days(-719529, &date) ||
+      nexus_time_date_add_days(nexus_test_date("9999-12-31"), 1, &date) || nexus_time_date_add_days(nexus_test_date("0000-01-01"), -1, &date) ||
+      nexus_time_date_add_days(nexus_test_date("2026-01-01"), most, &date) ||
+      nexus_time_date_add_days(nexus_test_date("2026-01-01"), -most - 1, &date) ||
+      nexus_time_date_add_months(nexus_test_date("9999-12-01"), 1, &date) || nexus_time_date_add_months(nexus_test_date("0000-01-31"), -1, &date) ||
+      nexus_time_date_add_months(nexus_test_date("2026-01-01"), most, &date) ||
+      nexus_time_date_add_months(nexus_test_date("2026-01-01"), -most - 1, &date) || date.year != 1234) {
+    return nexus_test_fail(462);
+  }
+
+  if (nexus_time_month_days(2024, 2U) != 29U || nexus_time_month_days(1900, 2U) != 28U || nexus_time_month_days(2000, 2U) != 29U ||
+      nexus_time_month_days(2026, 4U) != 30U || nexus_time_month_days(2026, 12U) != 31U) {
+    return nexus_test_fail(463);
+  }
+
+  return 0;
+}
+
 /* The unit constants are unsigned 64-bit and written in C89: the C checker reads these lines. */
 static int nexus_test_unit_constants(void) {
   uint64     nanoseconds = 5000U * NEXUS_NANOSECONDS_PER_SECOND;
@@ -4993,6 +5074,12 @@ int main(void) {
   }
 
   result = nexus_test_time_date_parse();
+
+  if (result != 0) {
+    return result;
+  }
+
+  result = nexus_test_time_date_arithmetic();
 
   if (result != 0) {
     return result;

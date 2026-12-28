@@ -392,10 +392,13 @@ NexusDateTime nexus_time_to_utc_datetime(NexusTime utc_time) {
   return date_time;
 }
 
-/* Summary: the number of days of month, 1 to 12, in year. */
-static uint32 n_time_month_days(int32 year, uint32 month) {
+uint32 nexus_time_month_days(int32 year, uint32 month) {
   static const uint8 month_days[12] = {31U, 28U, 31U, 30U, 31U, 30U, 31U, 31U, 30U, 31U, 30U, 31U};
-  boolean            is_leap        = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+  boolean            is_leap;
+
+  NEXUS_PROGRAM_PRECONDITION_ALWAYS(month >= 1U && month <= 12U, "month_days: month is not 1 to 12");
+
+  is_leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
 
   return (uint32)month_days[month - 1U] + (month == 2U && is_leap ? 1U : 0U);
 }
@@ -413,7 +416,7 @@ NexusTime nexus_time_from_utc_datetime(NexusDateTime date_time) {
     return utc_time;
   }
 
-  if (date_time.day < 1U || date_time.day > n_time_month_days(date_time.year, date_time.month)) {
+  if (date_time.day < 1U || date_time.day > nexus_time_month_days(date_time.year, date_time.month)) {
     return utc_time;
   }
 
@@ -466,12 +469,40 @@ boolean nexus_time_datetime_parse(const char *string, NexusDateTime *out_date_ti
   return TRUE;
 }
 
+/* The years a date written "YYYY-MM-DD" can have, and the days from 1970-01-01 of the first and last date in them. */
+#define N_TIME_DATE_YEAR_MAX 9999
+#define N_TIME_DATE_DAYS_MIN (-719528)
+#define N_TIME_DATE_DAYS_MAX 2932896
+
+static const char n_time_date_text_format[] = "%04d-%02u-%02u";
+
+static boolean n_time_date_exists(NexusDateTime date) {
+  boolean year_fits    = date.year >= 0 && date.year <= N_TIME_DATE_YEAR_MAX;
+  boolean month_exists = date.month >= 1U && date.month <= 12U;
+
+  return year_fits && month_exists && date.day >= 1U && date.day <= nexus_time_month_days(date.year, date.month);
+}
+
+/* A date as nexus_time_date_parse gives it. */
+static NexusDateTime n_time_date_make(int64 year, int64 month, int64 day) {
+  NexusDateTime date;
+
+  nexus_memory_object_clear(date);
+  date.year      = (int32)year;
+  date.month     = (uint8)month;
+  date.day       = (uint8)day;
+  date.precision = NTP_SECOND;
+  date.is_dst    = -1;
+
+  return date;
+}
+
 boolean nexus_time_date_parse(const char *string, NexusDateTime *out_date_time) {
   static const char shape[] = "0000-00-00";
   uint32            fields[3];
   uint32            field;
   uint32            index;
-  boolean           month_exists;
+  NexusDateTime     date;
 
   NEXUS_PROGRAM_PRECONDITION(string != NULL, "date_parse: string is NULL");
   NEXUS_PROGRAM_PRECONDITION(out_date_time != NULL, "date_parse: out_date_time is NULL");
@@ -494,20 +525,141 @@ boolean nexus_time_date_parse(const char *string, NexusDateTime *out_date_time) 
     }
   }
 
-  month_exists = fields[1] >= 1U && fields[1] <= 12U;
+  date = n_time_date_make(fields[0], fields[1], fields[2]);
 
-  if (string[index] != '\0' || !month_exists || fields[2] < 1U || fields[2] > n_time_month_days((int32)fields[0], fields[1])) {
+  if (string[index] != '\0' || !n_time_date_exists(date)) {
     return FALSE;
   }
 
-  nexus_memory_object_clear(*out_date_time);
-  out_date_time->year      = (int32)fields[0];
-  out_date_time->month     = (uint8)fields[1];
-  out_date_time->day       = (uint8)fields[2];
-  out_date_time->precision = NTP_SECOND;
-  out_date_time->is_dst    = -1;
+  *out_date_time = date;
 
   return TRUE;
+}
+
+int64 nexus_time_date_to_days(NexusDateTime date) {
+  NEXUS_PROGRAM_PRECONDITION(n_time_date_exists(date), "date_to_days: not a date of the years 0000 to 9999");
+
+  return _nexus_time_days_from_civil(date.year, date.month, date.day);
+}
+
+boolean nexus_time_date_from_days(int64 days, NexusDateTime *out_date) {
+  int64 year;
+  int64 month;
+  int64 day;
+
+  NEXUS_PROGRAM_PRECONDITION(out_date != NULL, "date_from_days: out_date is NULL");
+
+  if (days < N_TIME_DATE_DAYS_MIN || days > N_TIME_DATE_DAYS_MAX) {
+    return FALSE;
+  }
+
+  _nexus_time_civil_from_days(days, &year, &month, &day);
+  *out_date = n_time_date_make(year, month, day);
+
+  return TRUE;
+}
+
+boolean nexus_time_date_add_days(NexusDateTime date, int64 days, NexusDateTime *out_date) {
+  int64 start = nexus_time_date_to_days(date);
+
+  NEXUS_PROGRAM_PRECONDITION(out_date != NULL, "date_add_days: out_date is NULL");
+
+  /* Compared against what is left on either side, so that no count overflows. */
+  if (days < N_TIME_DATE_DAYS_MIN - start || days > N_TIME_DATE_DAYS_MAX - start) {
+    return FALSE;
+  }
+
+  return nexus_time_date_from_days(start + days, out_date);
+}
+
+boolean nexus_time_date_add_months(NexusDateTime date, int64 months, NexusDateTime *out_date) {
+  int64  start;
+  int64  last;
+  int64  year;
+  int64  month;
+  uint32 month_days;
+
+  NEXUS_PROGRAM_PRECONDITION(n_time_date_exists(date), "date_add_months: not a date of the years 0000 to 9999");
+  NEXUS_PROGRAM_PRECONDITION(out_date != NULL, "date_add_months: out_date is NULL");
+
+  /* Months are counted from January of year 0000. */
+  start = ((int64)date.year * 12) + date.month - 1;
+  last  = (N_TIME_DATE_YEAR_MAX * 12) + 11;
+
+  if (months < -start || months > last - start) {
+    return FALSE;
+  }
+
+  year       = (start + months) / 12;
+  month      = ((start + months) % 12) + 1;
+  month_days = nexus_time_month_days((int32)year, (uint32)month);
+  *out_date  = n_time_date_make(year, month, date.day < month_days ? date.day : month_days);
+
+  return TRUE;
+}
+
+NexusWeekday nexus_time_date_weekday(NexusDateTime date) {
+  /* 1970-01-01 was a Thursday, three days after a Monday; the first date of year 0000 is 719528 days before it. */
+  int64 days_from_a_monday = nexus_time_date_to_days(date) + 3 + ((int64)NWD_COUNT * 102791);
+
+  return (NexusWeekday)(days_from_a_monday % NWD_COUNT);
+}
+
+uint_large nexus_time_date_format(char *string, uint_large max_string_length, NexusDateTime date) {
+  NEXUS_PROGRAM_PRECONDITION(string != NULL, "date_format: string is NULL");
+  NEXUS_PROGRAM_PRECONDITION(max_string_length > 0U, "date_format: max_string_length is zero");
+  NEXUS_PROGRAM_PRECONDITION(n_time_date_exists(date), "date_format: not a date of the years 0000 to 9999");
+
+  return (uint_large)stbsp_snprintf(string, (int)max_string_length, n_time_date_text_format, (int)date.year, (unsigned int)date.month,
+                                    (unsigned int)date.day);
+}
+
+static const char *const n_time_month_names[] = {"January", "February", "March",     "April",   "May",      "June",
+                                                 "July",    "August",   "September", "October", "November", "December"};
+
+uint_large nexus_time_date_shape_format(char *string, uint_large max_string_length, NexusDateTime date, NexusDateShape shape) {
+  const char             *month_name;
+  uint32                  day;
+  uint32                  month;
+  int32                   year;
+  NexusStringFormatResult written = {0};
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL && max_string_length > 0U, "date_shape_format: no room to write");
+  NEXUS_PROGRAM_PRECONDITION(n_time_date_exists(date), "date_shape_format: not a date of the years 0000 to 9999");
+
+  day        = (uint32)date.day;
+  month      = (uint32)date.month;
+  year       = date.year;
+  month_name = n_time_month_names[month - 1U];
+
+  switch (shape) {
+  case NDS_DAY_SHORT_MONTH_YEAR:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%u %.3s %04d", day, month_name, year);
+    break;
+  case NDS_DAY_MONTH_NAME_YEAR:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%u %s %04d", day, month_name, year);
+    break;
+  case NDS_DAY_FIRST_DASHES:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%02u-%02u-%04d", day, month, year);
+    break;
+  case NDS_DAY_FIRST_SLASHES:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%02u/%02u/%04d", day, month, year);
+    break;
+  case NDS_DAY_FIRST_DOTS:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%02u.%02u.%04d", day, month, year);
+    break;
+  case NDS_MONTH_FIRST_SLASHES:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, "%02u/%02u/%04d", month, day, year);
+    break;
+  case NDS_ISO:
+    written = nexus_strings_string_format_with_truncation(string, max_string_length, n_time_date_text_format, year, month, day);
+    break;
+  case NDS_COUNT:
+  default:
+    NEXUS_PROGRAM_PANIC("date_shape_format: not a shape");
+  }
+
+  return written.required_length;
 }
 
 boolean nexus_time_from_local_datetime_string(const char *string, NexusTime *out_time) {

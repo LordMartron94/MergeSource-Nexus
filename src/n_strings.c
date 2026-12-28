@@ -913,3 +913,110 @@ void nexus_strings_string_builder_push_bytes(NexusStringBuilder *builder, const 
   error = nexus_strings_string_builder_append_bytes(builder, (const byte *)bytes, size);
   NEXUS_PROGRAM_CHECK(error);
 }
+
+/* A decimal amount with no decimals, and one with a point: the sign, the whole part, then the decimals at their count. */
+static const char n_strings_decimal_minus[]        = "-";
+static const char n_strings_decimal_whole_format[] = "%s%llu";
+static const char n_strings_decimal_point_format[] = "%s%llu.%0*llu";
+
+uint64 nexus_strings_decimal_unit(uint32 scale) {
+  uint64 unit = 1U;
+  uint32 index;
+
+  NEXUS_PROGRAM_PRECONDITION(scale <= NEXUS_STRINGS_DECIMAL_SCALE_MAX, "decimal_unit: scale is above the maximum");
+
+  for (index = 0U; index < scale; index++) {
+    unit *= 10U;
+  }
+
+  return unit;
+}
+
+NexusError *nexus_strings_decimal_parse(const char *string, uint32 scale, int64 *out_units) {
+  const char *digits;
+
+  uint64 magnitude = 0U;
+  uint64 limit;
+  uint64 digit;
+  uint32 decimals = 0U;
+  uint32 missing;
+  uint32 index;
+
+  boolean is_negative;
+  boolean is_past_limit = FALSE;
+  boolean has_point     = FALSE;
+  boolean has_digits;
+  boolean has_decimals;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL, "decimal_parse: string is NULL");
+  NEXUS_PROGRAM_PRECONDITION(out_units != NULL, "decimal_parse: out_units is NULL");
+  NEXUS_PROGRAM_PRECONDITION(scale <= NEXUS_STRINGS_DECIMAL_SCALE_MAX, "decimal_parse: scale is above the maximum");
+
+  is_negative = string[0] == '-';
+  digits      = string + (is_negative ? 1 : 0);
+  limit       = ((uint64)1U << 63U) - (is_negative ? 0U : 1U);
+
+  /* The whole text is read even past the limit, so that a malformed one is reported as malformed. */
+  for (index = 0U; digits[index] != '\0'; index++) {
+    if (digits[index] == '.' && !has_point && index > 0U) {
+      has_point = TRUE;
+      continue;
+    }
+
+    if (!nexus_strings_character_is_digit(digits[index])) {
+      return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, "decimal_parse: not a decimal amount");
+    }
+
+    decimals += has_point ? 1U : 0U;
+    digit = (uint64)(digits[index] - '0');
+
+    if (is_past_limit || magnitude > (limit - digit) / 10U) {
+      is_past_limit = TRUE;
+    } else {
+      magnitude = (magnitude * 10U) + digit;
+    }
+  }
+
+  has_digits   = index > 0U;
+  has_decimals = !has_point || decimals > 0U;
+
+  if (!has_digits || !has_decimals || decimals > scale) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_INVALID_NUMBER, "decimal_parse: not a decimal amount of this scale");
+  }
+
+  missing = scale - decimals;
+
+  if (is_past_limit || magnitude > limit / nexus_strings_decimal_unit(missing)) {
+    return NEXUS_PROGRAM_ERROR_FAILURE(GLOBAL_NEXUS_STRINGS_ERROR_NUMBER_OUT_OF_RANGE, "decimal_parse: the amount does not fit int64");
+  }
+
+  magnitude *= nexus_strings_decimal_unit(missing);
+
+  /* -2^63 has no positive int64, so a negative magnitude is negated one short and then lowered. */
+  *out_units = is_negative && magnitude > 0U ? -(int64)(magnitude - 1U) - 1 : (int64)magnitude;
+
+  return NEXUS_PROGRAM_ERROR_SUCCESS();
+}
+
+uint_large nexus_strings_decimal_format(char *string, uint_large max_string_length, int64 units, uint32 scale) {
+  uint64      magnitude;
+  uint64      unit;
+  const char *sign;
+  int         written;
+
+  NEXUS_PROGRAM_PRECONDITION(string != NULL, "decimal_format: string is NULL");
+  NEXUS_PROGRAM_PRECONDITION(max_string_length > 0U, "decimal_format: max_string_length is zero");
+  NEXUS_PROGRAM_PRECONDITION(scale <= NEXUS_STRINGS_DECIMAL_SCALE_MAX, "decimal_format: scale is above the maximum");
+
+  sign      = units < 0 ? n_strings_decimal_minus : "";
+  magnitude = nexus_int64_magnitude(units);
+  unit      = nexus_strings_decimal_unit(scale);
+
+  if (scale == 0U) {
+    written = stbsp_snprintf(string, (int)max_string_length, n_strings_decimal_whole_format, sign, magnitude);
+  } else {
+    written = stbsp_snprintf(string, (int)max_string_length, n_strings_decimal_point_format, sign, magnitude / unit, (int)scale, magnitude % unit);
+  }
+
+  return (uint_large)written;
+}
