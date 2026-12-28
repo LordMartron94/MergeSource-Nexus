@@ -3595,6 +3595,14 @@ static NEXUS_MAYBE_UNUSED boolean nexus_identity_uuid_is_nil(NexusUUID uuid) {
   return uuid.hi == 0U && uuid.lo == 0U ? TRUE : FALSE;
 }
 
+/*
+Summary: TRUE when first comes before second in the order of the UUIDs' text, a total order that is the same
+on every architecture, so it can break ties.
+*/
+static NEXUS_MAYBE_UNUSED boolean nexus_identity_uuid_precedes(NexusUUID first, NexusUUID second) {
+  return first.hi != second.hi ? first.hi < second.hi : first.lo < second.lo;
+}
+
 /* The words of a UUID as a NexusDataWordMap key. */
 #define NEXUS_UUID_KEY_WORDS (128U / NEXUS_ARCHITECTURE_BITS)
 

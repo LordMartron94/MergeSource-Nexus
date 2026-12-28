@@ -1512,6 +1512,17 @@ static int nexus_test_identity(void) {
     return nexus_test_fail(36);
   }
 
+  /* The high half decides first, then the low one; a UUID does not precede itself. */
+  uuid      = nexus_identity_uuid_nil();
+  uuid.lo   = 2U;
+  parsed    = nexus_identity_uuid_nil();
+  parsed.hi = 1U;
+
+  if (!nexus_identity_uuid_precedes(uuid, parsed) || nexus_identity_uuid_precedes(parsed, uuid) ||
+      !nexus_identity_uuid_precedes(nexus_identity_uuid_nil(), uuid) || nexus_identity_uuid_precedes(uuid, uuid)) {
+    return nexus_test_fail(38);
+  }
+
   return nexus_test_identity_key();
 }
 

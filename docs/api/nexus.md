@@ -4663,6 +4663,15 @@ Summary: TRUE when uuid is the Nil UUID.
 static NEXUS_MAYBE_UNUSED boolean nexus_identity_uuid_is_nil(NexusUUID uuid);
 ```
 
+### `nexus_identity_uuid_precedes`
+
+```c
+static NEXUS_MAYBE_UNUSED boolean nexus_identity_uuid_precedes(NexusUUID first, NexusUUID second);
+```
+
+TRUE when first comes before second in the order of the UUIDs' text, a total order that is the same
+on every architecture, so it can break ties.
+
 ### `NEXUS_UUID_KEY_WORDS`
 
 The words of a UUID as a NexusDataWordMap key.
