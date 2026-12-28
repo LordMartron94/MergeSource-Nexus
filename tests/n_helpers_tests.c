@@ -621,6 +621,73 @@ static void n_helpers_tests_group_signal(void) {
   nexus_process_destroy(process);
 }
 
+/* Summary: a captured signal that arrives while a child is polled, waited for or read fails none of the three. */
+static void n_helpers_tests_signalled_process(void) {
+  static const char *const once[]    = {"sh", "-c", "sleep 0.2; kill -TERM $PPID; sleep 0.2", NULL};
+  static const char *const lasting[] = {"sh", "-c", "sleep 0.2; kill -TERM $PPID; exec sleep 30", NULL};
+  static const char *const often[]   = {"sh", "-c", "sleep 0.2; i=0; while [ $i -lt 20000 ]; do kill -TERM $PPID; i=$((i + 1)); done", NULL};
+
+  NexusProcessSpawnOptions options;
+  NexusProcess            *process = NULL;
+  NexusProcessExitStatus   status;
+  NexusDataList           *said   = nexus_data_list_create(1U, 16U);
+  boolean                  exited = FALSE;
+  boolean                  polled = TRUE;
+  NexusTime                started;
+
+  OK(nexus_signals_capture(NEXUS_SIGNAL_TERMINATE));
+  options.argv              = once;
+  options.envp              = NULL;
+  options.working_directory = NULL;
+  options.stdin_mode        = NEXUS_PROCESS_STREAM_DISCARD;
+  options.stdout_mode       = NEXUS_PROCESS_STREAM_DISCARD;
+  options.stderr_mode       = NEXUS_PROCESS_STREAM_DISCARD;
+
+  OK(nexus_process_spawn(&options, &process));
+  OK(nexus_process_wait(process, 5000, &status, &exited));
+  CHECK(exited);
+  CHECK(nexus_signals_received_get(NEXUS_SIGNAL_TERMINATE));
+  nexus_process_destroy(process);
+
+  options.stdout_mode = NEXUS_PROCESS_STREAM_PIPE;
+  exited              = FALSE;
+  OK(nexus_process_spawn(&options, &process));
+  OK(nexus_process_communicate(process, NULL, 0U, said, NULL, 5000, &status, &exited));
+  CHECK(exited);
+  nexus_process_destroy(process);
+
+  /* The wait that goes on still ends at its limit. */
+  options.argv        = lasting;
+  options.stdout_mode = NEXUS_PROCESS_STREAM_DISCARD;
+  OK(nexus_process_spawn(&options, &process));
+  started = nexus_time_get_monotonic();
+  OK(nexus_process_wait(process, 600, &status, &exited));
+  CHECK(!exited);
+  CHECK(nexus_time_elapsed_get(started).nanoseconds >= 600 * (int64)NEXUS_NANOSECONDS_PER_MILLISECOND);
+  CHECK(nexus_time_elapsed_get(started).nanoseconds < 5 * (int64)NEXUS_NANOSECONDS_PER_SECOND);
+  OK(nexus_process_signal(process, NEXUS_PROCESS_SIGNAL_KILL));
+  OK(nexus_process_wait(process, 5000, &status, &exited));
+  nexus_process_destroy(process);
+
+  options.argv = often;
+  exited       = FALSE;
+  OK(nexus_process_spawn(&options, &process));
+
+  for (;;) {
+    polled = nexus_process_poll(process, &status, &exited)->code == GLOBAL_NEXUS_ERROR_SUCCESS ? TRUE : FALSE;
+
+    if (!polled || exited) {
+      break;
+    }
+  }
+
+  CHECK(polled);
+  OK(nexus_process_wait(process, 5000, &status, &exited));
+  nexus_process_destroy(process);
+  nexus_data_list_destroy(said);
+  OK(nexus_signals_release(NEXUS_SIGNAL_TERMINATE));
+}
+
 static void n_helpers_tests_shared_small(void) {
   static const char *const json_text = "{\"a\":\"b\",\"n\":1}";
   NexusDataArena           arena;
@@ -735,6 +802,7 @@ int main(void) {
   n_helpers_tests_iso8601();
   n_helpers_tests_names();
   n_helpers_tests_group_signal();
+  n_helpers_tests_signalled_process();
   n_helpers_tests_shared_small();
   n_helpers_tests_text();
   n_helpers_tests_reals();
