@@ -4677,7 +4677,7 @@ static NEXUS_INLINE boolean nexus_identity_uuid_is_nil(NexusUUID uuid);
 ### `nexus_identity_uuid_precedes`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_identity_uuid_precedes(NexusUUID first, NexusUUID second);
+static NEXUS_INLINE boolean nexus_identity_uuid_precedes(NexusUUID first, NexusUUID second);
 ```
 
 TRUE when first comes before second in the order of the UUIDs' text, a total order that is the same

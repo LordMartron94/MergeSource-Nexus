@@ -3613,7 +3613,7 @@ static NEXUS_INLINE boolean nexus_identity_uuid_is_nil(NexusUUID uuid) {
 Summary: TRUE when first comes before second in the order of the UUIDs' text, a total order that is the same
 on every architecture, so it can break ties.
 */
-static NEXUS_MAYBE_UNUSED boolean nexus_identity_uuid_precedes(NexusUUID first, NexusUUID second) {
+static NEXUS_INLINE boolean nexus_identity_uuid_precedes(NexusUUID first, NexusUUID second) {
   return first.hi != second.hi ? first.hi < second.hi : first.lo < second.lo;
 }
 
