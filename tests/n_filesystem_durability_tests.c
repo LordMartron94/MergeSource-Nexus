@@ -4,6 +4,22 @@ static void n_filesystem_durability_require(const NexusError *error) {
   NEXUS_PROGRAM_ASSERT_ALWAYS(error->code == GLOBAL_NEXUS_ERROR_SUCCESS, "unexpected failure: %s", error->message);
 }
 
+/* The durable write replaces a file whole, creates what is above it and leaves nothing beside it. */
+static void n_filesystem_durability_write_check(void) {
+  NexusPath  folder = nexus_filesystem_path_create("nexus_durable_write");
+  NexusPath  path   = nexus_filesystem_path_create("nexus_durable_write/inner/state");
+  NexusPath  left   = nexus_filesystem_path_create("nexus_durable_write/inner/state.tmp");
+  byte       read_back[8];
+  uint_large taken;
+
+  n_filesystem_durability_require(nexus_filesystem_bytes_write_durable(&path, (const byte *)"first", 5U));
+  n_filesystem_durability_require(nexus_filesystem_bytes_write_durable(&path, (const byte *)"next", 4U));
+  n_filesystem_durability_require(nexus_filesystem_bytes_read_into(&path, read_back, NEXUS_SIZEOF(read_back), &taken));
+  NEXUS_PROGRAM_ASSERT_ALWAYS(taken == 4U && nexus_memory_bytes_equal(read_back, "next", 4U), "the durable write did not replace the file");
+  NEXUS_PROGRAM_ASSERT_ALWAYS(!nexus_filesystem_path_is_present(&left), "the durable write left its temporary file");
+  n_filesystem_durability_require(nexus_filesystem_directory_delete(&folder, TRUE));
+}
+
 int main(void) {
   NexusFileHandle *first;
   NexusFileHandle *second;
@@ -13,6 +29,8 @@ int main(void) {
   uint_large       taken;
   uint_large       size;
   boolean          acquired;
+
+  n_filesystem_durability_write_check();
 
   path      = nexus_filesystem_path_create("nexus_durability_test.bin");
   directory = nexus_filesystem_path_create(".");

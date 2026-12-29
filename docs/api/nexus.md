@@ -14822,8 +14822,8 @@ so that a file that exists is never left half written.
 
 The file beside it is named path followed by .tmp. It is replaced if it is already there, is followed if it is a symbolic link, and
 is deleted again when the write fails. Two writers of one path at once are not supported; the caller serializes them. When path
-is itself a symbolic link, the link is replaced and not the file it points to. The replacement is atomic but not durable: call
-nexus_filesystem_file_sync on a handle (and nexus_filesystem_directory_sync) where a power failure must not lose it.
+is itself a symbolic link, the link is replaced and not the file it points to. The replacement is atomic but not durable: use
+nexus_filesystem_bytes_write_durable where a power failure must not lose it.
 
 **Params:**
 
@@ -14835,6 +14835,25 @@ NULL path asserts, as does NULL bytes with a length above 0; a path too long to 
 GLOBAL_NEXUS_FILESYSTEM_ERROR_FILE_SIZE_OUT_OF_RANGE; an OS error leaves the file as it was.
 
 **See:** nexus_filesystem_text_write, nexus_filesystem_bytes_append
+
+### `nexus_filesystem_bytes_write_durable`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_bytes_write_durable(const NexusPath *path, const byte *bytes, uint_large length);
+```
+
+nexus_filesystem_bytes_write that survives a power failure: the bytes are synced before the rename, and the
+folder that holds path after it.
+
+folders it has to create above path are not themselves synced.
+
+**Params:**
+
+- `bytes` may be NULL only when length is 0; length  bytes to write
+
+**Errors:** as nexus_filesystem_bytes_write. An error from syncing the folder leaves path already replaced.
+
+**See:** nexus_filesystem_bytes_write, nexus_filesystem_directory_sync
 
 ### `nexus_filesystem_bytes_append`
 

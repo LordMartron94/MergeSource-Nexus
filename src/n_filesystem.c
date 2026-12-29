@@ -2313,13 +2313,12 @@ NexusError *nexus_filesystem_file_digest(NexusHashAlgorithm algorithm, const Nex
   return error;
 }
 
-NexusError *nexus_filesystem_bytes_write(const NexusPath *path, const byte *bytes, uint_large length) {
+/* Summary: writes the file beside path and renames it over path; durable syncs it before the rename and path's folder after. */
+static NexusError *n_filesystem_bytes_replace(const NexusPath *path, const byte *bytes, uint_large length, boolean durable) {
   NexusFileHandle *file;
   NexusPath        temporary;
   NexusError      *error;
   uint_large       written;
-
-  NEXUS_PROGRAM_PRECONDITION(path != NULL && (bytes != NULL || length == 0U), "nexus_filesystem_bytes_write: NULL arguments");
 
   error = n_filesystem_temporary_path_get(path, &temporary);
 
@@ -2348,6 +2347,11 @@ NexusError *nexus_filesystem_bytes_write(const NexusPath *path, const byte *byte
     written += error->code == GLOBAL_NEXUS_ERROR_SUCCESS ? taken : 0U;
   }
 
+  /* The bytes are on the device before they are given the file's name. */
+  if (error->code == GLOBAL_NEXUS_ERROR_SUCCESS && durable) {
+    error = nexus_filesystem_file_sync(file);
+  }
+
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     (void)nexus_filesystem_file_close(file);
     (void)nexus_filesystem_file_delete(&temporary);
@@ -2368,9 +2372,29 @@ NexusError *nexus_filesystem_bytes_write(const NexusPath *path, const byte *byte
 
   if (error->code != GLOBAL_NEXUS_ERROR_SUCCESS) {
     (void)nexus_filesystem_file_delete(&temporary);
+
+    return error;
+  }
+
+  if (durable) {
+    NexusPath directory = nexus_filesystem_path_parent(path);
+
+    error = nexus_filesystem_directory_sync(&directory);
   }
 
   return error;
+}
+
+NexusError *nexus_filesystem_bytes_write(const NexusPath *path, const byte *bytes, uint_large length) {
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && (bytes != NULL || length == 0U), "nexus_filesystem_bytes_write: NULL arguments");
+
+  return n_filesystem_bytes_replace(path, bytes, length, FALSE);
+}
+
+NexusError *nexus_filesystem_bytes_write_durable(const NexusPath *path, const byte *bytes, uint_large length) {
+  NEXUS_PROGRAM_PRECONDITION(path != NULL && (bytes != NULL || length == 0U), "nexus_filesystem_bytes_write_durable: NULL arguments");
+
+  return n_filesystem_bytes_replace(path, bytes, length, TRUE);
 }
 
 NexusError *nexus_filesystem_text_write(const NexusPath *path, const char *text, uint_large length) {
