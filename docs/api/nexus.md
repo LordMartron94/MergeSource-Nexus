@@ -199,10 +199,21 @@ storage isolation only -- it does not make shared objects atomic and runs no per
 
 mark a header-defined definition a translation unit need not call.
 
-Chiefly the static header-inlined helpers the BITS and BYTES sections are
-full of (Inlining convention). Without it, a translation unit that calls
-only some of them warns under -Wall's -Wunused-function for each it does
-not call.
+For a variable, a parameter or a function of one source file that is not used
+in every build. A function defined in a header takes NEXUS_INLINE.
+
+### `NEXUS_INLINE`
+
+```c
+#define NEXUS_INLINE __inline__ __attribute__((unused))
+```
+
+mark a static function defined in a header, so that a translation unit which does not call it does not compile it.
+
+Written after static: static NEXUS_INLINE int32 f(void). At -O0 a plain static
+function is compiled by every translation unit that includes it, called or
+not. Stands in for NEXUS_MAYBE_UNUSED on functions, whose warning it silences
+too; variables and parameters take that one, since they cannot be inline.
 
 ### `NEXUS_FORCE_INLINE`
 
@@ -364,7 +375,7 @@ serialize / deserialize a uint128 to and from 16 bytes in the named order.
 ### `nexus_uint128_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_uint128_compare(uint128 value_a, uint128 value_b);
+static NEXUS_INLINE boolean nexus_uint128_compare(uint128 value_a, uint128 value_b);
 ```
 
 ### `nexus_int64_magnitude`
@@ -623,7 +634,7 @@ typedef double f_real;
 Summary: nexus_int64_add adds into out_sum; FALSE, leaving it alone, for a sum outside int64.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_int64_add(int64 left, int64 right, int64 *out_sum);
+static NEXUS_INLINE boolean nexus_int64_add(int64 left, int64 right, int64 *out_sum);
 ```
 
 ### `TIMESTAMP_MAX_VAL`
@@ -1533,7 +1544,7 @@ is linked in, so a capacity-reached result never has a stale contained_error.
 ### `nexus_program_errors_is_error`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_program_errors_is_error(NexusError *error, NexusErrorCode code);
+static NEXUS_INLINE boolean nexus_program_errors_is_error(NexusError *error, NexusErrorCode code);
 ```
 
 true if error->code equals code.
@@ -2262,7 +2273,7 @@ when size is zero.
 ### `nexus_memory_ranges_overlap`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_memory_ranges_overlap(const void *first, size_t first_bytes, const void *second, size_t second_bytes);
+static NEXUS_INLINE boolean nexus_memory_ranges_overlap(const void *first, size_t first_bytes, const void *second, size_t second_bytes);
 ```
 
 tells whether two byte ranges share at least one byte.
@@ -2281,7 +2292,7 @@ tells whether two byte ranges share at least one byte.
 ### `nexus_memory_span_validate`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_memory_span_validate(const void *elements, size_t count, size_t element_size, size_t *out_bytes);
+static NEXUS_INLINE boolean nexus_memory_span_validate(const void *elements, size_t count, size_t element_size, size_t *out_bytes);
 ```
 
 accepts an array of count elements whose byte span is representable.
@@ -3089,7 +3100,7 @@ error. Returns the source's error chain, wrapped with this call site. Discard ou
 ### `nexus_random_splitmix64_next`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_random_splitmix64_next(uint64 *state);
+static NEXUS_INLINE uint64 nexus_random_splitmix64_next(uint64 *state);
 ```
 
 advances a bare SplitMix64 state and returns its next word.
@@ -3118,7 +3129,7 @@ error returns. Not for secrets.
 ### `nexus_random_real64_from_uint64`
 
 ```c
-static NEXUS_MAYBE_UNUSED real64 nexus_random_real64_from_uint64(uint64 word);
+static NEXUS_INLINE real64 nexus_random_real64_from_uint64(uint64 word);
 ```
 
 maps a uniform word to \[0, 1) exactly as the real64 draws do.
@@ -4660,7 +4671,7 @@ returns the all-one Max UUID.
 Summary: TRUE when uuid is the Nil UUID.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_identity_uuid_is_nil(NexusUUID uuid);
+static NEXUS_INLINE boolean nexus_identity_uuid_is_nil(NexusUUID uuid);
 ```
 
 ### `NEXUS_UUID_KEY_WORDS`
@@ -4674,7 +4685,7 @@ The words of a UUID as a NexusDataWordMap key.
 ### `nexus_identity_uuid_key_write`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_identity_uuid_key_write(NexusUUID uuid, uint_large out_key[NEXUS_UUID_KEY_WORDS]);
+static NEXUS_INLINE void nexus_identity_uuid_key_write(NexusUUID uuid, uint_large out_key[NEXUS_UUID_KEY_WORDS]);
 ```
 
 writes uuid as the key of a word map with NEXUS_UUID_KEY_WORDS key words.
@@ -4966,241 +4977,241 @@ uniqueness algorithm. Callers own collision, privacy, and ordering semantics.
 ### `nexus_bits_uint32_from_real32`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_from_real32(real32 value);
+static NEXUS_INLINE uint32 nexus_bits_uint32_from_real32(real32 value);
 ```
 
 ### `nexus_bits_real32_from_uint32`
 
 ```c
-static NEXUS_MAYBE_UNUSED real32 nexus_bits_real32_from_uint32(uint32 bits);
+static NEXUS_INLINE real32 nexus_bits_real32_from_uint32(uint32 bits);
 ```
 
 ### `nexus_bits_uint64_from_real64`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_from_real64(real64 value);
+static NEXUS_INLINE uint64 nexus_bits_uint64_from_real64(real64 value);
 ```
 
 ### `nexus_bits_real64_from_uint64`
 
 ```c
-static NEXUS_MAYBE_UNUSED real64 nexus_bits_real64_from_uint64(uint64 bits);
+static NEXUS_INLINE real64 nexus_bits_real64_from_uint64(uint64 bits);
 ```
 
 ### `nexus_bits_uint32_from_f_real`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_from_f_real(f_real value);
+static NEXUS_INLINE uint32 nexus_bits_uint32_from_f_real(f_real value);
 ```
 
 ### `nexus_bits_uint64_from_f_real`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_from_f_real(f_real value);
+static NEXUS_INLINE uint64 nexus_bits_uint64_from_f_real(f_real value);
 ```
 
 ### `nexus_bits_f_real_from_uint32`
 
 ```c
-static NEXUS_MAYBE_UNUSED f_real nexus_bits_f_real_from_uint32(uint32 bits);
+static NEXUS_INLINE f_real nexus_bits_f_real_from_uint32(uint32 bits);
 ```
 
 ### `nexus_bits_f_real_from_uint64`
 
 ```c
-static NEXUS_MAYBE_UNUSED f_real nexus_bits_f_real_from_uint64(uint64 bits);
+static NEXUS_INLINE f_real nexus_bits_f_real_from_uint64(uint64 bits);
 ```
 
 ### `nexus_bits_uint16_to_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint16_to_bytes_lsb(byte *out, uint16 value);
+static NEXUS_INLINE void nexus_bits_uint16_to_bytes_lsb(byte *out, uint16 value);
 ```
 
 ### `nexus_bits_uint32_to_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint32_to_bytes_lsb(byte *out, uint32 value);
+static NEXUS_INLINE void nexus_bits_uint32_to_bytes_lsb(byte *out, uint32 value);
 ```
 
 ### `nexus_bits_uint64_to_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint64_to_bytes_lsb(byte *out, uint64 value);
+static NEXUS_INLINE void nexus_bits_uint64_to_bytes_lsb(byte *out, uint64 value);
 ```
 
 ### `nexus_bits_int16_to_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_int16_to_bytes_lsb(byte *out, int16 value);
+static NEXUS_INLINE void nexus_bits_int16_to_bytes_lsb(byte *out, int16 value);
 ```
 
 ### `nexus_bits_int32_to_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_int32_to_bytes_lsb(byte *out, int32 value);
+static NEXUS_INLINE void nexus_bits_int32_to_bytes_lsb(byte *out, int32 value);
 ```
 
 ### `nexus_bits_int64_to_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_int64_to_bytes_lsb(byte *out, int64 value);
+static NEXUS_INLINE void nexus_bits_int64_to_bytes_lsb(byte *out, int64 value);
 ```
 
 ### `nexus_bits_real32_to_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_real32_to_bytes_lsb(byte *out, real32 value);
+static NEXUS_INLINE void nexus_bits_real32_to_bytes_lsb(byte *out, real32 value);
 ```
 
 ### `nexus_bits_real64_to_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_real64_to_bytes_lsb(byte *out, real64 value);
+static NEXUS_INLINE void nexus_bits_real64_to_bytes_lsb(byte *out, real64 value);
 ```
 
 ### `nexus_bits_uint16_from_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_uint16_from_bytes_lsb(const byte *bytes);
+static NEXUS_INLINE uint16 nexus_bits_uint16_from_bytes_lsb(const byte *bytes);
 ```
 
 ### `nexus_bits_uint32_from_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_from_bytes_lsb(const byte *bytes);
+static NEXUS_INLINE uint32 nexus_bits_uint32_from_bytes_lsb(const byte *bytes);
 ```
 
 ### `nexus_bits_uint64_from_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_from_bytes_lsb(const byte *bytes);
+static NEXUS_INLINE uint64 nexus_bits_uint64_from_bytes_lsb(const byte *bytes);
 ```
 
 ### `nexus_bits_int16_from_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED int16 nexus_bits_int16_from_bytes_lsb(const byte *bytes);
+static NEXUS_INLINE int16 nexus_bits_int16_from_bytes_lsb(const byte *bytes);
 ```
 
 ### `nexus_bits_int32_from_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_bits_int32_from_bytes_lsb(const byte *bytes);
+static NEXUS_INLINE int32 nexus_bits_int32_from_bytes_lsb(const byte *bytes);
 ```
 
 ### `nexus_bits_int64_from_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED int64 nexus_bits_int64_from_bytes_lsb(const byte *bytes);
+static NEXUS_INLINE int64 nexus_bits_int64_from_bytes_lsb(const byte *bytes);
 ```
 
 ### `nexus_bits_real32_from_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED real32 nexus_bits_real32_from_bytes_lsb(const byte *bytes);
+static NEXUS_INLINE real32 nexus_bits_real32_from_bytes_lsb(const byte *bytes);
 ```
 
 ### `nexus_bits_real64_from_bytes_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED real64 nexus_bits_real64_from_bytes_lsb(const byte *bytes);
+static NEXUS_INLINE real64 nexus_bits_real64_from_bytes_lsb(const byte *bytes);
 ```
 
 ### `nexus_bits_uint16_to_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint16_to_bytes_msb(byte *out, uint16 value);
+static NEXUS_INLINE void nexus_bits_uint16_to_bytes_msb(byte *out, uint16 value);
 ```
 
 ### `nexus_bits_uint32_to_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint32_to_bytes_msb(byte *out, uint32 value);
+static NEXUS_INLINE void nexus_bits_uint32_to_bytes_msb(byte *out, uint32 value);
 ```
 
 ### `nexus_bits_uint64_to_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint64_to_bytes_msb(byte *out, uint64 value);
+static NEXUS_INLINE void nexus_bits_uint64_to_bytes_msb(byte *out, uint64 value);
 ```
 
 ### `nexus_bits_int16_to_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_int16_to_bytes_msb(byte *out, int16 value);
+static NEXUS_INLINE void nexus_bits_int16_to_bytes_msb(byte *out, int16 value);
 ```
 
 ### `nexus_bits_int32_to_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_int32_to_bytes_msb(byte *out, int32 value);
+static NEXUS_INLINE void nexus_bits_int32_to_bytes_msb(byte *out, int32 value);
 ```
 
 ### `nexus_bits_int64_to_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_int64_to_bytes_msb(byte *out, int64 value);
+static NEXUS_INLINE void nexus_bits_int64_to_bytes_msb(byte *out, int64 value);
 ```
 
 ### `nexus_bits_real32_to_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_real32_to_bytes_msb(byte *out, real32 value);
+static NEXUS_INLINE void nexus_bits_real32_to_bytes_msb(byte *out, real32 value);
 ```
 
 ### `nexus_bits_real64_to_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_real64_to_bytes_msb(byte *out, real64 value);
+static NEXUS_INLINE void nexus_bits_real64_to_bytes_msb(byte *out, real64 value);
 ```
 
 ### `nexus_bits_uint16_from_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_uint16_from_bytes_msb(const byte *bytes);
+static NEXUS_INLINE uint16 nexus_bits_uint16_from_bytes_msb(const byte *bytes);
 ```
 
 ### `nexus_bits_uint32_from_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_from_bytes_msb(const byte *bytes);
+static NEXUS_INLINE uint32 nexus_bits_uint32_from_bytes_msb(const byte *bytes);
 ```
 
 ### `nexus_bits_uint64_from_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_from_bytes_msb(const byte *bytes);
+static NEXUS_INLINE uint64 nexus_bits_uint64_from_bytes_msb(const byte *bytes);
 ```
 
 ### `nexus_bits_int16_from_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED int16 nexus_bits_int16_from_bytes_msb(const byte *bytes);
+static NEXUS_INLINE int16 nexus_bits_int16_from_bytes_msb(const byte *bytes);
 ```
 
 ### `nexus_bits_int32_from_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_bits_int32_from_bytes_msb(const byte *bytes);
+static NEXUS_INLINE int32 nexus_bits_int32_from_bytes_msb(const byte *bytes);
 ```
 
 ### `nexus_bits_int64_from_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED int64 nexus_bits_int64_from_bytes_msb(const byte *bytes);
+static NEXUS_INLINE int64 nexus_bits_int64_from_bytes_msb(const byte *bytes);
 ```
 
 ### `nexus_bits_real32_from_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED real32 nexus_bits_real32_from_bytes_msb(const byte *bytes);
+static NEXUS_INLINE real32 nexus_bits_real32_from_bytes_msb(const byte *bytes);
 ```
 
 ### `nexus_bits_real64_from_bytes_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED real64 nexus_bits_real64_from_bytes_msb(const byte *bytes);
+static NEXUS_INLINE real64 nexus_bits_real64_from_bytes_msb(const byte *bytes);
 ```
 
 ## CONFIGURED BYTE READER
@@ -5251,7 +5262,7 @@ value = nexus_bits_reader_uint32_read(&reader, bytes + offset);
 ### `nexus_bits_reader_initialize`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_reader_initialize(NexusByteReader *reader, NexusByteOrder byte_order);
+static NEXUS_INLINE void nexus_bits_reader_initialize(NexusByteReader *reader, NexusByteOrder byte_order);
 ```
 
 initialize a byte reader with the byte order used by all its reads.
@@ -5259,7 +5270,7 @@ initialize a byte reader with the byte order used by all its reads.
 ### `nexus_bits_reader_uint16_read`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_reader_uint16_read(const NexusByteReader *reader, const byte *bytes);
+static NEXUS_INLINE uint16 nexus_bits_reader_uint16_read(const NexusByteReader *reader, const byte *bytes);
 ```
 
 read a uint16 using the reader's configured byte order.
@@ -5267,7 +5278,7 @@ read a uint16 using the reader's configured byte order.
 ### `nexus_bits_reader_uint32_read`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_reader_uint32_read(const NexusByteReader *reader, const byte *bytes);
+static NEXUS_INLINE uint32 nexus_bits_reader_uint32_read(const NexusByteReader *reader, const byte *bytes);
 ```
 
 read a uint32 using the reader's configured byte order.
@@ -5275,7 +5286,7 @@ read a uint32 using the reader's configured byte order.
 ### `nexus_bits_reader_uint64_read`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_reader_uint64_read(const NexusByteReader *reader, const byte *bytes);
+static NEXUS_INLINE uint64 nexus_bits_reader_uint64_read(const NexusByteReader *reader, const byte *bytes);
 ```
 
 read a uint64 using the reader's configured byte order.
@@ -5283,7 +5294,7 @@ read a uint64 using the reader's configured byte order.
 ### `nexus_bits_reader_int16_read`
 
 ```c
-static NEXUS_MAYBE_UNUSED int16 nexus_bits_reader_int16_read(const NexusByteReader *reader, const byte *bytes);
+static NEXUS_INLINE int16 nexus_bits_reader_int16_read(const NexusByteReader *reader, const byte *bytes);
 ```
 
 read a int16 using the reader's configured byte order.
@@ -5291,7 +5302,7 @@ read a int16 using the reader's configured byte order.
 ### `nexus_bits_reader_int32_read`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_bits_reader_int32_read(const NexusByteReader *reader, const byte *bytes);
+static NEXUS_INLINE int32 nexus_bits_reader_int32_read(const NexusByteReader *reader, const byte *bytes);
 ```
 
 read a int32 using the reader's configured byte order.
@@ -5299,7 +5310,7 @@ read a int32 using the reader's configured byte order.
 ### `nexus_bits_reader_int64_read`
 
 ```c
-static NEXUS_MAYBE_UNUSED int64 nexus_bits_reader_int64_read(const NexusByteReader *reader, const byte *bytes);
+static NEXUS_INLINE int64 nexus_bits_reader_int64_read(const NexusByteReader *reader, const byte *bytes);
 ```
 
 read a int64 using the reader's configured byte order.
@@ -5307,7 +5318,7 @@ read a int64 using the reader's configured byte order.
 ### `nexus_bits_reader_real32_read`
 
 ```c
-static NEXUS_MAYBE_UNUSED real32 nexus_bits_reader_real32_read(const NexusByteReader *reader, const byte *bytes);
+static NEXUS_INLINE real32 nexus_bits_reader_real32_read(const NexusByteReader *reader, const byte *bytes);
 ```
 
 read a real32 using the reader's configured byte order.
@@ -5315,7 +5326,7 @@ read a real32 using the reader's configured byte order.
 ### `nexus_bits_reader_real64_read`
 
 ```c
-static NEXUS_MAYBE_UNUSED real64 nexus_bits_reader_real64_read(const NexusByteReader *reader, const byte *bytes);
+static NEXUS_INLINE real64 nexus_bits_reader_real64_read(const NexusByteReader *reader, const byte *bytes);
 ```
 
 read a real64 using the reader's configured byte order.
@@ -5323,7 +5334,7 @@ read a real64 using the reader's configured byte order.
 ### `nexus_bits_uint8_get_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_bits_uint8_get_lsb(uint8 value, uint32 bit_index);
+static NEXUS_INLINE boolean nexus_bits_uint8_get_lsb(uint8 value, uint32 bit_index);
 ```
 
 read a uint8 bit; index 0 is the LSB.
@@ -5331,7 +5342,7 @@ read a uint8 bit; index 0 is the LSB.
 ### `nexus_bits_uint8_set_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint8 nexus_bits_uint8_set_lsb(uint8 value, uint32 bit_index, boolean bit_value);
+static NEXUS_INLINE uint8 nexus_bits_uint8_set_lsb(uint8 value, uint32 bit_index, boolean bit_value);
 ```
 
 set or clear a uint8 bit; index 0 is the LSB.
@@ -5339,7 +5350,7 @@ set or clear a uint8 bit; index 0 is the LSB.
 ### `nexus_bits_uint16_get_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_bits_uint16_get_lsb(uint16 value, uint32 bit_index);
+static NEXUS_INLINE boolean nexus_bits_uint16_get_lsb(uint16 value, uint32 bit_index);
 ```
 
 read a uint16 bit; index 0 is the LSB.
@@ -5347,7 +5358,7 @@ read a uint16 bit; index 0 is the LSB.
 ### `nexus_bits_uint16_set_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_uint16_set_lsb(uint16 value, uint32 bit_index, boolean bit_value);
+static NEXUS_INLINE uint16 nexus_bits_uint16_set_lsb(uint16 value, uint32 bit_index, boolean bit_value);
 ```
 
 set or clear a uint16 bit; index 0 is the LSB.
@@ -5355,7 +5366,7 @@ set or clear a uint16 bit; index 0 is the LSB.
 ### `nexus_bits_uint32_get_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_bits_uint32_get_lsb(uint32 value, uint32 bit_index);
+static NEXUS_INLINE boolean nexus_bits_uint32_get_lsb(uint32 value, uint32 bit_index);
 ```
 
 read a uint32 bit; index 0 is the LSB.
@@ -5363,7 +5374,7 @@ read a uint32 bit; index 0 is the LSB.
 ### `nexus_bits_uint32_set_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_set_lsb(uint32 value, uint32 bit_index, boolean bit_value);
+static NEXUS_INLINE uint32 nexus_bits_uint32_set_lsb(uint32 value, uint32 bit_index, boolean bit_value);
 ```
 
 set or clear a uint32 bit; index 0 is the LSB.
@@ -5371,7 +5382,7 @@ set or clear a uint32 bit; index 0 is the LSB.
 ### `nexus_bits_uint64_get_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_bits_uint64_get_lsb(uint64 value, uint32 bit_index);
+static NEXUS_INLINE boolean nexus_bits_uint64_get_lsb(uint64 value, uint32 bit_index);
 ```
 
 read a uint64 bit; index 0 is the LSB.
@@ -5379,7 +5390,7 @@ read a uint64 bit; index 0 is the LSB.
 ### `nexus_bits_uint64_set_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_set_lsb(uint64 value, uint32 bit_index, boolean bit_value);
+static NEXUS_INLINE uint64 nexus_bits_uint64_set_lsb(uint64 value, uint32 bit_index, boolean bit_value);
 ```
 
 set or clear a uint64 bit; index 0 is the LSB.
@@ -5387,7 +5398,7 @@ set or clear a uint64 bit; index 0 is the LSB.
 ### `nexus_bits_uint_large_get_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_bits_uint_large_get_lsb(uint_large value, uint32 bit_index);
+static NEXUS_INLINE boolean nexus_bits_uint_large_get_lsb(uint_large value, uint32 bit_index);
 ```
 
 read a uint_large bit; index 0 is the LSB.
@@ -5395,7 +5406,7 @@ read a uint_large bit; index 0 is the LSB.
 ### `nexus_bits_uint_large_set_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_bits_uint_large_set_lsb(uint_large value, uint32 bit_index, boolean bit_value);
+static NEXUS_INLINE uint_large nexus_bits_uint_large_set_lsb(uint_large value, uint32 bit_index, boolean bit_value);
 ```
 
 set or clear a uint_large bit; index 0 is the LSB.
@@ -5403,7 +5414,7 @@ set or clear a uint_large bit; index 0 is the LSB.
 ### `nexus_bits_uint8_get_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_bits_uint8_get_msb(uint8 value, uint32 bit_index);
+static NEXUS_INLINE boolean nexus_bits_uint8_get_msb(uint8 value, uint32 bit_index);
 ```
 
 read a uint8 bit; index 0 is the MSB.
@@ -5411,7 +5422,7 @@ read a uint8 bit; index 0 is the MSB.
 ### `nexus_bits_uint8_set_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint8 nexus_bits_uint8_set_msb(uint8 value, uint32 bit_index, boolean bit_value);
+static NEXUS_INLINE uint8 nexus_bits_uint8_set_msb(uint8 value, uint32 bit_index, boolean bit_value);
 ```
 
 set or clear a uint8 bit; index 0 is the MSB.
@@ -5419,7 +5430,7 @@ set or clear a uint8 bit; index 0 is the MSB.
 ### `nexus_bits_uint16_get_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_bits_uint16_get_msb(uint16 value, uint32 bit_index);
+static NEXUS_INLINE boolean nexus_bits_uint16_get_msb(uint16 value, uint32 bit_index);
 ```
 
 read a uint16 bit; index 0 is the MSB.
@@ -5427,7 +5438,7 @@ read a uint16 bit; index 0 is the MSB.
 ### `nexus_bits_uint16_set_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_uint16_set_msb(uint16 value, uint32 bit_index, boolean bit_value);
+static NEXUS_INLINE uint16 nexus_bits_uint16_set_msb(uint16 value, uint32 bit_index, boolean bit_value);
 ```
 
 set or clear a uint16 bit; index 0 is the MSB.
@@ -5435,7 +5446,7 @@ set or clear a uint16 bit; index 0 is the MSB.
 ### `nexus_bits_uint32_get_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_bits_uint32_get_msb(uint32 value, uint32 bit_index);
+static NEXUS_INLINE boolean nexus_bits_uint32_get_msb(uint32 value, uint32 bit_index);
 ```
 
 read a uint32 bit; index 0 is the MSB.
@@ -5443,7 +5454,7 @@ read a uint32 bit; index 0 is the MSB.
 ### `nexus_bits_uint32_set_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_set_msb(uint32 value, uint32 bit_index, boolean bit_value);
+static NEXUS_INLINE uint32 nexus_bits_uint32_set_msb(uint32 value, uint32 bit_index, boolean bit_value);
 ```
 
 set or clear a uint32 bit; index 0 is the MSB.
@@ -5451,7 +5462,7 @@ set or clear a uint32 bit; index 0 is the MSB.
 ### `nexus_bits_uint64_get_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_bits_uint64_get_msb(uint64 value, uint32 bit_index);
+static NEXUS_INLINE boolean nexus_bits_uint64_get_msb(uint64 value, uint32 bit_index);
 ```
 
 read a uint64 bit; index 0 is the MSB.
@@ -5459,7 +5470,7 @@ read a uint64 bit; index 0 is the MSB.
 ### `nexus_bits_uint64_set_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_set_msb(uint64 value, uint32 bit_index, boolean bit_value);
+static NEXUS_INLINE uint64 nexus_bits_uint64_set_msb(uint64 value, uint32 bit_index, boolean bit_value);
 ```
 
 set or clear a uint64 bit; index 0 is the MSB.
@@ -5467,7 +5478,7 @@ set or clear a uint64 bit; index 0 is the MSB.
 ### `nexus_bits_uint_large_get_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_bits_uint_large_get_msb(uint_large value, uint32 bit_index);
+static NEXUS_INLINE boolean nexus_bits_uint_large_get_msb(uint_large value, uint32 bit_index);
 ```
 
 read a uint_large bit; index 0 is the MSB.
@@ -5475,7 +5486,7 @@ read a uint_large bit; index 0 is the MSB.
 ### `nexus_bits_uint_large_set_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_bits_uint_large_set_msb(uint_large value, uint32 bit_index, boolean bit_value);
+static NEXUS_INLINE uint_large nexus_bits_uint_large_set_msb(uint_large value, uint32 bit_index, boolean bit_value);
 ```
 
 set or clear a uint_large bit; index 0 is the MSB.
@@ -5485,243 +5496,241 @@ set or clear a uint_large bit; index 0 is the MSB.
 ### `nexus_bits_uint16_lo_u8`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint8 nexus_bits_uint16_lo_u8(uint16 value);
+static NEXUS_INLINE uint8 nexus_bits_uint16_lo_u8(uint16 value);
 ```
 
 ### `nexus_bits_uint16_hi_u8`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint8 nexus_bits_uint16_hi_u8(uint16 value);
+static NEXUS_INLINE uint8 nexus_bits_uint16_hi_u8(uint16 value);
 ```
 
 ### `nexus_bits_uint32_lo_u16`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_uint32_lo_u16(uint32 value);
+static NEXUS_INLINE uint16 nexus_bits_uint32_lo_u16(uint32 value);
 ```
 
 ### `nexus_bits_uint32_hi_u16`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_uint32_hi_u16(uint32 value);
+static NEXUS_INLINE uint16 nexus_bits_uint32_hi_u16(uint32 value);
 ```
 
 ### `nexus_bits_uint64_lo_u32`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint64_lo_u32(uint64 value);
+static NEXUS_INLINE uint32 nexus_bits_uint64_lo_u32(uint64 value);
 ```
 
 ### `nexus_bits_uint64_hi_u32`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint64_hi_u32(uint64 value);
+static NEXUS_INLINE uint32 nexus_bits_uint64_hi_u32(uint64 value);
 ```
 
 ### `nexus_bits_uint16_pack_2u8_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_uint16_pack_2u8_lsb(uint8 b0, uint8 b1);
+static NEXUS_INLINE uint16 nexus_bits_uint16_pack_2u8_lsb(uint8 b0, uint8 b1);
 ```
 
 ### `nexus_bits_uint16_pack_2u8_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_uint16_pack_2u8_msb(uint8 b0, uint8 b1);
+static NEXUS_INLINE uint16 nexus_bits_uint16_pack_2u8_msb(uint8 b0, uint8 b1);
 ```
 
 ### `nexus_bits_uint16_unpack_2u8_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint16_unpack_2u8_lsb(uint16 value, uint8 *out_b0, uint8 *out_b1);
+static NEXUS_INLINE void nexus_bits_uint16_unpack_2u8_lsb(uint16 value, uint8 *out_b0, uint8 *out_b1);
 ```
 
 ### `nexus_bits_uint16_unpack_2u8_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint16_unpack_2u8_msb(uint16 value, uint8 *out_b0, uint8 *out_b1);
+static NEXUS_INLINE void nexus_bits_uint16_unpack_2u8_msb(uint16 value, uint8 *out_b0, uint8 *out_b1);
 ```
 
 ### `nexus_bits_uint32_pack_2u16_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_pack_2u16_lsb(uint16 w0, uint16 w1);
+static NEXUS_INLINE uint32 nexus_bits_uint32_pack_2u16_lsb(uint16 w0, uint16 w1);
 ```
 
 ### `nexus_bits_uint32_pack_2u16_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_pack_2u16_msb(uint16 w0, uint16 w1);
+static NEXUS_INLINE uint32 nexus_bits_uint32_pack_2u16_msb(uint16 w0, uint16 w1);
 ```
 
 ### `nexus_bits_uint32_unpack_2u16_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint32_unpack_2u16_lsb(uint32 value, uint16 *out_w0, uint16 *out_w1);
+static NEXUS_INLINE void nexus_bits_uint32_unpack_2u16_lsb(uint32 value, uint16 *out_w0, uint16 *out_w1);
 ```
 
 ### `nexus_bits_uint32_unpack_2u16_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint32_unpack_2u16_msb(uint32 value, uint16 *out_w0, uint16 *out_w1);
+static NEXUS_INLINE void nexus_bits_uint32_unpack_2u16_msb(uint32 value, uint16 *out_w0, uint16 *out_w1);
 ```
 
 ### `nexus_bits_uint32_pack_4u8_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_pack_4u8_lsb(uint8 b0, uint8 b1, uint8 b2, uint8 b3);
+static NEXUS_INLINE uint32 nexus_bits_uint32_pack_4u8_lsb(uint8 b0, uint8 b1, uint8 b2, uint8 b3);
 ```
 
 ### `nexus_bits_uint32_pack_4u8_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_pack_4u8_msb(uint8 b0, uint8 b1, uint8 b2, uint8 b3);
+static NEXUS_INLINE uint32 nexus_bits_uint32_pack_4u8_msb(uint8 b0, uint8 b1, uint8 b2, uint8 b3);
 ```
 
 ### `nexus_bits_uint32_unpack_4u8_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint32_unpack_4u8_lsb(uint32 value, uint8 *out_b0, uint8 *out_b1, uint8 *out_b2,
-                                                                uint8 *out_b3);
+static NEXUS_INLINE void nexus_bits_uint32_unpack_4u8_lsb(uint32 value, uint8 *out_b0, uint8 *out_b1, uint8 *out_b2, uint8 *out_b3);
 ```
 
 ### `nexus_bits_uint32_unpack_4u8_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint32_unpack_4u8_msb(uint32 value, uint8 *out_b0, uint8 *out_b1, uint8 *out_b2,
-                                                                uint8 *out_b3);
+static NEXUS_INLINE void nexus_bits_uint32_unpack_4u8_msb(uint32 value, uint8 *out_b0, uint8 *out_b1, uint8 *out_b2, uint8 *out_b3);
 ```
 
 ### `nexus_bits_uint64_pack_2u32_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_pack_2u32_lsb(uint32 d0, uint32 d1);
+static NEXUS_INLINE uint64 nexus_bits_uint64_pack_2u32_lsb(uint32 d0, uint32 d1);
 ```
 
 ### `nexus_bits_uint64_pack_2u32_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_pack_2u32_msb(uint32 d0, uint32 d1);
+static NEXUS_INLINE uint64 nexus_bits_uint64_pack_2u32_msb(uint32 d0, uint32 d1);
 ```
 
 ### `nexus_bits_uint64_unpack_2u32_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint64_unpack_2u32_lsb(uint64 value, uint32 *out_d0, uint32 *out_d1);
+static NEXUS_INLINE void nexus_bits_uint64_unpack_2u32_lsb(uint64 value, uint32 *out_d0, uint32 *out_d1);
 ```
 
 ### `nexus_bits_uint64_unpack_2u32_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint64_unpack_2u32_msb(uint64 value, uint32 *out_d0, uint32 *out_d1);
+static NEXUS_INLINE void nexus_bits_uint64_unpack_2u32_msb(uint64 value, uint32 *out_d0, uint32 *out_d1);
 ```
 
 ### `nexus_bits_uint64_pack_4u16_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_pack_4u16_lsb(uint16 w0, uint16 w1, uint16 w2, uint16 w3);
+static NEXUS_INLINE uint64 nexus_bits_uint64_pack_4u16_lsb(uint16 w0, uint16 w1, uint16 w2, uint16 w3);
 ```
 
 ### `nexus_bits_uint64_pack_4u16_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_pack_4u16_msb(uint16 w0, uint16 w1, uint16 w2, uint16 w3);
+static NEXUS_INLINE uint64 nexus_bits_uint64_pack_4u16_msb(uint16 w0, uint16 w1, uint16 w2, uint16 w3);
 ```
 
 ### `nexus_bits_uint64_unpack_4u16_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint64_unpack_4u16_lsb(uint64 value, uint16 *out_w0, uint16 *out_w1, uint16 *out_w2,
-                                                                 uint16 *out_w3);
+static NEXUS_INLINE void nexus_bits_uint64_unpack_4u16_lsb(uint64 value, uint16 *out_w0, uint16 *out_w1, uint16 *out_w2,
+                                                           uint16 *out_w3);
 ```
 
 ### `nexus_bits_uint64_unpack_4u16_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint64_unpack_4u16_msb(uint64 value, uint16 *out_w0, uint16 *out_w1, uint16 *out_w2,
-                                                                 uint16 *out_w3);
+static NEXUS_INLINE void nexus_bits_uint64_unpack_4u16_msb(uint64 value, uint16 *out_w0, uint16 *out_w1, uint16 *out_w2,
+                                                           uint16 *out_w3);
 ```
 
 ### `nexus_bits_uint64_pack_8u8_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_pack_8u8_lsb(uint8 b0, uint8 b1, uint8 b2, uint8 b3,
-                                                                uint8 b4, uint8 b5, uint8 b6, uint8 b7);
+static NEXUS_INLINE uint64 nexus_bits_uint64_pack_8u8_lsb(uint8 b0, uint8 b1, uint8 b2, uint8 b3,
+                                                          uint8 b4, uint8 b5, uint8 b6, uint8 b7);
 ```
 
 ### `nexus_bits_uint64_pack_8u8_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_pack_8u8_msb(uint8 b0, uint8 b1, uint8 b2, uint8 b3,
-                                                                uint8 b4, uint8 b5, uint8 b6, uint8 b7);
+static NEXUS_INLINE uint64 nexus_bits_uint64_pack_8u8_msb(uint8 b0, uint8 b1, uint8 b2, uint8 b3,
+                                                          uint8 b4, uint8 b5, uint8 b6, uint8 b7);
 ```
 
 ### `nexus_bits_uint64_unpack_8u8_lsb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint64_unpack_8u8_lsb(uint64 value, uint8 *out_b0, uint8 *out_b1, uint8 *out_b2, uint8 *out_b3,
-                                                                uint8 *out_b4, uint8 *out_b5, uint8 *out_b6, uint8 *out_b7);
+static NEXUS_INLINE void nexus_bits_uint64_unpack_8u8_lsb(uint64 value, uint8 *out_b0, uint8 *out_b1, uint8 *out_b2, uint8 *out_b3,
+                                                          uint8 *out_b4, uint8 *out_b5, uint8 *out_b6, uint8 *out_b7);
 ```
 
 ### `nexus_bits_uint64_unpack_8u8_msb`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_bits_uint64_unpack_8u8_msb(uint64 value, uint8 *out_b0, uint8 *out_b1, uint8 *out_b2, uint8 *out_b3,
-                                                                uint8 *out_b4, uint8 *out_b5, uint8 *out_b6, uint8 *out_b7);
+static NEXUS_INLINE void nexus_bits_uint64_unpack_8u8_msb(uint64 value, uint8 *out_b0, uint8 *out_b1, uint8 *out_b2, uint8 *out_b3,
+                                                          uint8 *out_b4, uint8 *out_b5, uint8 *out_b6, uint8 *out_b7);
 ```
 
 ### `nexus_bits_uint64_clear_lowest_set`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_clear_lowest_set(uint64 value);
+static NEXUS_INLINE uint64 nexus_bits_uint64_clear_lowest_set(uint64 value);
 ```
 
 ### `nexus_bits_uint64_trailing_zeros`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint64_trailing_zeros(uint64 value);
+static NEXUS_INLINE uint32 nexus_bits_uint64_trailing_zeros(uint64 value);
 ```
 
 ### `nexus_bits_uint64_popcount`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint64_popcount(uint64 value);
+static NEXUS_INLINE uint32 nexus_bits_uint64_popcount(uint64 value);
 ```
 
 ### `nexus_bits_uint32_clear_lowest_set`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_clear_lowest_set(uint32 value);
+static NEXUS_INLINE uint32 nexus_bits_uint32_clear_lowest_set(uint32 value);
 ```
 
 ### `nexus_bits_uint32_popcount`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_popcount(uint32 value);
+static NEXUS_INLINE uint32 nexus_bits_uint32_popcount(uint32 value);
 ```
 
 ### `nexus_bits_uint32_trailing_zeros`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_trailing_zeros(uint32 value);
+static NEXUS_INLINE uint32 nexus_bits_uint32_trailing_zeros(uint32 value);
 ```
 
 ### `nexus_bits_uint32_leading_zeros`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_leading_zeros(uint32 value);
+static NEXUS_INLINE uint32 nexus_bits_uint32_leading_zeros(uint32 value);
 ```
 
 ### `nexus_bits_uint64_leading_zeros`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint64_leading_zeros(uint64 value);
+static NEXUS_INLINE uint32 nexus_bits_uint64_leading_zeros(uint64 value);
 ```
 
 ### `nexus_uint128_word_multiply`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_uint128_word_multiply(uint64 left, uint64 right, uint64 *out_high);
+static NEXUS_INLINE uint64 nexus_uint128_word_multiply(uint64 left, uint64 right, uint64 *out_high);
 ```
 
 the 128-bit product of two words: returns the low word, stores the high.
@@ -5733,7 +5742,7 @@ one instruction on 64-bit compilers, four 32-bit products elsewhere.
 ### `nexus_uint128_word_divide`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_uint128_word_divide(uint64 high, uint64 low, uint64 divisor, uint64 *remainder);
+static NEXUS_INLINE uint64 nexus_uint128_word_divide(uint64 high, uint64 low, uint64 divisor, uint64 *remainder);
 ```
 
 divide the 128-bit value high:low by divisor, returning the quotient.
@@ -5749,61 +5758,61 @@ divide the 128-bit value high:low by divisor, returning the quotient.
 ### `nexus_bits_uint64_reverse`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_reverse(uint64 value);
+static NEXUS_INLINE uint64 nexus_bits_uint64_reverse(uint64 value);
 ```
 
 ### `nexus_bits_uint32_reverse`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_reverse(uint32 value);
+static NEXUS_INLINE uint32 nexus_bits_uint32_reverse(uint32 value);
 ```
 
 ### `nexus_bits_uint16_reverse`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_uint16_reverse(uint16 value);
+static NEXUS_INLINE uint16 nexus_bits_uint16_reverse(uint16 value);
 ```
 
 ### `nexus_bits_uint8_reverse`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint8 nexus_bits_uint8_reverse(uint8 value);
+static NEXUS_INLINE uint8 nexus_bits_uint8_reverse(uint8 value);
 ```
 
 ### `nexus_bits_uint_large_reverse`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_bits_uint_large_reverse(uint_large value);
+static NEXUS_INLINE uint_large nexus_bits_uint_large_reverse(uint_large value);
 ```
 
 ### `nexus_bits_uint8_reverse_low`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint8 nexus_bits_uint8_reverse_low(uint8 value, uint32 bit_count);
+static NEXUS_INLINE uint8 nexus_bits_uint8_reverse_low(uint8 value, uint32 bit_count);
 ```
 
 ### `nexus_bits_uint16_reverse_low`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_bits_uint16_reverse_low(uint16 value, uint32 bit_count);
+static NEXUS_INLINE uint16 nexus_bits_uint16_reverse_low(uint16 value, uint32 bit_count);
 ```
 
 ### `nexus_bits_uint32_reverse_low`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_bits_uint32_reverse_low(uint32 value, uint32 bit_count);
+static NEXUS_INLINE uint32 nexus_bits_uint32_reverse_low(uint32 value, uint32 bit_count);
 ```
 
 ### `nexus_bits_uint64_reverse_low`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_bits_uint64_reverse_low(uint64 value, uint32 bit_count);
+static NEXUS_INLINE uint64 nexus_bits_uint64_reverse_low(uint64 value, uint32 bit_count);
 ```
 
 ### `nexus_bits_uint_large_reverse_low`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_bits_uint_large_reverse_low(uint_large value, uint32 bit_count);
+static NEXUS_INLINE uint_large nexus_bits_uint_large_reverse_low(uint_large value, uint32 bit_count);
 ```
 
 ## DATA STRUCTURES
@@ -6131,7 +6140,7 @@ binary-searches a sorted array for key.
 ### `nexus_data_int8_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_data_int8_compare(const void *left, const void *right, void *user_data);
+static NEXUS_INLINE int32 nexus_data_int8_compare(const void *left, const void *right, void *user_data);
 ```
 
 nexus_data_int32_compare and its siblings order two numbers ascending, as NexusDataCompareFunctions.
@@ -6151,55 +6160,55 @@ two NaNs equal, and take -0 and 0 as equal.
 ### `nexus_data_int16_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_data_int16_compare(const void *left, const void *right, void *user_data);
+static NEXUS_INLINE int32 nexus_data_int16_compare(const void *left, const void *right, void *user_data);
 ```
 
 ### `nexus_data_int32_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_data_int32_compare(const void *left, const void *right, void *user_data);
+static NEXUS_INLINE int32 nexus_data_int32_compare(const void *left, const void *right, void *user_data);
 ```
 
 ### `nexus_data_int64_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_data_int64_compare(const void *left, const void *right, void *user_data);
+static NEXUS_INLINE int32 nexus_data_int64_compare(const void *left, const void *right, void *user_data);
 ```
 
 ### `nexus_data_uint8_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_data_uint8_compare(const void *left, const void *right, void *user_data);
+static NEXUS_INLINE int32 nexus_data_uint8_compare(const void *left, const void *right, void *user_data);
 ```
 
 ### `nexus_data_uint16_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_data_uint16_compare(const void *left, const void *right, void *user_data);
+static NEXUS_INLINE int32 nexus_data_uint16_compare(const void *left, const void *right, void *user_data);
 ```
 
 ### `nexus_data_uint32_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_data_uint32_compare(const void *left, const void *right, void *user_data);
+static NEXUS_INLINE int32 nexus_data_uint32_compare(const void *left, const void *right, void *user_data);
 ```
 
 ### `nexus_data_uint64_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_data_uint64_compare(const void *left, const void *right, void *user_data);
+static NEXUS_INLINE int32 nexus_data_uint64_compare(const void *left, const void *right, void *user_data);
 ```
 
 ### `nexus_data_real32_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_data_real32_compare(const void *left, const void *right, void *user_data);
+static NEXUS_INLINE int32 nexus_data_real32_compare(const void *left, const void *right, void *user_data);
 ```
 
 ### `nexus_data_real64_compare`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_data_real64_compare(const void *left, const void *right, void *user_data);
+static NEXUS_INLINE int32 nexus_data_real64_compare(const void *left, const void *right, void *user_data);
 ```
 
 ### `nexus_data_uint32_find`
@@ -6241,7 +6250,7 @@ extern uint_large nexus_data_uint64_find(const uint64 *values, uint_large count,
 Summary: nexus_data_uint32_find for uint8.
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_data_uint8_find(const uint8 *values, uint_large count, uint8 value);
+static NEXUS_INLINE uint_large nexus_data_uint8_find(const uint8 *values, uint_large count, uint8 value);
 ```
 
 ### `nexus_data_int8_find`
@@ -6249,7 +6258,7 @@ static NEXUS_MAYBE_UNUSED uint_large nexus_data_uint8_find(const uint8 *values, 
 Summary: nexus_data_uint32_find for int8.
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_data_int8_find(const int8 *values, uint_large count, int8 value);
+static NEXUS_INLINE uint_large nexus_data_int8_find(const int8 *values, uint_large count, int8 value);
 ```
 
 ### `nexus_data_int16_find`
@@ -6257,7 +6266,7 @@ static NEXUS_MAYBE_UNUSED uint_large nexus_data_int8_find(const int8 *values, ui
 Summary: nexus_data_uint32_find for int16.
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_data_int16_find(const int16 *values, uint_large count, int16 value);
+static NEXUS_INLINE uint_large nexus_data_int16_find(const int16 *values, uint_large count, int16 value);
 ```
 
 ### `nexus_data_int32_find`
@@ -6265,7 +6274,7 @@ static NEXUS_MAYBE_UNUSED uint_large nexus_data_int16_find(const int16 *values, 
 Summary: nexus_data_uint32_find for int32.
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_data_int32_find(const int32 *values, uint_large count, int32 value);
+static NEXUS_INLINE uint_large nexus_data_int32_find(const int32 *values, uint_large count, int32 value);
 ```
 
 ### `nexus_data_int64_find`
@@ -6273,7 +6282,7 @@ static NEXUS_MAYBE_UNUSED uint_large nexus_data_int32_find(const int32 *values, 
 Summary: nexus_data_uint32_find for int64.
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_data_int64_find(const int64 *values, uint_large count, int64 value);
+static NEXUS_INLINE uint_large nexus_data_int64_find(const int64 *values, uint_large count, int64 value);
 ```
 
 ### `nexus_data_keys_radix_sort`
@@ -6304,7 +6313,7 @@ bytes cost proportionally fewer passes. Equal keys keep their original relative 
 ### `nexus_data_keys_real64_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_data_keys_real64_get(real64 value);
+static NEXUS_INLINE uint64 nexus_data_keys_real64_get(real64 value);
 ```
 
 the key under which nexus_data_keys_radix_sort puts a real64 in numeric order.
@@ -6456,7 +6465,7 @@ destination &= ~source (removes from destination every bit set in source).
 ### `nexus_data_bitset_set`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_data_bitset_set(NexusDataBitset *bitset, uint_large index);
+static NEXUS_INLINE void nexus_data_bitset_set(NexusDataBitset *bitset, uint_large index);
 ```
 
 sets the bit at index to 1.
@@ -6466,7 +6475,7 @@ sets the bit at index to 1.
 ### `nexus_data_bitset_clear`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_data_bitset_clear(NexusDataBitset *bitset, uint_large index);
+static NEXUS_INLINE void nexus_data_bitset_clear(NexusDataBitset *bitset, uint_large index);
 ```
 
 sets the bit at index to 0.
@@ -6476,7 +6485,7 @@ sets the bit at index to 0.
 ### `nexus_data_bitset_test`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_data_bitset_test(const NexusDataBitset *bitset, uint_large index);
+static NEXUS_INLINE boolean nexus_data_bitset_test(const NexusDataBitset *bitset, uint_large index);
 ```
 
 tells whether the bit at index is 1.
@@ -10344,7 +10353,7 @@ adds one chunk of storage; the slow path of the inline append.
 ### `nexus_data_chunked_list_at`
 
 ```c
-NEXUS_MAYBE_UNUSED static void *nexus_data_chunked_list_at(const NexusDataChunkedList *list, uint_large index);
+NEXUS_INLINE static void *nexus_data_chunked_list_at(const NexusDataChunkedList *list, uint_large index);
 ```
 
 returns the element at index.
@@ -10356,7 +10365,7 @@ returns the element at index.
 ### `nexus_data_chunked_list_length_get`
 
 ```c
-NEXUS_MAYBE_UNUSED static uint_large nexus_data_chunked_list_length_get(const NexusDataChunkedList *list);
+NEXUS_INLINE static uint_large nexus_data_chunked_list_length_get(const NexusDataChunkedList *list);
 ```
 
 returns the number of elements.
@@ -10366,7 +10375,7 @@ returns the number of elements.
 ### `nexus_data_chunked_list_truncate`
 
 ```c
-NEXUS_MAYBE_UNUSED static void nexus_data_chunked_list_truncate(NexusDataChunkedList *list, uint_large new_length);
+NEXUS_INLINE static void nexus_data_chunked_list_truncate(NexusDataChunkedList *list, uint_large new_length);
 ```
 
 removes every element at or after new_length and keeps the chunks.
@@ -10380,7 +10389,7 @@ the list returns to an earlier length, so work appended after a recorded length 
 ### `nexus_data_chunked_list_clear`
 
 ```c
-NEXUS_MAYBE_UNUSED static void nexus_data_chunked_list_clear(NexusDataChunkedList *list);
+NEXUS_INLINE static void nexus_data_chunked_list_clear(NexusDataChunkedList *list);
 ```
 
 removes every element and keeps the chunks for reuse.
@@ -10392,7 +10401,7 @@ removes every element and keeps the chunks for reuse.
 ### `nexus_data_chunked_list_append_uninitialized`
 
 ```c
-NEXUS_MAYBE_UNUSED static void *nexus_data_chunked_list_append_uninitialized(NexusDataChunkedList *list);
+NEXUS_INLINE static void *nexus_data_chunked_list_append_uninitialized(NexusDataChunkedList *list);
 ```
 
 appends one slot whose bytes are unspecified.
@@ -10406,7 +10415,7 @@ appends one slot whose bytes are unspecified.
 ### `nexus_data_chunked_list_append`
 
 ```c
-NEXUS_MAYBE_UNUSED static void *nexus_data_chunked_list_append(NexusDataChunkedList *list, const void *element);
+NEXUS_INLINE static void *nexus_data_chunked_list_append(NexusDataChunkedList *list, const void *element);
 ```
 
 appends a copy of element_size bytes.
@@ -10938,7 +10947,7 @@ adds an entry for a key that is not yet present.
 ### `nexus_real64_is_finite`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_real64_is_finite(real64 value);
+static NEXUS_INLINE boolean nexus_real64_is_finite(real64 value);
 ```
 
 TRUE when value is neither NaN nor +/-infinity.
@@ -10953,7 +10962,7 @@ needed); the range check against the type's largest finite value catches both in
 Summary: nexus_real64_is_finite for a real32.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_real32_is_finite(real32 value);
+static NEXUS_INLINE boolean nexus_real32_is_finite(real32 value);
 ```
 
 ### `nexus_real_is_finite`
@@ -10961,13 +10970,13 @@ static NEXUS_MAYBE_UNUSED boolean nexus_real32_is_finite(real32 value);
 Summary: nexus_real64_is_finite for the configured f_real.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_real_is_finite(f_real value);
+static NEXUS_INLINE boolean nexus_real_is_finite(f_real value);
 ```
 
 ### `nexus_real_finite_or_zero`
 
 ```c
-static NEXUS_MAYBE_UNUSED f_real nexus_real_finite_or_zero(f_real value);
+static NEXUS_INLINE f_real nexus_real_finite_or_zero(f_real value);
 ```
 
 value if finite, otherwise 0 -- scrubs NaN/Inf before they poison an accumulator.
@@ -10975,7 +10984,7 @@ value if finite, otherwise 0 -- scrubs NaN/Inf before they poison an accumulator
 ### `nexus_real_epsilon`
 
 ```c
-static NEXUS_MAYBE_UNUSED f_real nexus_real_epsilon(void);
+static NEXUS_INLINE f_real nexus_real_epsilon(void);
 ```
 
 IEEE-754 machine epsilon for the configured f_real (FLT_EPSILON or DBL_EPSILON) -- a silicon property, not a tunable.
@@ -11043,7 +11052,7 @@ honored exactly regardless).
 ### `nexus_strings_character_is_digit`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_strings_character_is_digit(char character);
+static NEXUS_INLINE boolean nexus_strings_character_is_digit(char character);
 ```
 
 nexus_strings_character_is_digit, \_is_letter and \_is_alphanumeric classify one ASCII byte, whatever the locale.
@@ -11053,13 +11062,13 @@ nexus_strings_character_is_digit, \_is_letter and \_is_alphanumeric classify one
 ### `nexus_strings_character_is_letter`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_strings_character_is_letter(char character);
+static NEXUS_INLINE boolean nexus_strings_character_is_letter(char character);
 ```
 
 ### `nexus_strings_character_is_alphanumeric`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_strings_character_is_alphanumeric(char character);
+static NEXUS_INLINE boolean nexus_strings_character_is_alphanumeric(char character);
 ```
 
 ### `nexus_strings_character_hex_value`
@@ -11067,19 +11076,19 @@ static NEXUS_MAYBE_UNUSED boolean nexus_strings_character_is_alphanumeric(char c
 Summary: the value of a hexadecimal digit of either case, or -1 for any other byte.
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_strings_character_hex_value(char character);
+static NEXUS_INLINE int32 nexus_strings_character_hex_value(char character);
 ```
 
 ### `nexus_strings_string_length_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_strings_string_length_get(const char *string);
+static NEXUS_INLINE uint64 nexus_strings_string_length_get(const char *string);
 ```
 
 ### `nexus_strings_string_bytes_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED const byte *nexus_strings_string_bytes_get(const char *string);
+static NEXUS_INLINE const byte *nexus_strings_string_bytes_get(const char *string);
 ```
 
 borrows string as read-only bytes without copying; NULL string asserts.
@@ -11087,7 +11096,7 @@ borrows string as read-only bytes without copying; NULL string asserts.
 ### `nexus_strings_string_equals`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_strings_string_equals(const char *left, const char *right);
+static NEXUS_INLINE boolean nexus_strings_string_equals(const char *left, const char *right);
 ```
 
 TRUE if two nul-terminated strings have identical contents.
@@ -11095,7 +11104,7 @@ TRUE if two nul-terminated strings have identical contents.
 ### `nexus_strings_string_is_empty`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_strings_string_is_empty(const char *string);
+static NEXUS_INLINE boolean nexus_strings_string_is_empty(const char *string);
 ```
 
 TRUE if string is empty.
@@ -11346,7 +11355,7 @@ TRUE when size bytes of text are well-formed UTF-8. A NUL byte is one character 
 ### `nexus_strings_utf8_prefix_size_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_strings_utf8_prefix_size_get(const char *text, uint_large size, uint_large limit);
+static NEXUS_INLINE uint_large nexus_strings_utf8_prefix_size_get(const char *text, uint_large size, uint_large limit);
 ```
 
 nexus_strings_utf8_prefix_size_get gives how many leading bytes of UTF-8 text fit in limit without cutting a character.
@@ -11414,8 +11423,8 @@ reports the outcome of a bounded, truncation-tolerant format/write operation.
 ### `nexus_strings_vstring_format_with_truncation`
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusStringFormatResult nexus_strings_vstring_format_with_truncation(char *string, uint_large max_string_length,
-                                                                                               const char *format, va_list args);
+static NEXUS_INLINE NexusStringFormatResult nexus_strings_vstring_format_with_truncation(char *string, uint_large max_string_length,
+                                                                                         const char *format, va_list args);
 ```
 
 formats format+args into string (capacity max_string_length), truncating rather than overflowing -- the va_list-accepting core behind nexus_strings_string_format_with_truncation.
@@ -11427,8 +11436,8 @@ va_copy concern here, unlike a strict non-truncating variant that would need two
 ### `nexus_strings_string_format_with_truncation`
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusStringFormatResult nexus_strings_string_format_with_truncation(char *string, uint_large max_string_length,
-                                                                                              const char *format, ...);
+static NEXUS_INLINE NexusStringFormatResult nexus_strings_string_format_with_truncation(char *string, uint_large max_string_length,
+                                                                                        const char *format, ...);
 ```
 
 formats format+... into string (capacity max_string_length), truncating rather than overflowing. See NexusStringFormatResult.
@@ -11470,7 +11479,7 @@ a Go strings.Builder-style incremental string buffer -- see nexus_strings_string
 ### `nexus_strings_string_builder_create_fixed`
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusStringBuilder nexus_strings_string_builder_create_fixed(char *buffer, uint_large capacity);
+static NEXUS_INLINE NexusStringBuilder nexus_strings_string_builder_create_fixed(char *buffer, uint_large capacity);
 ```
 
 a NexusStringBuilder over a caller-owned, fixed-size buffer -- appends past capacity return a real NexusError; nothing is ever allocated or freed.
@@ -11482,7 +11491,7 @@ a NexusStringBuilder over a caller-owned, fixed-size buffer -- appends past capa
 ### `nexus_strings_string_builder_create_growable`
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusStringBuilder nexus_strings_string_builder_create_growable(uint_large initial_capacity);
+static NEXUS_INLINE NexusStringBuilder nexus_strings_string_builder_create_growable(uint_large initial_capacity);
 ```
 
 a NexusStringBuilder over a Nexus-owned, growable buffer -- appends never fail for lack of room; nexus_strings_string_builder_destroy must be called when done.
@@ -11493,7 +11502,7 @@ hint for that first allocation (0 means "use the built-in default").
 ### `nexus_strings_string_builder_string_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED const char *nexus_strings_string_builder_string_get(const NexusStringBuilder *builder);
+static NEXUS_INLINE const char *nexus_strings_string_builder_string_get(const NexusStringBuilder *builder);
 ```
 
 the builder's current content -- a NUL-terminated view into its own buffer, valid until the next append/reset/destroy.
@@ -11501,7 +11510,7 @@ the builder's current content -- a NUL-terminated view into its own buffer, vali
 ### `nexus_strings_string_builder_length_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint_large nexus_strings_string_builder_length_get(const NexusStringBuilder *builder);
+static NEXUS_INLINE uint_large nexus_strings_string_builder_length_get(const NexusStringBuilder *builder);
 ```
 
 bytes written so far, excluding the null terminator.
@@ -11509,7 +11518,7 @@ bytes written so far, excluding the null terminator.
 ### `nexus_strings_string_builder_reset`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_strings_string_builder_reset(NexusStringBuilder *builder);
+static NEXUS_INLINE void nexus_strings_string_builder_reset(NexusStringBuilder *builder);
 ```
 
 rewinds the builder to empty without releasing NSBM_GROWABLE's buffer or touching NSBM_FIXED's caller-owned one -- a later append reuses whatever capacity is already there.
@@ -11517,7 +11526,7 @@ rewinds the builder to empty without releasing NSBM_GROWABLE's buffer or touchin
 ### `nexus_strings_string_builder_destroy`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_strings_string_builder_destroy(NexusStringBuilder *builder);
+static NEXUS_INLINE void nexus_strings_string_builder_destroy(NexusStringBuilder *builder);
 ```
 
 releases a NSBM_GROWABLE builder's buffer. A no-op for NSBM_FIXED (the caller owns that buffer, not the builder).
@@ -11849,7 +11858,7 @@ extern const char *nexus_json_member_text_get(const NexusJson *object, const cha
 Summary: nexus_json_member_text_equals tells whether the object's member is a string equal to text.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_json_member_text_equals(const NexusJson *object, const char *key, const char *text);
+static NEXUS_INLINE boolean nexus_json_member_text_equals(const NexusJson *object, const char *key, const char *text);
 ```
 
 ### `nexus_json_number_is_integer`
@@ -11895,7 +11904,7 @@ that is not a number, a number written with a fraction or exponent and one outsi
 Summary: nexus_json_int64_read for int8.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_json_int8_read(const NexusJson *value, int8 minimum, int8 maximum, int8 *out_number);
+static NEXUS_INLINE boolean nexus_json_int8_read(const NexusJson *value, int8 minimum, int8 maximum, int8 *out_number);
 ```
 
 ### `nexus_json_int16_read`
@@ -11903,7 +11912,7 @@ static NEXUS_MAYBE_UNUSED boolean nexus_json_int8_read(const NexusJson *value, i
 Summary: nexus_json_int64_read for int16.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_json_int16_read(const NexusJson *value, int16 minimum, int16 maximum, int16 *out_number);
+static NEXUS_INLINE boolean nexus_json_int16_read(const NexusJson *value, int16 minimum, int16 maximum, int16 *out_number);
 ```
 
 ### `nexus_json_int32_read`
@@ -11911,7 +11920,7 @@ static NEXUS_MAYBE_UNUSED boolean nexus_json_int16_read(const NexusJson *value, 
 Summary: nexus_json_int64_read for int32.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_json_int32_read(const NexusJson *value, int32 minimum, int32 maximum, int32 *out_number);
+static NEXUS_INLINE boolean nexus_json_int32_read(const NexusJson *value, int32 minimum, int32 maximum, int32 *out_number);
 ```
 
 ### `nexus_json_uint8_read`
@@ -11919,7 +11928,7 @@ static NEXUS_MAYBE_UNUSED boolean nexus_json_int32_read(const NexusJson *value, 
 Summary: nexus_json_int64_read for uint8.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_json_uint8_read(const NexusJson *value, uint8 minimum, uint8 maximum, uint8 *out_number);
+static NEXUS_INLINE boolean nexus_json_uint8_read(const NexusJson *value, uint8 minimum, uint8 maximum, uint8 *out_number);
 ```
 
 ### `nexus_json_uint16_read`
@@ -11927,7 +11936,7 @@ static NEXUS_MAYBE_UNUSED boolean nexus_json_uint8_read(const NexusJson *value, 
 Summary: nexus_json_int64_read for uint16.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_json_uint16_read(const NexusJson *value, uint16 minimum, uint16 maximum, uint16 *out_number);
+static NEXUS_INLINE boolean nexus_json_uint16_read(const NexusJson *value, uint16 minimum, uint16 maximum, uint16 *out_number);
 ```
 
 ### `nexus_json_uint32_read`
@@ -11935,13 +11944,13 @@ static NEXUS_MAYBE_UNUSED boolean nexus_json_uint16_read(const NexusJson *value,
 Summary: nexus_json_int64_read for uint32.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_json_uint32_read(const NexusJson *value, uint32 minimum, uint32 maximum, uint32 *out_number);
+static NEXUS_INLINE boolean nexus_json_uint32_read(const NexusJson *value, uint32 minimum, uint32 maximum, uint32 *out_number);
 ```
 
 ### `nexus_json_uint64_read`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_json_uint64_read(const NexusJson *value, uint64 minimum, uint64 maximum, uint64 *out_number);
+static NEXUS_INLINE boolean nexus_json_uint64_read(const NexusJson *value, uint64 minimum, uint64 maximum, uint64 *out_number);
 ```
 
 nexus_json_int64_read for uint64.
@@ -11953,7 +11962,7 @@ nexus_json_parse refuses integers above the int64 range, so none above it is rea
 ### `nexus_json_member_int8_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED int8 nexus_json_member_int8_get(const NexusJson *object, const char *key, int8 fallback);
+static NEXUS_INLINE int8 nexus_json_member_int8_get(const NexusJson *object, const char *key, int8 fallback);
 ```
 
 the integer of a number member as a narrower or unsigned type.
@@ -11966,37 +11975,37 @@ uint64 above the int64 range cannot be read, because nexus_json_parse refuses it
 ### `nexus_json_member_int16_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED int16 nexus_json_member_int16_get(const NexusJson *object, const char *key, int16 fallback);
+static NEXUS_INLINE int16 nexus_json_member_int16_get(const NexusJson *object, const char *key, int16 fallback);
 ```
 
 ### `nexus_json_member_int32_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_json_member_int32_get(const NexusJson *object, const char *key, int32 fallback);
+static NEXUS_INLINE int32 nexus_json_member_int32_get(const NexusJson *object, const char *key, int32 fallback);
 ```
 
 ### `nexus_json_member_uint8_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint8 nexus_json_member_uint8_get(const NexusJson *object, const char *key, uint8 fallback);
+static NEXUS_INLINE uint8 nexus_json_member_uint8_get(const NexusJson *object, const char *key, uint8 fallback);
 ```
 
 ### `nexus_json_member_uint16_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint16 nexus_json_member_uint16_get(const NexusJson *object, const char *key, uint16 fallback);
+static NEXUS_INLINE uint16 nexus_json_member_uint16_get(const NexusJson *object, const char *key, uint16 fallback);
 ```
 
 ### `nexus_json_member_uint32_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_json_member_uint32_get(const NexusJson *object, const char *key, uint32 fallback);
+static NEXUS_INLINE uint32 nexus_json_member_uint32_get(const NexusJson *object, const char *key, uint32 fallback);
 ```
 
 ### `nexus_json_member_uint64_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_json_member_uint64_get(const NexusJson *object, const char *key, uint64 fallback);
+static NEXUS_INLINE uint64 nexus_json_member_uint64_get(const NexusJson *object, const char *key, uint64 fallback);
 ```
 
 ### `nexus_json_member_real64_get`
@@ -12004,13 +12013,13 @@ static NEXUS_MAYBE_UNUSED uint64 nexus_json_member_uint64_get(const NexusJson *o
 Summary: the double of a number member, however it is written, or fallback when it is absent or not a number.
 
 ```c
-static NEXUS_MAYBE_UNUSED real64 nexus_json_member_real64_get(const NexusJson *object, const char *key, real64 fallback);
+static NEXUS_INLINE real64 nexus_json_member_real64_get(const NexusJson *object, const char *key, real64 fallback);
 ```
 
 ### `nexus_json_member_real32_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED real32 nexus_json_member_real32_get(const NexusJson *object, const char *key, real32 fallback);
+static NEXUS_INLINE real32 nexus_json_member_real32_get(const NexusJson *object, const char *key, real32 fallback);
 ```
 
 like nexus_json_member_real64_get, rounded to a float.
@@ -12022,7 +12031,7 @@ like nexus_json_member_real64_get, rounded to a float.
 Summary: the value of a true or false member, or fallback when it is absent or neither.
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_json_member_boolean_get(const NexusJson *object, const char *key, boolean fallback);
+static NEXUS_INLINE boolean nexus_json_member_boolean_get(const NexusJson *object, const char *key, boolean fallback);
 ```
 
 ### `nexus_json_quote_append`
@@ -12220,37 +12229,37 @@ has no failure, is a value without a key inside an object or a second top-level 
 Summary: the narrower integer types; each behaves as the 64-bit writer of its signedness.
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_int8(NexusJsonWriter *writer, int8 value);
+static NEXUS_INLINE void nexus_json_writer_int8(NexusJsonWriter *writer, int8 value);
 ```
 
 ### `nexus_json_writer_int16`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_int16(NexusJsonWriter *writer, int16 value);
+static NEXUS_INLINE void nexus_json_writer_int16(NexusJsonWriter *writer, int16 value);
 ```
 
 ### `nexus_json_writer_int32`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_int32(NexusJsonWriter *writer, int32 value);
+static NEXUS_INLINE void nexus_json_writer_int32(NexusJsonWriter *writer, int32 value);
 ```
 
 ### `nexus_json_writer_uint8`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_uint8(NexusJsonWriter *writer, uint8 value);
+static NEXUS_INLINE void nexus_json_writer_uint8(NexusJsonWriter *writer, uint8 value);
 ```
 
 ### `nexus_json_writer_uint16`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_uint16(NexusJsonWriter *writer, uint16 value);
+static NEXUS_INLINE void nexus_json_writer_uint16(NexusJsonWriter *writer, uint16 value);
 ```
 
 ### `nexus_json_writer_uint32`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_uint32(NexusJsonWriter *writer, uint32 value);
+static NEXUS_INLINE void nexus_json_writer_uint32(NexusJsonWriter *writer, uint32 value);
 ```
 
 ### `nexus_json_writer_boolean`
@@ -12307,7 +12316,7 @@ has no failure, is a value without a key inside an object or a second top-level 
 Summary: nexus_json_writer_real64 for a float, which widens exactly, so reading it back gives the same float.
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_real32(NexusJsonWriter *writer, real32 value);
+static NEXUS_INLINE void nexus_json_writer_real32(NexusJsonWriter *writer, real32 value);
 ```
 
 ### `nexus_json_writer_value`
@@ -12335,7 +12344,7 @@ and a second top-level value (assert).
 ### `nexus_json_writer_member_string`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_string(NexusJsonWriter *writer, const char *key, const char *value);
+static NEXUS_INLINE void nexus_json_writer_member_string(NexusJsonWriter *writer, const char *key, const char *value);
 ```
 
 nexus_json_writer_member\_\<kind> writes one object member: nexus_json_writer_key with key, then nexus_json_writer\_\<kind> with the value.
@@ -12357,79 +12366,79 @@ nexus_json_writer_object_end(&writer);
 ### `nexus_json_writer_member_int8`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_int8(NexusJsonWriter *writer, const char *key, int8 value);
+static NEXUS_INLINE void nexus_json_writer_member_int8(NexusJsonWriter *writer, const char *key, int8 value);
 ```
 
 ### `nexus_json_writer_member_int16`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_int16(NexusJsonWriter *writer, const char *key, int16 value);
+static NEXUS_INLINE void nexus_json_writer_member_int16(NexusJsonWriter *writer, const char *key, int16 value);
 ```
 
 ### `nexus_json_writer_member_int32`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_int32(NexusJsonWriter *writer, const char *key, int32 value);
+static NEXUS_INLINE void nexus_json_writer_member_int32(NexusJsonWriter *writer, const char *key, int32 value);
 ```
 
 ### `nexus_json_writer_member_int64`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_int64(NexusJsonWriter *writer, const char *key, int64 value);
+static NEXUS_INLINE void nexus_json_writer_member_int64(NexusJsonWriter *writer, const char *key, int64 value);
 ```
 
 ### `nexus_json_writer_member_uint8`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_uint8(NexusJsonWriter *writer, const char *key, uint8 value);
+static NEXUS_INLINE void nexus_json_writer_member_uint8(NexusJsonWriter *writer, const char *key, uint8 value);
 ```
 
 ### `nexus_json_writer_member_uint16`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_uint16(NexusJsonWriter *writer, const char *key, uint16 value);
+static NEXUS_INLINE void nexus_json_writer_member_uint16(NexusJsonWriter *writer, const char *key, uint16 value);
 ```
 
 ### `nexus_json_writer_member_uint32`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_uint32(NexusJsonWriter *writer, const char *key, uint32 value);
+static NEXUS_INLINE void nexus_json_writer_member_uint32(NexusJsonWriter *writer, const char *key, uint32 value);
 ```
 
 ### `nexus_json_writer_member_uint64`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_uint64(NexusJsonWriter *writer, const char *key, uint64 value);
+static NEXUS_INLINE void nexus_json_writer_member_uint64(NexusJsonWriter *writer, const char *key, uint64 value);
 ```
 
 ### `nexus_json_writer_member_boolean`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_boolean(NexusJsonWriter *writer, const char *key, boolean value);
+static NEXUS_INLINE void nexus_json_writer_member_boolean(NexusJsonWriter *writer, const char *key, boolean value);
 ```
 
 ### `nexus_json_writer_member_real32`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_real32(NexusJsonWriter *writer, const char *key, real32 value);
+static NEXUS_INLINE void nexus_json_writer_member_real32(NexusJsonWriter *writer, const char *key, real32 value);
 ```
 
 ### `nexus_json_writer_member_real64`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_real64(NexusJsonWriter *writer, const char *key, real64 value);
+static NEXUS_INLINE void nexus_json_writer_member_real64(NexusJsonWriter *writer, const char *key, real64 value);
 ```
 
 ### `nexus_json_writer_member_null`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_null(NexusJsonWriter *writer, const char *key);
+static NEXUS_INLINE void nexus_json_writer_member_null(NexusJsonWriter *writer, const char *key);
 ```
 
 ### `nexus_json_writer_member_value`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_json_writer_member_value(NexusJsonWriter *writer, const char *key, const NexusJson *value);
+static NEXUS_INLINE void nexus_json_writer_member_value(NexusJsonWriter *writer, const char *key, const NexusJson *value);
 ```
 
 ### `nexus_json_writer_member_int8_array`, `nexus_json_writer_member_int16_array`, `nexus_json_writer_member_int32_array`, `nexus_json_writer_member_int64_array` and 8 more
@@ -13389,7 +13398,7 @@ the signed interval from start to end (negative if end precedes start).
 ### `nexus_time_elapsed_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusDuration nexus_time_elapsed_get(NexusTime since);
+static NEXUS_INLINE NexusDuration nexus_time_elapsed_get(NexusTime since);
 ```
 
 nexus_time_elapsed_get gives the time passed since a moment nexus_time_get_monotonic gave.
@@ -13415,7 +13424,7 @@ rounded up, so that a wait of that length does not end before the deadline and s
 Summary: the shorter of two wait limits in milliseconds, of which -1 is none.
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_time_timeout_ms_shorter(int32 first_ms, int32 second_ms);
+static NEXUS_INLINE int32 nexus_time_timeout_ms_shorter(int32 first_ms, int32 second_ms);
 ```
 
 ### `nexus_time_add_duration`
@@ -13663,7 +13672,7 @@ a date that is not of the years 0000 to 9999 is a programmer error
 ### `nexus_time_weekday_name`
 
 ```c
-static NEXUS_MAYBE_UNUSED const char *nexus_time_weekday_name(NexusWeekday weekday);
+static NEXUS_INLINE const char *nexus_time_weekday_name(NexusWeekday weekday);
 ```
 
 the English name of a weekday, such as "Monday" for NWD_MONDAY.
@@ -13899,19 +13908,19 @@ typedef struct NexusPath {
 ### `nexus_filesystem_path_create`
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusPath nexus_filesystem_path_create(const char *path);
+static NEXUS_INLINE NexusPath nexus_filesystem_path_create(const char *path);
 ```
 
 ### `nexus_filesystem_path_join`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_filesystem_path_join(NexusPath *base, const char *addition);
+static NEXUS_INLINE void nexus_filesystem_path_join(NexusPath *base, const char *addition);
 ```
 
 ### `nexus_filesystem_path_create_joined`
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusPath nexus_filesystem_path_create_joined(const NexusPath *base, const char *addition);
+static NEXUS_INLINE NexusPath nexus_filesystem_path_create_joined(const NexusPath *base, const char *addition);
 ```
 
 base with addition joined to it, as a new path; base stays as it was.
@@ -13921,20 +13930,19 @@ base with addition joined to it, as a new path; base stays as it was.
 ### `nexus_filesystem_path_parent`
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusPath nexus_filesystem_path_parent(const NexusPath *path);
+static NEXUS_INLINE NexusPath nexus_filesystem_path_parent(const NexusPath *path);
 ```
 
 ### `nexus_filesystem_path_root`
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusPath nexus_filesystem_path_root(const NexusPath *path);
+static NEXUS_INLINE NexusPath nexus_filesystem_path_root(const NexusPath *path);
 ```
 
 ### `nexus_filesystem_path_exists`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_exists(const NexusPath *path, boolean *path_exists,
-                                                                                   boolean follow_symlinks);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_filesystem_path_exists(const NexusPath *path, boolean *path_exists, boolean follow_symlinks);
 ```
 
 ### `NexusPathType`
@@ -14013,7 +14021,7 @@ NexusFilesystemEntry is one entry of a collected directory.
 ### `nexus_filesystem_path_type_from_mode_bits`
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusPathType nexus_filesystem_path_type_from_mode_bits(uint32 mode_bits);
+static NEXUS_INLINE NexusPathType nexus_filesystem_path_type_from_mode_bits(uint32 mode_bits);
 ```
 
 internal -- classifies a raw st_mode bit pattern into a NexusPathType. Shared by every function below instead of repeating the S_ISxxx chain per call site.
@@ -14025,7 +14033,7 @@ internal -- classifies a raw st_mode bit pattern into a NexusPathType. Shared by
 ### `nexus_filesystem_path_type_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_type_get(const NexusPath *path, NexusPathType *type);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_filesystem_path_type_get(const NexusPath *path, NexusPathType *type);
 ```
 
 this path's NexusPathType (file/directory/symlink/device/fifo/socket) -- one lstat call.
@@ -14042,7 +14050,7 @@ either way, so calling both back to back costs two.
 ### `nexus_filesystem_path_is_file`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_is_file(const NexusPath *path, boolean *is_file);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_filesystem_path_is_file(const NexusPath *path, boolean *is_file);
 ```
 
 TRUE if path names a regular file. See nexus_filesystem_path_type_get's Description re: nonexistence.
@@ -14050,7 +14058,7 @@ TRUE if path names a regular file. See nexus_filesystem_path_type_get's Descript
 ### `nexus_filesystem_path_is_directory`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_is_directory(const NexusPath *path, boolean *is_directory);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_filesystem_path_is_directory(const NexusPath *path, boolean *is_directory);
 ```
 
 TRUE if path names a directory. See nexus_filesystem_path_type_get's Description re: nonexistence.
@@ -14058,7 +14066,7 @@ TRUE if path names a directory. See nexus_filesystem_path_type_get's Description
 ### `nexus_filesystem_path_is_symlink`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_is_symlink(const NexusPath *path, boolean *is_symlink);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_filesystem_path_is_symlink(const NexusPath *path, boolean *is_symlink);
 ```
 
 TRUE if path itself is a symlink (never resolved -- lstat, not stat). See nexus_filesystem_path_type_get's Description re: nonexistence.
@@ -14066,7 +14074,7 @@ TRUE if path itself is a symlink (never resolved -- lstat, not stat). See nexus_
 ### `nexus_filesystem_path_info_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_info_get(const NexusPath *path, NexusPathInfo *info);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_filesystem_path_info_get(const NexusPath *path, NexusPathInfo *info);
 ```
 
 struct stat's standard information about path, in one lstat call -- see NexusPathInfo.
@@ -14129,7 +14137,7 @@ the whole path when it has no '/', and empty when it ends in one. Does not acces
 ### `nexus_filesystem_path_is_absolute`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_filesystem_path_is_absolute(const NexusPath *path);
+static NEXUS_INLINE boolean nexus_filesystem_path_is_absolute(const NexusPath *path);
 ```
 
 TRUE if path is absolute (starts with '/' on POSIX).
@@ -14212,7 +14220,7 @@ extensions is a NexusDataArray of const char \* values, without leading dots. Co
 ### `nexus_filesystem_path_rename`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_path_rename(const NexusPath *old_path, const NexusPath *new_path);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_filesystem_path_rename(const NexusPath *old_path, const NexusPath *new_path);
 ```
 
 renames or moves old_path to new_path -- one rename() call, works identically for files and directories (POSIX rename() doesn't distinguish them, so Nexus doesn't invent a separate "move" name for the same operation).
@@ -14228,7 +14236,7 @@ nexus_filesystem_directory_delete.
 ### `nexus_filesystem_directory_create`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_directory_create(const NexusPath *directory_path);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_filesystem_directory_create(const NexusPath *directory_path);
 ```
 
 creates directory_path -- EEXIST is not an error (the directory existing is the caller's actual goal).
@@ -14238,7 +14246,7 @@ does not create missing parent directories -- see nexus_filesystem_directory_cre
 ### `nexus_filesystem_file_delete`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_filesystem_file_delete(const NexusPath *file_path);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_filesystem_file_delete(const NexusPath *file_path);
 ```
 
 deletes file_path if it exists -- nonexistence is not an error (the file being gone is the caller's actual goal).
@@ -14287,7 +14295,7 @@ storage however they created it).
 ### `nexus_filesystem_path_list_destroy`
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_filesystem_path_list_destroy(NexusPathList *path_list);
+static NEXUS_INLINE void nexus_filesystem_path_list_destroy(NexusPathList *path_list);
 ```
 
 releases a NexusPathList's paths array, if collect_allocated produced it. Safe to call on an already-empty/destroyed list.
@@ -14970,6 +14978,25 @@ the recursive case classifies each entry via nexus_filesystem_path_is_directory
 it is deleted as the leaf (the link itself) it is, exactly like a real "rm -rf" never
 descending through a symlink.
 
+### `nexus_filesystem_path_delete`
+
+```c
+extern NEXUS_NODISCARD NexusError *nexus_filesystem_path_delete(const NexusPath *path);
+```
+
+deletes what is at path, whatever it is: a directory with all in it, anything else as a file. Nonexistence is not an error.
+
+for a caller that does not know which of the two is there. A symlink is deleted itself, whatever it points at, as
+nexus_filesystem_directory_delete does with the links it meets.
+
+**Params:**
+
+- `path` what to delete
+
+**Errors:** NULL path asserts. Returns the OS error of looking at or deleting it; what was deleted before the error stays deleted.
+
+**See:** nexus_filesystem_file_delete, nexus_filesystem_directory_delete
+
 ### `nexus_filesystem_bytes_read_private`
 
 ```c
@@ -15593,8 +15620,8 @@ a newline is added when text does not end with one.
 ### `nexus_environment_variable_get`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_environment_variable_get(const char *name, char *buffer, uint_large buffer_max_length,
-                                                                                     boolean *out_found);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_environment_variable_get(const char *name, char *buffer, uint_large buffer_max_length,
+                                                                               boolean *out_found);
 ```
 
 reads environment variable name into buffer.
@@ -15612,7 +15639,7 @@ adr/00XX. A client that wants to avoid repeated lookups owns that decision and t
 ### `nexus_environment_variable_set`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_environment_variable_set(const char *name, const char *value);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_environment_variable_set(const char *name, const char *value);
 ```
 
 sets (or replaces) environment variable name to value in the current process.
@@ -15620,7 +15647,7 @@ sets (or replaces) environment variable name to value in the current process.
 ### `nexus_environment_variable_unset`
 
 ```c
-static NEXUS_MAYBE_UNUSED NEXUS_NODISCARD NexusError *nexus_environment_variable_unset(const char *name);
+static NEXUS_INLINE NEXUS_NODISCARD NexusError *nexus_environment_variable_unset(const char *name);
 ```
 
 removes environment variable name from the current process, if it exists.
@@ -15771,7 +15798,7 @@ a raw segfault -- from here, all of those are just "terminated by a signal".
 ### `nexus_process_exit_status_is_success`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_process_exit_status_is_success(const NexusProcessExitStatus *status);
+static NEXUS_INLINE boolean nexus_process_exit_status_is_success(const NexusProcessExitStatus *status);
 ```
 
 TRUE when the process ran to its end and said it succeeded: it exited, with status 0.
@@ -16794,62 +16821,172 @@ typedef NexusAtomicInt64  NexusAtomicIntLarge;
 typedef NexusAtomicUint64 NexusAtomicUintLarge;
 ```
 
-### `nexus_threads_atomic_int32_load`, `nexus_threads_atomic_int32_store`, `nexus_threads_atomic_int32_swap`, `nexus_threads_atomic_int32_compare_exchange` and 1 more
+### `nexus_threads_atomic_int32_load`
 
 ```c
-static NEXUS_MAYBE_UNUSED int32 nexus_threads_atomic_int32_load(NexusAtomicInt32 *atomic);
-static NEXUS_MAYBE_UNUSED void nexus_threads_atomic_int32_store(NexusAtomicInt32 *atomic, int32 value);
-static NEXUS_MAYBE_UNUSED int32 nexus_threads_atomic_int32_swap(NexusAtomicInt32 *atomic, int32 value);
-static NEXUS_MAYBE_UNUSED boolean nexus_threads_atomic_int32_compare_exchange(NexusAtomicInt32 *atomic, int32 old_value, int32 new_value);
-static NEXUS_MAYBE_UNUSED int32 nexus_threads_atomic_int32_add(NexusAtomicInt32 *atomic, int32 delta);
+static NEXUS_INLINE int32 nexus_threads_atomic_int32_load(NexusAtomicInt32 *atomic);
 ```
 
-### `nexus_threads_atomic_uint32_load`, `nexus_threads_atomic_uint32_store`, `nexus_threads_atomic_uint32_swap`, `nexus_threads_atomic_uint32_compare_exchange` and 1 more
+### `nexus_threads_atomic_int32_store`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint32 nexus_threads_atomic_uint32_load(NexusAtomicUint32 *atomic);
-static NEXUS_MAYBE_UNUSED void nexus_threads_atomic_uint32_store(NexusAtomicUint32 *atomic, uint32 value);
-static NEXUS_MAYBE_UNUSED uint32 nexus_threads_atomic_uint32_swap(NexusAtomicUint32 *atomic, uint32 value);
-static NEXUS_MAYBE_UNUSED boolean nexus_threads_atomic_uint32_compare_exchange(NexusAtomicUint32 *atomic, uint32 old_value, uint32 new_value);
-static NEXUS_MAYBE_UNUSED uint32 nexus_threads_atomic_uint32_add(NexusAtomicUint32 *atomic, uint32 delta);
+static NEXUS_INLINE void nexus_threads_atomic_int32_store(NexusAtomicInt32 *atomic, int32 value);
 ```
 
-### `nexus_threads_atomic_int64_load`, `nexus_threads_atomic_int64_store`, `nexus_threads_atomic_int64_swap`, `nexus_threads_atomic_int64_compare_exchange` and 1 more
+### `nexus_threads_atomic_int32_swap`
 
 ```c
-static NEXUS_MAYBE_UNUSED int64 nexus_threads_atomic_int64_load(NexusAtomicInt64 *atomic);
-static NEXUS_MAYBE_UNUSED void nexus_threads_atomic_int64_store(NexusAtomicInt64 *atomic, int64 value);
-static NEXUS_MAYBE_UNUSED int64 nexus_threads_atomic_int64_swap(NexusAtomicInt64 *atomic, int64 value);
-static NEXUS_MAYBE_UNUSED boolean nexus_threads_atomic_int64_compare_exchange(NexusAtomicInt64 *atomic, int64 old_value, int64 new_value);
-static NEXUS_MAYBE_UNUSED int64 nexus_threads_atomic_int64_add(NexusAtomicInt64 *atomic, int64 delta);
+static NEXUS_INLINE int32 nexus_threads_atomic_int32_swap(NexusAtomicInt32 *atomic, int32 value);
 ```
 
-### `nexus_threads_atomic_uint64_load`, `nexus_threads_atomic_uint64_store`, `nexus_threads_atomic_uint64_swap`, `nexus_threads_atomic_uint64_compare_exchange` and 1 more
+### `nexus_threads_atomic_int32_compare_exchange`
 
 ```c
-static NEXUS_MAYBE_UNUSED uint64 nexus_threads_atomic_uint64_load(NexusAtomicUint64 *atomic);
-static NEXUS_MAYBE_UNUSED void nexus_threads_atomic_uint64_store(NexusAtomicUint64 *atomic, uint64 value);
-static NEXUS_MAYBE_UNUSED uint64 nexus_threads_atomic_uint64_swap(NexusAtomicUint64 *atomic, uint64 value);
-static NEXUS_MAYBE_UNUSED boolean nexus_threads_atomic_uint64_compare_exchange(NexusAtomicUint64 *atomic, uint64 old_value, uint64 new_value);
-static NEXUS_MAYBE_UNUSED uint64 nexus_threads_atomic_uint64_add(NexusAtomicUint64 *atomic, uint64 delta);
+static NEXUS_INLINE boolean nexus_threads_atomic_int32_compare_exchange(NexusAtomicInt32 *atomic, int32 old_value, int32 new_value);
 ```
 
-### `nexus_threads_atomic_boolean_load`, `nexus_threads_atomic_boolean_store`, `nexus_threads_atomic_boolean_swap`, `nexus_threads_atomic_boolean_compare_exchange`
+### `nexus_threads_atomic_int32_add`
 
 ```c
-static NEXUS_MAYBE_UNUSED boolean nexus_threads_atomic_boolean_load(NexusAtomicBoolean *atomic);
-static NEXUS_MAYBE_UNUSED void nexus_threads_atomic_boolean_store(NexusAtomicBoolean *atomic, boolean value);
-static NEXUS_MAYBE_UNUSED boolean nexus_threads_atomic_boolean_swap(NexusAtomicBoolean *atomic, boolean value);
-static NEXUS_MAYBE_UNUSED boolean nexus_threads_atomic_boolean_compare_exchange(NexusAtomicBoolean *atomic, boolean old_value, boolean new_value);
+static NEXUS_INLINE int32 nexus_threads_atomic_int32_add(NexusAtomicInt32 *atomic, int32 delta);
 ```
 
-### `nexus_threads_atomic_pointer_load`, `nexus_threads_atomic_pointer_store`, `nexus_threads_atomic_pointer_swap`, `nexus_threads_atomic_pointer_compare_exchange`
+### `nexus_threads_atomic_uint32_load`
 
 ```c
-static NEXUS_MAYBE_UNUSED void *nexus_threads_atomic_pointer_load(NexusAtomicPointer *atomic);
-static NEXUS_MAYBE_UNUSED void nexus_threads_atomic_pointer_store(NexusAtomicPointer *atomic, void *value);
-static NEXUS_MAYBE_UNUSED void *nexus_threads_atomic_pointer_swap(NexusAtomicPointer *atomic, void *value);
-static NEXUS_MAYBE_UNUSED boolean nexus_threads_atomic_pointer_compare_exchange(NexusAtomicPointer *atomic, void *old_value, void *new_value);
+static NEXUS_INLINE uint32 nexus_threads_atomic_uint32_load(NexusAtomicUint32 *atomic);
+```
+
+### `nexus_threads_atomic_uint32_store`
+
+```c
+static NEXUS_INLINE void nexus_threads_atomic_uint32_store(NexusAtomicUint32 *atomic, uint32 value);
+```
+
+### `nexus_threads_atomic_uint32_swap`
+
+```c
+static NEXUS_INLINE uint32 nexus_threads_atomic_uint32_swap(NexusAtomicUint32 *atomic, uint32 value);
+```
+
+### `nexus_threads_atomic_uint32_compare_exchange`
+
+```c
+static NEXUS_INLINE boolean nexus_threads_atomic_uint32_compare_exchange(NexusAtomicUint32 *atomic, uint32 old_value, uint32 new_value);
+```
+
+### `nexus_threads_atomic_uint32_add`
+
+```c
+static NEXUS_INLINE uint32 nexus_threads_atomic_uint32_add(NexusAtomicUint32 *atomic, uint32 delta);
+```
+
+### `nexus_threads_atomic_int64_load`
+
+```c
+static NEXUS_INLINE int64 nexus_threads_atomic_int64_load(NexusAtomicInt64 *atomic);
+```
+
+### `nexus_threads_atomic_int64_store`
+
+```c
+static NEXUS_INLINE void nexus_threads_atomic_int64_store(NexusAtomicInt64 *atomic, int64 value);
+```
+
+### `nexus_threads_atomic_int64_swap`
+
+```c
+static NEXUS_INLINE int64 nexus_threads_atomic_int64_swap(NexusAtomicInt64 *atomic, int64 value);
+```
+
+### `nexus_threads_atomic_int64_compare_exchange`
+
+```c
+static NEXUS_INLINE boolean nexus_threads_atomic_int64_compare_exchange(NexusAtomicInt64 *atomic, int64 old_value, int64 new_value);
+```
+
+### `nexus_threads_atomic_int64_add`
+
+```c
+static NEXUS_INLINE int64 nexus_threads_atomic_int64_add(NexusAtomicInt64 *atomic, int64 delta);
+```
+
+### `nexus_threads_atomic_uint64_load`
+
+```c
+static NEXUS_INLINE uint64 nexus_threads_atomic_uint64_load(NexusAtomicUint64 *atomic);
+```
+
+### `nexus_threads_atomic_uint64_store`
+
+```c
+static NEXUS_INLINE void nexus_threads_atomic_uint64_store(NexusAtomicUint64 *atomic, uint64 value);
+```
+
+### `nexus_threads_atomic_uint64_swap`
+
+```c
+static NEXUS_INLINE uint64 nexus_threads_atomic_uint64_swap(NexusAtomicUint64 *atomic, uint64 value);
+```
+
+### `nexus_threads_atomic_uint64_compare_exchange`
+
+```c
+static NEXUS_INLINE boolean nexus_threads_atomic_uint64_compare_exchange(NexusAtomicUint64 *atomic, uint64 old_value, uint64 new_value);
+```
+
+### `nexus_threads_atomic_uint64_add`
+
+```c
+static NEXUS_INLINE uint64 nexus_threads_atomic_uint64_add(NexusAtomicUint64 *atomic, uint64 delta);
+```
+
+### `nexus_threads_atomic_boolean_load`
+
+```c
+static NEXUS_INLINE boolean nexus_threads_atomic_boolean_load(NexusAtomicBoolean *atomic);
+```
+
+### `nexus_threads_atomic_boolean_store`
+
+```c
+static NEXUS_INLINE void nexus_threads_atomic_boolean_store(NexusAtomicBoolean *atomic, boolean value);
+```
+
+### `nexus_threads_atomic_boolean_swap`
+
+```c
+static NEXUS_INLINE boolean nexus_threads_atomic_boolean_swap(NexusAtomicBoolean *atomic, boolean value);
+```
+
+### `nexus_threads_atomic_boolean_compare_exchange`
+
+```c
+static NEXUS_INLINE boolean nexus_threads_atomic_boolean_compare_exchange(NexusAtomicBoolean *atomic, boolean old_value, boolean new_value);
+```
+
+### `nexus_threads_atomic_pointer_load`
+
+```c
+static NEXUS_INLINE void *nexus_threads_atomic_pointer_load(NexusAtomicPointer *atomic);
+```
+
+### `nexus_threads_atomic_pointer_store`
+
+```c
+static NEXUS_INLINE void nexus_threads_atomic_pointer_store(NexusAtomicPointer *atomic, void *value);
+```
+
+### `nexus_threads_atomic_pointer_swap`
+
+```c
+static NEXUS_INLINE void *nexus_threads_atomic_pointer_swap(NexusAtomicPointer *atomic, void *value);
+```
+
+### `nexus_threads_atomic_pointer_compare_exchange`
+
+```c
+static NEXUS_INLINE boolean nexus_threads_atomic_pointer_compare_exchange(NexusAtomicPointer *atomic, void *old_value, void *new_value);
 ```
 
 ### `nexus_threads_processor_count_get`
@@ -18038,7 +18175,7 @@ typedef uint64 NexusSemanticVersion;
 nexus_version_pack packs variant/major/minor/patch into a semantic version.
 
 ```c
-static NEXUS_MAYBE_UNUSED NexusSemanticVersion nexus_version_pack(uint16 variant, uint16 major, uint16 minor, uint16 patch);
+static NEXUS_INLINE NexusSemanticVersion nexus_version_pack(uint16 variant, uint16 major, uint16 minor, uint16 patch);
 ```
 
 ### `nexus_version_unpack`
@@ -18046,8 +18183,8 @@ static NEXUS_MAYBE_UNUSED NexusSemanticVersion nexus_version_pack(uint16 variant
 nexus_version_unpack unpacks a semantic version into its component fields.
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_version_unpack(NexusSemanticVersion version, uint16 *out_variant, uint16 *out_major, uint16 *out_minor,
-                                                    uint16 *out_patch);
+static NEXUS_INLINE void nexus_version_unpack(NexusSemanticVersion version, uint16 *out_variant, uint16 *out_major, uint16 *out_minor,
+                                              uint16 *out_patch);
 ```
 
 ### `nexus_version_format`
@@ -18055,7 +18192,7 @@ static NEXUS_MAYBE_UNUSED void nexus_version_unpack(NexusSemanticVersion version
 nexus_version_format writes a semantic version as "major.minor.patch (variant=variant)".
 
 ```c
-static NEXUS_MAYBE_UNUSED void nexus_version_format(NexusSemanticVersion version, char *out_buffer, uint_large out_buffer_size);
+static NEXUS_INLINE void nexus_version_format(NexusSemanticVersion version, char *out_buffer, uint_large out_buffer_size);
 ```
 
 ## SIGNATURES
